@@ -1,0 +1,254 @@
+[
+  {
+    "request": {
+      "model": "gpt-5.4-nano",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Answer with the tools. Look up a city's id before its forecast."
+        },
+        {
+          "role": "user",
+          "content": "What is the forecast in Paris?"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Look up a city's id by its name.",
+            "parameters": {
+              "properties": {
+                "name": {
+                  "description": "The city's name.",
+                  "title": "Name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "title": "CityArgs",
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get a city's forecast by the id city_id returns.",
+            "parameters": {
+              "properties": {
+                "city_id": {
+                  "description": "The id the city_id tool returned.",
+                  "title": "City Id",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city_id"
+              ],
+              "title": "ForecastArgs",
+              "type": "object"
+            }
+          }
+        }
+      ]
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-Ewjdmf31hSAy0jPPKj35gSliYB452\",\"object\":\"chat.completion.chunk\",\"created\":1797667174,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"call_atY2ZzqrySnZkuMgqP82H8vp\",\"type\":\"function\",\"function\":{\"name\":\"city_id\",\"arguments\":\"\"}}],\"refusal\":null},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"SW\"}\n\ndata: {\"id\":\"chatcmpl-Ewjdmf31hSAy0jPPKj35gSliYB452\",\"object\":\"chat.completion.chunk\",\"created\":1797667174,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"TL0WMurM\"}\n\ndata: {\"id\":\"chatcmpl-Ewjdmf31hSAy0jPPKj35gSliYB452\",\"object\":\"chat.completion.chunk\",\"created\":1797667174,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"name\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"hwt16To\"}\n\ndata: {\"id\":\"chatcmpl-Ewjdmf31hSAy0jPPKj35gSliYB452\",\"object\":\"chat.completion.chunk\",\"created\":1797667174,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\\\"\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"h3RDUs\"}\n\ndata: {\"id\":\"chatcmpl-Ewjdmf31hSAy0jPPKj35gSliYB452\",\"object\":\"chat.completion.chunk\",\"created\":1797667174,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"Paris\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"nHirGq\"}\n\ndata: {\"id\":\"chatcmpl-Ewjdmf31hSAy0jPPKj35gSliYB452\",\"object\":\"chat.completion.chunk\",\"created\":1797667174,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"y5ndqoiL\"}\n\ndata: {\"id\":\"chatcmpl-Ewjdmf31hSAy0jPPKj35gSliYB452\",\"object\":\"chat.completion.chunk\",\"created\":1797667174,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":null,\"obfuscation\":\"xwUBgQRtI\"}\n\ndata: {\"id\":\"chatcmpl-Ewjdmf31hSAy0jPPKj35gSliYB452\",\"object\":\"chat.completion.chunk\",\"created\":1797667174,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[],\"usage\":{\"prompt_tokens\":205,\"completion_tokens\":17,\"total_tokens\":222,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"We\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "gpt-5.4-nano",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Answer with the tools. Look up a city's id before its forecast."
+        },
+        {
+          "role": "user",
+          "content": "What is the forecast in Paris?"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_atY2ZzqrySnZkuMgqP82H8vp",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\":\"Paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_atY2ZzqrySnZkuMgqP82H8vp",
+          "content": "city_042"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Look up a city's id by its name.",
+            "parameters": {
+              "properties": {
+                "name": {
+                  "description": "The city's name.",
+                  "title": "Name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "title": "CityArgs",
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get a city's forecast by the id city_id returns.",
+            "parameters": {
+              "properties": {
+                "city_id": {
+                  "description": "The id the city_id tool returned.",
+                  "title": "City Id",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city_id"
+              ],
+              "title": "ForecastArgs",
+              "type": "object"
+            }
+          }
+        }
+      ]
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"call_cHleC2yjXjCs53YTCx2pyGfn\",\"type\":\"function\",\"function\":{\"name\":\"forecast\",\"arguments\":\"\"}}],\"refusal\":null},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"a\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"uyqK4g7o\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"city\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"kHWWRtQ\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"_id\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"w6o4KWUU\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\\\"\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"S6zeO8\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"city\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"PVCxLJZ\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"_\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"Wq6iiYb3ug\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"042\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"xbQ3L36r\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"M3eEqjLL\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":null,\"obfuscation\":\"7rb4DJvJp\"}\n\ndata: {\"id\":\"chatcmpl-EwjdnqvptG3NC5zMDEgQELByfEb9Q\",\"object\":\"chat.completion.chunk\",\"created\":1797667175,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[],\"usage\":{\"prompt_tokens\":236,\"completion_tokens\":20,\"total_tokens\":256,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"uZ\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "gpt-5.4-nano",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Answer with the tools. Look up a city's id before its forecast."
+        },
+        {
+          "role": "user",
+          "content": "What is the forecast in Paris?"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_atY2ZzqrySnZkuMgqP82H8vp",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\":\"Paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_atY2ZzqrySnZkuMgqP82H8vp",
+          "content": "city_042"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_cHleC2yjXjCs53YTCx2pyGfn",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city_id\":\"city_042\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_cHleC2yjXjCs53YTCx2pyGfn",
+          "content": "18C and sunny"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Look up a city's id by its name.",
+            "parameters": {
+              "properties": {
+                "name": {
+                  "description": "The city's name.",
+                  "title": "Name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "title": "CityArgs",
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get a city's forecast by the id city_id returns.",
+            "parameters": {
+              "properties": {
+                "city_id": {
+                  "description": "The id the city_id tool returned.",
+                  "title": "City Id",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city_id"
+              ],
+              "title": "ForecastArgs",
+              "type": "object"
+            }
+          }
+        }
+      ]
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"refusal\":null},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"BWA\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Paris\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" forecast\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"EJCdq79eudV3\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\":\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"EVEw\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" **\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"QO\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"18\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"UHL\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u00b0C\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"gtv\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"f\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" sunny\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"VMZPNLzmyfGIDP2\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"**\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"FWu\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"bKH9\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":null,\"obfuscation\":\"Nq0W4IDb4wQyo7D\"}\n\ndata: {\"id\":\"chatcmpl-EwjdoWYGzUzNxItZIAs1Ft8Z38Z3x\",\"object\":\"chat.completion.chunk\",\"created\":1797667176,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[],\"usage\":{\"prompt_tokens\":270,\"completion_tokens\":13,\"total_tokens\":283,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"rD\"}\n\ndata: [DONE]\n\n"
+  }
+]

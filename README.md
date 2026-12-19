@@ -2,8 +2,8 @@
 
 An agent framework in which everything is a plugin.
 
-In development. The plugin kernel, the message format and the provider adapters are built; the
-agent loop is next.
+In development. The kernel, messages, providers and the agent loop are built; the harness
+(skills, compaction, limits) is next.
 
 ## The kernel
 
@@ -79,11 +79,22 @@ lookups for its name, so `anthropic:claude-opus-5-5` reaches the plugin named `a
 - `OpenAIPlugin`: any OpenAI-compatible Chat Completions API: OpenAI, Ollama, vLLM, llama.cpp,
   LM Studio. Load it once per server, each under its own name.
 
-Tests replay recorded HTTP exchanges from `tests/providers/cassettes/`. To record them again
-against the live APIs:
 
-```bash
-OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/providers
+## Tools and the loop
+
+A `Tool` pairs a pydantic parameter model with an async function. A plugin offers tools by
+wrapping `ListTools`, and every call runs through `RunTool`, which wrappers can watch, approve,
+refuse or trim. `Loop.run` asks the model, runs the tools it calls (several at once when one
+reply asks for several), and repeats until the model answers. Replies stream as `Streamed`
+signals to the run's own scope.
+
+```python
+async with Kernel() as kernel:
+    await kernel.load(AnthropicPlugin, AnthropicProvider(api_key=SecretStr("...")))
+    await kernel.load(LoopPlugin)
+    await kernel.load(WeatherTools)
+    async with kernel.root.scope() as run:
+        added = await kernel.root.get(Loop).run(run, messages, model="anthropic:claude-opus-5-5")
 ```
 
 ## Development
@@ -92,6 +103,13 @@ OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/prov
 uv sync
 uv run ruff check
 uv run pytest
+```
+
+Tests that talk to a model replay recorded HTTP exchanges from a `cassettes/` folder beside the
+test. To record them again against the live APIs:
+
+```bash
+OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/providers tests/loop
 ```
 
 ## License
