@@ -32,34 +32,6 @@ from tests.kernel.plugins import (
     WelcomePlugin,
 )
 
-PLUGIN_SOURCE = '''
-from functools import partial
-
-from pydantic import BaseModel
-
-from ostro.kernel import BasePlugin, Context
-from tests.kernel.plugins import Greeter, Journal, Polite
-
-
-class EditableConfig(BaseModel):
-    greeting: str = "GREETING"
-
-
-class EditablePlugin(BasePlugin[EditableConfig]):
-    requires = (Journal,)
-    provides = (Greeter,)
-
-    async def apply(self, ctx: Context, config: EditableConfig) -> None:
-        BODY
-'''
-
-PROVIDE = (
-    "ctx.provide(Greeter, Polite(config.greeting))\n"
-    "        ctx.effect(partial(ctx.get(Journal).record, f'{config.greeting} disposed'))"
-)
-
-BREAK = "raise RuntimeError('bad edit')"
-
 
 class BrokenPlugin(BasePlugin[NoConfig]):
     requires = (Journal,)
@@ -148,13 +120,39 @@ class StrictPlugin(BasePlugin[StrictConfig]):
 
 @pytest.fixture
 def edit(tmp_path, monkeypatch):
-    """Return a function that writes ``editable_plugin.py`` with a greeting and an apply body."""
+    """Return a function that writes ``editable_plugin.py`` and imports it.
+
+    The plugin provides a ``Greeter`` with ``greeting`` and records ``<greeting> disposed`` when
+    its context is disposed. ``apply`` replaces the body of its ``apply`` method.
+    """
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     path = tmp_path / "editable_plugin.py"
 
-    def write(greeting: str = "Hello", body: str = PROVIDE):
-        path.write_text(PLUGIN_SOURCE.replace("GREETING", greeting).replace("BODY", body))
+    def write(greeting: str = "Hello", apply: str | None = None):
+        body = apply or (
+            "ctx.provide(Greeter, Polite(config.greeting))\n"
+            "        ctx.effect(partial(ctx.get(Journal).record, f'{config.greeting} disposed'))"
+        )
+        path.write_text(f'''from functools import partial
+
+from pydantic import BaseModel
+
+from ostro.kernel import BasePlugin, Context
+from tests.kernel.plugins import Greeter, Journal, Polite
+
+
+class EditableConfig(BaseModel):
+    greeting: str = "{greeting}"
+
+
+class EditablePlugin(BasePlugin[EditableConfig]):
+    requires = (Journal,)
+    provides = (Greeter,)
+
+    async def apply(self, ctx: Context, config: EditableConfig) -> None:
+        {body}
+''')
         importlib.invalidate_caches()
         return importlib.import_module("editable_plugin")
 
@@ -357,7 +355,7 @@ async def test_an_edit_that_fails_to_apply_brings_back_the_previous_version(kern
     module = edit("Hello")
     greeter = await kernel.load(module.EditablePlugin)
 
-    edit("Hello", body=BREAK)
+    edit("Hello", apply="raise RuntimeError('bad edit')")
     with pytest.raises(PluginReloadError, match="bad edit"):
         await kernel.reload(greeter)
 
@@ -381,7 +379,7 @@ async def test_an_edit_that_does_not_import_leaves_the_plugin_running(kernel, jo
     greeter = await kernel.load(module.EditablePlugin)
     welcome = await kernel.load(WelcomePlugin)
 
-    edit("Hello", body="def (")
+    edit("Hello", apply="def (")
     with pytest.raises(PluginReloadError, match="failed to reload"):
         await kernel.reload(greeter)
 

@@ -38,9 +38,6 @@ from ostro.lib.exceptions import (
 if TYPE_CHECKING:
     from types import TracebackType
 
-SUPERVISING: ContextVar[bool] = ContextVar("ostro_supervising", default=False)
-"""True in the supervisor and in every task it starts, such as a plugin's ``apply``."""
-
 
 class Kernel:
     """The root of an Ostro process.
@@ -57,6 +54,7 @@ class Kernel:
         self._jobs: asyncio.Queue[tuple[object, Callable[[], Awaitable[Any]], asyncio.Future[Any]]]
         self._jobs = asyncio.Queue()
         self._supervisor: asyncio.Task[None] | None = None
+        self._supervising = ContextVar(f"ostro_supervising_{id(self)}", default=False)
 
     @property
     def root(self) -> Context:
@@ -157,10 +155,10 @@ class Kernel:
         only the last runs, and every caller gets its outcome.
 
         Raises:
-            RuntimeError: Called from the supervisor or a task it started, such as a plugin's
-                ``apply``. The supervisor would wait on itself forever.
+            RuntimeError: Called from this kernel's supervisor or a task it started, such as a
+                plugin's ``apply``. The supervisor would wait on itself forever.
         """
-        if SUPERVISING.get():
+        if self._supervising.get():
             raise RuntimeError("A plugin cannot load, unload or reload plugins from apply")
         future = asyncio.get_running_loop().create_future()
         self._jobs.put_nowait((key, job, future))
@@ -170,7 +168,7 @@ class Kernel:
 
     async def supervise(self) -> None:
         """Run queued jobs one at a time until cancelled. Only this task starts or stops plugins."""
-        SUPERVISING.set(True)
+        self._supervising.set(True)
         while True:
             batch = [await self._jobs.get()]
             while not self._jobs.empty():

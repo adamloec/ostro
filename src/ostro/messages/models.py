@@ -11,6 +11,9 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+type Part = Annotated[Text | File | ToolCall | ToolResult | Thinking, Field(discriminator="kind")]
+"""Any part of a message, told apart by its ``kind``."""
+
 
 class Role(StrEnum):
     """Who a message is from."""
@@ -103,10 +106,6 @@ class Thinking(BasePart):
         description="The reasoning, or empty when the provider returns it only in an opaque "
         "form kept in provider_data.",
     )
-
-
-Part = Annotated[Text | File | ToolCall | ToolResult | Thinking, Field(discriminator="kind")]
-"""Any part of a message, told apart by its ``kind``."""
 
 
 class Usage(BaseModel):
