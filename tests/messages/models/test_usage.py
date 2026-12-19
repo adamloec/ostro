@@ -1,6 +1,4 @@
-from ostro.messages import (
-    Usage,
-)
+from ostro.messages import Usage
 
 
 def test_usage_adds_field_by_field():

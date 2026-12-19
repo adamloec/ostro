@@ -1,5 +1,6 @@
 """Event bases: a signal every listener hears, a call wrappers surround, a query answered once."""
 
+
 class Signal:
     """Base for an event that every listener hears, in the order they registered."""
 

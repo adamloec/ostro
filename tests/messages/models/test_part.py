@@ -1,9 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from ostro.messages import (
-    File,
-)
+from ostro.messages import File
 
 
 def test_a_file_needs_exactly_one_of_data_or_url():
