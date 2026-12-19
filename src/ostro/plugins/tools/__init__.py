@@ -2,5 +2,13 @@
 
 from ostro.plugins.tools.approvals import Approvals, ApprovalsConfig
 from ostro.plugins.tools.limits import ResultLimits, ResultLimitsConfig
+from ostro.plugins.tools.search import ToolSearch, ToolSearchConfig
 
-__all__ = ["Approvals", "ApprovalsConfig", "ResultLimits", "ResultLimitsConfig"]
+__all__ = [
+    "Approvals",
+    "ApprovalsConfig",
+    "ResultLimits",
+    "ResultLimitsConfig",
+    "ToolSearch",
+    "ToolSearchConfig",
+]

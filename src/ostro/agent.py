@@ -46,6 +46,7 @@ class Run[T]:
         deps: What the tools were given, such as a database or the user.
         session: The session the run belongs to, which the agent's store keeps.
         added: The prompt, each reply, and after a reply that called tools, their results.
+        tools: The tools the run offers, by name, once it has listed them.
         parts: What the run yields as it goes.
         output: The final answer as the agent's output type, set when the run is done.
     """
@@ -56,6 +57,7 @@ class Run[T]:
     deps: Any = None
     session: str | None = None
     added: list[Message] = field(default_factory=list)
+    tools: dict[str, Tool] = field(default_factory=dict, repr=False)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
 
@@ -310,8 +312,9 @@ class Agent[T = str](BaseModel):
                 durability = None
             replying = durability.stream if durability else StreamReply.open
             executing = durability.execute if durability else RunTool.execute
-            tools = {tool.name: tool for tool in await ctx.call(ListTools(), ListTools.nothing)}
-            specs = [tool.spec() for tool in tools.values()]
+            listed = await ctx.call(ListTools(), ListTools.nothing)
+            run.tools = {tool.name: tool for tool in listed}
+            specs = [tool.spec() for tool in listed]
             briefing = "\n\n".join(filter(None, [self.instructions, Skill.catalog(self.skills)]))
             lead = [Message(role=Role.SYSTEM, parts=[Text(text=briefing)])] if briefing else []
             adapter = TypeAdapter(self.output)
@@ -381,7 +384,7 @@ class Agent[T = str](BaseModel):
                     return
                 for call in calls:
                     yield call
-                requests = [RunTool(call, tools.get(call.name), run) for call in calls]
+                requests = [RunTool(call, run.tools.get(call.name), run) for call in calls]
                 results = await asyncio.gather(
                     *(ctx.call(request, executing) for request in requests),
                 )
