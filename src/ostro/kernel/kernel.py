@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import sys
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncGenerator, Collection
 from contextlib import asynccontextmanager
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Self
@@ -57,7 +57,7 @@ class Kernel:
         return tuple(self._plugins)
 
     @asynccontextmanager
-    async def exclusive(self) -> AsyncIterator[None]:
+    async def exclusive(self) -> AsyncGenerator[None]:
         """Hold the kernel's lock, so loads, unloads, reloads and settles run one at a time.
 
         The task holding it may enter again, which is how a load settles and a reload stops its
