@@ -13,8 +13,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, Self, cast, overload
 
-from ostro.kernel.base import BasePlugin
 from ostro.kernel.events import Call, Query, Signal
+from ostro.kernel.plugin import BasePlugin
 from ostro.lib.exceptions import (
     ContextDisposedError,
     ServiceConflictError,
@@ -25,8 +25,7 @@ from ostro.lib.exceptions import (
 if TYPE_CHECKING:
     from types import TracebackType
 
-    from ostro.kernel.kernel import Kernel
-    from ostro.kernel.models.generation import Generation
+    from ostro.kernel.kernel import Generation, Kernel
 
 
 class Context:

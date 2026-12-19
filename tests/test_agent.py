@@ -12,11 +12,12 @@ from functools import partial
 import pytest
 from pydantic import BaseModel, Field, SecretStr
 
-from ostro.agent import Agent, ListTools, RunTool, Streamed, Tool
+from ostro.agent import Agent, Streamed
 from ostro.kernel import BasePlugin, Context, NoConfig
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, Message, Role, StopReason, Text, ToolCall, ToolResult
 from ostro.providers import AnthropicProvider, BaseProvider, OpenAIProvider, Prompt, ProviderFor
+from ostro.tools import ListTools, RunTool, Tool
 
 
 class Scripted(BaseProvider):

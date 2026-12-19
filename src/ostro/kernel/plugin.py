@@ -1,15 +1,28 @@
-"""The plugin base every capability extends."""
+"""Plugins — the base every capability extends, its configuration and state, and the I/O mark."""
 
 import types
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, ClassVar, get_args, get_origin
+from collections.abc import Callable
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, ClassVar, get_args, get_origin
 
 from pydantic import BaseModel
 
-from ostro.kernel.models.plugin import NoConfig, PluginState
-
 if TYPE_CHECKING:
     from ostro.kernel.context import Context
+
+
+class NoConfig(BaseModel):
+    """The configuration of a plugin that takes none: ``BasePlugin[NoConfig]``."""
+
+
+class PluginState(StrEnum):
+    """Where a loaded plugin is in its lifecycle."""
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    FAILED = "failed"
+    UNLOADED = "unloaded"
 
 
 class BasePlugin[C: BaseModel](ABC):
@@ -73,3 +86,19 @@ class BasePlugin[C: BaseModel](ABC):
                 if isinstance(arguments[0], type) and issubclass(arguments[0], BaseModel):
                     return arguments[0]
         return NoConfig
+
+
+def io[F: Callable[..., Any]](function: F) -> F:
+    """Mark a function or method as doing I/O.
+
+    A durable runtime such as Temporal replays everything that is not marked, so it runs each
+    marked method as an activity instead. Mark every method that reaches the network, the disk
+    or another process. The mark is the attribute ``__ostro_io__``.
+    """
+    vars(function)["__ostro_io__"] = True
+    return function
+
+
+def is_io(function: Callable[..., Any]) -> bool:
+    """Return whether ``function``, or the function behind a bound method, is marked as I/O."""
+    return getattr(function, "__ostro_io__", False) is True

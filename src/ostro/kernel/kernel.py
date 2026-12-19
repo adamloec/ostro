@@ -18,16 +18,15 @@ import sys
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import partial
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Self
 
 from pydantic import BaseModel
 
-from ostro.kernel.base import BasePlugin
 from ostro.kernel.context import Context
-from ostro.kernel.models.generation import Generation
-from ostro.kernel.models.plugin import PluginState
+from ostro.kernel.plugin import BasePlugin, PluginState
 from ostro.lib.exceptions import (
     DependencyCycleError,
     PluginLoadError,
@@ -38,6 +37,24 @@ from ostro.lib.exceptions import (
 
 if TYPE_CHECKING:
     from types import TracebackType
+
+
+@dataclass(slots=True, eq=False)
+class Generation:
+    """A published set of running plugins that runs read services and handlers from.
+
+    The kernel publishes a new one each time the set of running plugins changes. A run keeps
+    the generation it opened with, so plugins that stop while it is open stay alive for it.
+
+    Attributes:
+        number: One more than the generation before it.
+        contexts: The running plugins' contexts, in load order.
+        runs: How many open runs hold it.
+    """
+
+    number: int
+    contexts: tuple[Context, ...]
+    runs: int = 0
 
 
 class Kernel:

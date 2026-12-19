@@ -22,9 +22,8 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers.base import BaseProvider
-from ostro.providers.models.prompt import Prompt
-from ostro.providers.plugin import ProviderPlugin
+from ostro.providers.prompt import Prompt
+from ostro.providers.provider import BaseProvider, ProviderPlugin
 
 
 class AnthropicProvider(BaseProvider):

@@ -1,14 +1,22 @@
-"""The agent: a model with its instructions, and the loop that runs it until it answers."""
+"""Agent — a model with its instructions, and the loop that runs it until it answers."""
 
 import asyncio
+from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
 
-from ostro.agent.models.events import ListTools, RunTool, Streamed
-from ostro.kernel import Context
+from ostro.kernel import Context, Signal
 from ostro.lib.exceptions import ProviderError
-from ostro.messages import Message, Role, StopReason, Text, ToolCall
+from ostro.messages import Chunk, Message, Role, StopReason, Text, ToolCall
 from ostro.providers import Effort, Prompt, ProviderFor
+from ostro.tools import ListTools, RunTool
+
+
+@dataclass(frozen=True)
+class Streamed(Signal):
+    """A chunk of the reply the model is writing. Listen in a run's scope to show it live."""
+
+    chunk: Chunk
 
 
 class Agent(BaseModel):
