@@ -198,3 +198,14 @@ def test_sampling_is_sent_and_caching_needs_nothing():
 
     assert (body["temperature"], body["top_p"]) == (0.2, 0.9)
     assert "cache_control" not in body
+
+
+def test_tools_off_keeps_them_and_asks_for_no_call():
+    provider = OpenAI(model="gpt-5.4-nano")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+    look = ToolSpec(name="look", description="Look.")
+
+    body = provider.body(Prompt(messages=[hello], tools=[look], use_tools=False))
+
+    assert [tool["function"]["name"] for tool in body["tools"]] == ["look"]
+    assert body["tool_choice"] == "none"

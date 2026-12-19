@@ -219,3 +219,14 @@ def test_caching_asks_for_it_and_sampling_is_left_out():
 
     assert body["cache_control"] == {"type": "ephemeral"}
     assert "temperature" not in body and "top_p" not in body
+
+
+def test_tools_off_keeps_them_and_asks_for_no_call():
+    provider = Anthropic(model="claude-opus-5-5", api_key="unused")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+    look = ToolSpec(name="look", description="Look.")
+
+    body = provider.body(Prompt(messages=[hello], tools=[look], use_tools=False))
+
+    assert [tool["name"] for tool in body["tools"]] == ["look"]
+    assert body["tool_choice"] == {"type": "none"}

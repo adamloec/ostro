@@ -168,6 +168,8 @@ class OpenAI(BaseProvider):
                 }
                 for tool in prompt.tools
             ]
+        if prompt.tools and not prompt.use_tools:
+            body["tool_choice"] = "none"
         if prompt.max_tokens is not None:
             body["max_completion_tokens"] = prompt.max_tokens
         if prompt.effort is not None:

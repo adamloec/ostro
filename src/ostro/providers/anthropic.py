@@ -194,6 +194,8 @@ class Anthropic(BaseProvider):
                 }
                 for tool in prompt.tools
             ]
+        if prompt.tools and not prompt.use_tools:
+            body["tool_choice"] = {"type": "none"}
         config: dict[str, Any] = {}
         if prompt.effort is not None:
             config["effort"] = prompt.effort.value

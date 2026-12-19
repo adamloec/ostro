@@ -67,6 +67,11 @@ class Prompt(Settings):
 
     messages: list[Message] = Field(description="The transcript so far, oldest first.")
     tools: list[ToolSpec] = Field(default_factory=list, description="Tools the model may call.")
+    use_tools: bool = Field(
+        default=True,
+        description="Whether the model may call the tools in this reply. It still sees them, "
+        "since the transcript may hold calls to them.",
+    )
     output: dict[str, Any] | None = Field(
         default=None,
         description="The JSON schema a final answer must match, for providers that constrain "

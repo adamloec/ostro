@@ -162,13 +162,26 @@ async def test_bad_calls_come_back_as_errors_and_the_run_goes_on(weather):
     assert run.added[-1].stop is StopReason.END_TURN
 
 
-async def test_a_run_ends_at_max_turns_even_while_the_model_calls_tools(weather):
+async def test_the_last_turn_asks_for_the_answer_with_tools_off(weather):
     looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
-    agent, _ = weather(looking, looking, looking, max_turns=2)
+    answer = answering("Paris is city_042; no forecast yet.")
+    agent, provider = weather(looking, answer, max_turns=2)
 
     run = await agent.run("What is the forecast in Paris?")
 
-    assert len(run.added) == 5
+    first, last = provider.prompts
+    assert first.use_tools and not last.use_tools
+    assert last.messages[-1].text == agent.wrapping_up
+    assert run.text == "Paris is city_042; no forecast yet."
+
+
+async def test_a_run_ends_at_max_turns_even_if_the_model_calls_tools_anyway(weather):
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    agent, _ = weather(looking, looking, max_turns=2)
+
+    run = await agent.run("What is the forecast in Paris?")
+
+    assert len(run.added) == 6
     assert run.added[-1].role is Role.USER
     assert run.text == ""
 

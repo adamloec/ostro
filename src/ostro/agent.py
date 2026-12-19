@@ -118,6 +118,7 @@ class Agent[T = str](BaseModel):
     Attributes:
         summarizing: What the model is asked when the conversation is compacted.
         summarized: What the summary opens with, so the model reads it as its own notes.
+        wrapping_up: What the model is told before the last reply a run allows.
 
     ``T`` is the type of its final answer: ``str`` unless ``output`` names another. It keeps no
     state between runs. To go on with a conversation, pass one run's ``messages`` as the next
@@ -134,6 +135,10 @@ class Agent[T = str](BaseModel):
         "about to do next."
     )
     summarized: ClassVar[str] = "The conversation so far, as you summed it up:\n\n"
+    wrapping_up: ClassVar[str] = (
+        "This is your last reply in this run, and you can call no more tools. Answer now, "
+        "with what you have found, and say what is left undone."
+    )
 
     name: str = Field(
         default="agent",
@@ -153,8 +158,8 @@ class Agent[T = str](BaseModel):
     )
     max_turns: int = Field(
         default=50,
-        description="The most replies one run asks for. A run ends there even while the model "
-        "is still calling tools.",
+        description="The most replies one run asks for. Before the last, the model is told to "
+        "answer, and may call no tools in it.",
     )
     tools: list[Tool | BaseServer] = Field(
         default_factory=list,
@@ -316,7 +321,7 @@ class Agent[T = str](BaseModel):
             if self.store is not None and run.session is not None:
                 run.history = await self.store.load(run.session)
             await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
-            for _ in range(self.max_turns):
+            for turn in range(self.max_turns):
                 window = run.window
                 replies = [message for message in window if message.role is Role.ASSISTANT]
                 size = replies[-1].usage.total if replies and replies[-1].usage else 0
@@ -331,9 +336,17 @@ class Agent[T = str](BaseModel):
                     summary = Message(role=Role.USER, parts=notes, usage=recap.usage, summary=True)
                     await run.add(summary)
                     window = [summary]
-                transcript = [*lead, *window]
+                last = turn == self.max_turns - 1
+                if last:
+                    note = Message(role=Role.USER, parts=[Text(text=self.wrapping_up)])
+                    await run.add(note)
+                    window = [*window, note]
                 prompt = Prompt(
-                    messages=transcript, tools=specs, output=schema, **dict(self.settings),
+                    messages=[*lead, *window],
+                    tools=specs,
+                    use_tools=not last,
+                    output=schema,
+                    **dict(self.settings),
                 )
                 reply = Message(role=Role.ASSISTANT)
                 async for chunk in await ctx.call(StreamReply(prompt, run), replying):
