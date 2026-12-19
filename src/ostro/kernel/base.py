@@ -62,13 +62,15 @@ class BasePlugin[C: BaseModel](ABC):
     def config_model(cls) -> type[BaseModel]:
         """Return the model the plugin's configuration validates against.
 
-        It is the type argument given to ``BasePlugin``. A plugin that gives none takes
-        ``NoConfig``.
+        It is the model type argument given to ``BasePlugin``, or to a generic plugin base
+        derived from it. A plugin that gives none takes ``NoConfig``.
         """
         for klass in cls.__mro__:
             for base in types.get_original_bases(klass):
-                arguments = get_args(base) if get_origin(base) is BasePlugin else ()
-                if arguments and isinstance(arguments[0], type):
+                origin, arguments = get_origin(base), get_args(base)
+                if not (isinstance(origin, type) and issubclass(origin, BasePlugin) and arguments):
+                    continue
+                if isinstance(arguments[0], type) and issubclass(arguments[0], BaseModel):
                     return arguments[0]
         return NoConfig
 

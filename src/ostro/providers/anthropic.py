@@ -5,9 +5,9 @@ import json
 from collections.abc import AsyncGenerator
 from typing import Any, ClassVar
 
-import httpx2
+from pydantic import Field, SecretStr
 
-from ostro.kernel import BasePlugin, Context, io
+from ostro.kernel import io
 from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
 from ostro.messages import (
@@ -22,8 +22,8 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers.base import BaseProvider, ProviderFor
-from ostro.providers.models import AnthropicConfig, Prompt
+from ostro.providers.base import BaseProvider, ProviderPlugin
+from ostro.providers.models import Prompt
 
 
 class AnthropicProvider(BaseProvider):
@@ -51,9 +51,9 @@ class AnthropicProvider(BaseProvider):
         "refusal": StopReason.REFUSAL,
     }
 
-    def __init__(self, name: str, client: httpx2.AsyncClient, *, api_key: str) -> None:
-        super().__init__(name, client)
-        self._api_key = api_key
+    name: str = Field(default="anthropic", description="The provider name it answers for.")
+    api_key: SecretStr = Field(description="The API key. Required, so a missing key fails.")
+    base_url: str = Field(default="https://api.anthropic.com", description="The API's address.")
 
     @io
     async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
@@ -64,7 +64,7 @@ class AnthropicProvider(BaseProvider):
         Raises:
             ProviderError: The API answered with an error status, or sent an error event.
         """
-        headers = {"x-api-key": self._api_key, "anthropic-version": self.version}
+        headers = {"x-api-key": self.api_key.get_secret_value(), "anthropic-version": self.version}
         body = self.body(prompt)
         async with self.client.stream(
             "POST", "/v1/messages", json=body, headers=headers,
@@ -224,13 +224,5 @@ class AnthropicProvider(BaseProvider):
         )
 
 
-class AnthropicPlugin(BasePlugin[AnthropicConfig]):
-    """Loads an ``AnthropicProvider`` and answers provider lookups for its name."""
-
-    async def apply(self, ctx: Context, config: AnthropicConfig) -> None:
-        """Open the HTTP client, closed when the plugin stops, and answer lookups."""
-        client = httpx2.AsyncClient(base_url=config.base_url, timeout=config.timeout_seconds)
-        ctx.effect(client.aclose)
-        api_key = config.api_key.get_secret_value()
-        provider = AnthropicProvider(config.name, client, api_key=api_key)
-        ctx.on(ProviderFor, provider.answer)
+class AnthropicPlugin(ProviderPlugin[AnthropicProvider]):
+    """Loads an ``AnthropicProvider``, given as its configuration, and answers lookups for it."""

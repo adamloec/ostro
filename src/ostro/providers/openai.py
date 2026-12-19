@@ -5,9 +5,9 @@ import json
 from collections.abc import AsyncGenerator
 from typing import Any, ClassVar
 
-import httpx2
+from pydantic import Field
 
-from ostro.kernel import BasePlugin, Context, io
+from ostro.kernel import io
 from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
 from ostro.messages import (
@@ -22,8 +22,8 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers.base import BaseProvider, ProviderFor
-from ostro.providers.models import OpenAIConfig, Prompt
+from ostro.providers.base import BaseProvider, ProviderPlugin
+from ostro.providers.models import Prompt
 
 
 class OpenAIProvider(BaseProvider):
@@ -46,9 +46,12 @@ class OpenAIProvider(BaseProvider):
         "content_filter": StopReason.REFUSAL,
     }
 
-    def __init__(self, name: str, client: httpx2.AsyncClient, *, api_key: str = "") -> None:
-        super().__init__(name, client)
-        self._api_key = api_key
+    name: str = Field(default="openai", description="The provider name it answers for.")
+    base_url: str = Field(
+        default="https://api.openai.com/v1",
+        description="The API's address, such as http://localhost:11434/v1 for Ollama. Local "
+        "servers need no api_key.",
+    )
 
     @io
     async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
@@ -59,7 +62,8 @@ class OpenAIProvider(BaseProvider):
         Raises:
             ProviderError: The API answered with an error status, or sent an error in the stream.
         """
-        headers = {"authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        key = self.api_key.get_secret_value()
+        headers = {"authorization": f"Bearer {key}"} if key else {}
         body = self.body(prompt)
         async with self.client.stream(
             "POST", "/chat/completions", json=body, headers=headers,
@@ -210,16 +214,8 @@ class OpenAIProvider(BaseProvider):
         )
 
 
-class OpenAIPlugin(BasePlugin[OpenAIConfig]):
-    """Loads an ``OpenAIProvider`` and answers provider lookups for its name.
+class OpenAIPlugin(ProviderPlugin[OpenAIProvider]):
+    """Loads an ``OpenAIProvider``, given as its configuration, and answers lookups for it.
 
-    Load it once per server, each with its own name: ``openai``, ``ollama``, ``vllm``.
+    Load it once per server, each provider under its own name: ``openai``, ``ollama``, ``vllm``.
     """
-
-    async def apply(self, ctx: Context, config: OpenAIConfig) -> None:
-        """Open the HTTP client, closed when the plugin stops, and answer lookups."""
-        client = httpx2.AsyncClient(base_url=config.base_url, timeout=config.timeout_seconds)
-        ctx.effect(client.aclose)
-        api_key = config.api_key.get_secret_value()
-        provider = OpenAIProvider(config.name, client, api_key=api_key)
-        ctx.on(ProviderFor, provider.answer)

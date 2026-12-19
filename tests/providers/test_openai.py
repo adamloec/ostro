@@ -3,6 +3,7 @@ import os
 
 import httpx2
 import pytest
+from pydantic import SecretStr
 
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import (
@@ -17,7 +18,6 @@ from ostro.messages import (
     Usage,
 )
 from ostro.providers import (
-    OpenAIConfig,
     OpenAIPlugin,
     OpenAIProvider,
     Prompt,
@@ -31,9 +31,9 @@ def openai(recorded):
     """Return a function giving an OpenAI provider that replays, or records, one cassette."""
 
     def make(cassette: str) -> OpenAIProvider:
-        client = recorded(f"openai_{cassette}", "https://api.openai.com/v1")
-        key = os.environ.get("OPENAI_API_KEY", "replayed")
-        return OpenAIProvider("openai", client, api_key=key)
+        provider = OpenAIProvider(api_key=SecretStr(os.environ.get("OPENAI_API_KEY", "replayed")))
+        provider.open(recorded(f"openai_{cassette}", provider.base_url))
+        return provider
 
     return make
 
@@ -103,10 +103,11 @@ async def test_reasoning_a_local_server_streams_arrives_as_thinking(fold):
         ]
     ) + "data: [DONE]\n\n"
     transport = httpx2.MockTransport(lambda request: httpx2.Response(200, text=stream))
-    client = httpx2.AsyncClient(base_url="http://localhost:11434/v1", transport=transport)
+    ollama = OpenAIProvider(name="ollama", base_url="http://localhost:11434/v1")
+    ollama.open(httpx2.AsyncClient(base_url=ollama.base_url, transport=transport))
     prompt = Prompt(model="qwen3", messages=[Message(role=Role.USER, parts=[Text(text="2+2?")])])
 
-    reply = await fold(OpenAIProvider("ollama", client), prompt)
+    reply = await fold(ollama, prompt)
 
     assert reply.parts == [Thinking(text="Two plus two is four."), Text(text="4")]
     assert reply.usage == Usage(input_tokens=9, output_tokens=7)
@@ -114,7 +115,7 @@ async def test_reasoning_a_local_server_streams_arrives_as_thinking(fold):
 
 
 async def test_a_prompt_becomes_the_chat_completions_body():
-    provider = OpenAIProvider("openai", httpx2.AsyncClient())
+    provider = OpenAIProvider()
     prompt = Prompt(
         model="gpt-5.4-nano",
         messages=[
@@ -170,19 +171,21 @@ async def test_an_error_status_raises_with_the_providers_message():
     transport = httpx2.MockTransport(
         lambda request: httpx2.Response(401, json={"error": {"message": "bad key"}}),
     )
-    client = httpx2.AsyncClient(base_url="https://api.openai.com/v1", transport=transport)
+    provider = OpenAIProvider()
+    provider.open(httpx2.AsyncClient(base_url=provider.base_url, transport=transport))
     hello = Message(role=Role.USER, parts=[Text(text="hi")])
     prompt = Prompt(model="gpt-5.4-nano", messages=[hello])
 
     with pytest.raises(ProviderError, match="bad key") as raised:
-        async for _ in OpenAIProvider("openai", client).stream(prompt):
+        async for _ in provider.stream(prompt):
             pass
 
     assert raised.value.context["status"] == 401
 
 
 async def test_the_plugin_answers_lookups_for_its_name_with_no_key(kernel):
-    await kernel.load(OpenAIPlugin, OpenAIConfig(name="ollama", base_url="http://localhost:11434/v1"))
+    ollama = OpenAIProvider(name="ollama", base_url="http://localhost:11434/v1")
+    await kernel.load(OpenAIPlugin, ollama)
 
-    assert isinstance(await kernel.root.ask(ProviderFor(name="ollama")), OpenAIProvider)
+    assert await kernel.root.ask(ProviderFor(name="ollama")) is ollama
     assert await kernel.root.ask(ProviderFor(name="openai")) is None

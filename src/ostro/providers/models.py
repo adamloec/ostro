@@ -1,9 +1,9 @@
-"""Provider models: what a model is given for one reply, and how to reach each provider."""
+"""Provider models: everything a model is given for one reply."""
 
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field
 
 from ostro.messages import Message
 
@@ -47,27 +47,3 @@ class Prompt(BaseModel):
     stop_sequences: list[str] = Field(
         default_factory=list, description="Text that ends the reply when the model writes it.",
     )
-
-
-class AnthropicConfig(BaseModel):
-    """How to reach the Anthropic Messages API."""
-
-    name: str = Field(default="anthropic", description="The provider name it answers for.")
-    api_key: SecretStr = Field(description="The API key. Required, so a missing key fails.")
-    base_url: str = Field(default="https://api.anthropic.com", description="The API's address.")
-    timeout_seconds: float = Field(default=600, description="How long one request may take.")
-
-
-class OpenAIConfig(BaseModel):
-    """How to reach an OpenAI-compatible Chat Completions API."""
-
-    name: str = Field(default="openai", description="The provider name it answers for.")
-    api_key: SecretStr = Field(
-        default=SecretStr(""),
-        description="Sent as a bearer token when set. Local servers such as Ollama need none.",
-    )
-    base_url: str = Field(
-        default="https://api.openai.com/v1",
-        description="The API's address, such as http://localhost:11434/v1 for Ollama.",
-    )
-    timeout_seconds: float = Field(default=600, description="How long one request may take.")

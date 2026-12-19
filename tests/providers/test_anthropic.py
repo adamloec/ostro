@@ -17,7 +17,6 @@ from ostro.messages import (
     ToolResult,
 )
 from ostro.providers import (
-    AnthropicConfig,
     AnthropicPlugin,
     AnthropicProvider,
     Effort,
@@ -32,9 +31,10 @@ def anthropic(recorded):
     """Return a function giving an Anthropic provider that replays, or records, one cassette."""
 
     def make(cassette: str) -> AnthropicProvider:
-        client = recorded(f"anthropic_{cassette}", "https://api.anthropic.com")
-        key = os.environ.get("ANTHROPIC_API_KEY", "replayed")
-        return AnthropicProvider("anthropic", client, api_key=key)
+        key = SecretStr(os.environ.get("ANTHROPIC_API_KEY", "replayed"))
+        provider = AnthropicProvider(api_key=key)
+        provider.open(recorded(f"anthropic_{cassette}", provider.base_url))
+        return provider
 
     return make
 
@@ -111,7 +111,7 @@ async def test_thinking_streams_with_the_signature_it_needs_back(anthropic, fold
 
 
 async def test_a_prompt_becomes_the_messages_api_body():
-    provider = AnthropicProvider("anthropic", httpx2.AsyncClient(), api_key="unused")
+    provider = AnthropicProvider(api_key=SecretStr("unused"))
     prompt = Prompt(
         model="claude-opus-5-5",
         messages=[
@@ -161,8 +161,8 @@ async def test_an_error_status_raises_with_the_providers_message():
     transport = httpx2.MockTransport(
         lambda request: httpx2.Response(400, json={"error": {"message": "bad model"}}),
     )
-    client = httpx2.AsyncClient(base_url="https://api.anthropic.com", transport=transport)
-    provider = AnthropicProvider("anthropic", client, api_key="unused")
+    provider = AnthropicProvider(api_key=SecretStr("unused"))
+    provider.open(httpx2.AsyncClient(base_url=provider.base_url, transport=transport))
     prompt = Prompt(model="nope", messages=[Message(role=Role.USER, parts=[Text(text="hi")])])
 
     with pytest.raises(ProviderError, match="bad model") as raised:
@@ -173,9 +173,10 @@ async def test_an_error_status_raises_with_the_providers_message():
 
 
 async def test_the_plugin_answers_lookups_for_its_name(kernel):
-    await kernel.load(AnthropicPlugin, AnthropicConfig(api_key=SecretStr("secret")))
+    provider = AnthropicProvider(api_key=SecretStr("secret"))
+    await kernel.load(AnthropicPlugin, provider)
 
-    assert isinstance(await kernel.root.ask(ProviderFor(name="anthropic")), AnthropicProvider)
+    assert await kernel.root.ask(ProviderFor(name="anthropic")) is provider
     assert await kernel.root.ask(ProviderFor(name="openai")) is None
 
 
