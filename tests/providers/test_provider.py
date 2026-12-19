@@ -131,3 +131,17 @@ def test_a_provider_charges_usage_only_when_it_has_a_price():
     assert priced.charge(usage) == Usage(output_tokens=1_000_000, cost_usd=2)
     assert unpriced.charge(usage) is usage
     assert priced.charge(None) is None
+
+
+async def test_providers_share_one_client_per_address_unless_given_their_own():
+    first = Anthropic(model="claude-opus-5-5", api_key="k")
+    second = Anthropic(model="claude-haiku-5-5", api_key="k")
+    other = Anthropic(model="claude-opus-5-5", api_key="k", base_url="http://proxy.test")
+    own = Anthropic(model="claude-opus-5-5", api_key="k")
+
+    async with httpx2.AsyncClient() as client:
+        own.open(client)
+
+        assert first.client is second.client
+        assert other.client is not first.client
+        assert own.client is client

@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from typing import Any, ClassVar, Self
+from weakref import WeakKeyDictionary
 
 import httpx2
 from pydantic import BaseModel, Field, PrivateAttr, TypeAdapter, model_validator
@@ -66,19 +67,26 @@ class BaseProvider(BaseModel, ABC):
     """Base for a model provider: the model it asks for, its key, and how it talks to its API.
 
     A provider is configured like any pydantic model, and an agent is given one. ``open`` gives
-    it the HTTP client it sends with; one never opened opens its own on first use and keeps it.
+    it the HTTP client it sends with. One never opened sends with the client every provider for
+    the same address shares on the event loop, so a provider made for each run opens no
+    connection of its own, and the connections stay open for the next run.
     It translates a ``Prompt`` into its API's request and the streamed reply into ``Chunk``
     objects, which ``Message.absorb`` folds.
 
     Attributes:
         retryable: The statuses worth another try: a timeout, a rate limit, an overloaded or
             failing server.
+        clients: The shared HTTP clients, by event loop, then by address and timeout. A loop's
+            go when the loop does.
         prices: The price of each model the provider knows, by id: none here, and each
             provider's from ``Price.table``.
     """
 
     retryable: ClassVar[frozenset[int]] = frozenset({408, 429, 500, 502, 503, 504, 529})
     prices: ClassVar[dict[str, Price]] = {}
+    clients: ClassVar[
+        WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, float], httpx2.AsyncClient]]
+    ] = WeakKeyDictionary()
 
     name: str = Field(description="The provider's name, as its errors report it.")
     model: str = Field(description="The model it asks for, by the provider's own id.")
@@ -119,19 +127,18 @@ class BaseProvider(BaseModel, ABC):
 
     @property
     def client(self) -> httpx2.AsyncClient:
-        """The HTTP client it sends with: the one ``open`` gave it, or one opened on first use."""
-        return self._client or self.open()
+        """The HTTP client it sends with: the one ``open`` gave it, or the shared one."""
+        if self._client is not None:
+            return self._client
+        shared = BaseProvider.clients.setdefault(asyncio.get_running_loop(), {})
+        key = (self.base_url, self.timeout_seconds)
+        if key not in shared:
+            shared[key] = httpx2.AsyncClient(base_url=self.base_url, timeout=self.timeout_seconds)
+        return shared[key]
 
-    def open(self, client: httpx2.AsyncClient | None = None) -> httpx2.AsyncClient:
-        """Give the provider the HTTP client it sends with, and return it for the caller to close.
-
-        Args:
-            client: The client to send with. None opens one for ``base_url``.
-        """
-        self._client = client or httpx2.AsyncClient(
-            base_url=self.base_url, timeout=self.timeout_seconds,
-        )
-        return self._client
+    def open(self, client: httpx2.AsyncClient) -> None:
+        """Give the provider its own HTTP client in place of the shared one. The caller closes it."""
+        self._client = client
 
     @asynccontextmanager
     async def send(
