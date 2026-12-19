@@ -13,7 +13,7 @@ from typing import Annotated, Any
 import pytest
 from pydantic import BaseModel, Field
 
-from ostro import Agent, MemoryStore, tool
+from ostro import Agent, MemoryStore, Skill, tool
 from ostro.kernel import BasePlugin, Context, NoConfig
 from ostro.lib.exceptions import LimitError, OutputError
 from ostro.messages import (
@@ -371,6 +371,25 @@ async def test_a_prompt_starts_from_the_latest_summary_in_the_history(weather):
 
     assert provider.prompts[0].messages == [summary, answering("Noted."), asking("Next?")]
     assert run.messages[:4] == earlier
+
+
+async def test_an_agent_lists_its_skills_and_reads_one_when_it_needs_to(weather, tmp_path):
+    folder = tmp_path / "haiku"
+    folder.mkdir()
+    written = "---\nname: haiku\ndescription: Answer as a haiku.\n---\nThree lines: 5, 7, 5.\n"
+    (folder / "SKILL.md").write_text(written)
+    reading = calling(ToolCall(id="1", name="skill", arguments='{"name": "haiku"}'))
+    agent, provider = weather(
+        reading, answering("Sun on Paris"), instructions="Be kind.", skills=[Skill.load(folder)],
+    )
+
+    run = await agent.run("Weather as a poem?")
+
+    briefing = provider.prompts[0].messages[0]
+    assert briefing.role is Role.SYSTEM and briefing.text.startswith("Be kind.\n\nYou have")
+    assert "- haiku: Answer as a haiku." in briefing.text
+    assert [spec.name for spec in provider.prompts[0].tools] == ["city_id", "forecast", "skill"]
+    assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text=written)])]
 
 
 async def test_instructions_go_first_as_a_system_message(weather):

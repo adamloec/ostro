@@ -12,6 +12,7 @@ from ostro.kernel import Kernel
 from ostro.lib.exceptions import LimitError, OutputError
 from ostro.messages import Message, Part, Role, StopReason, Text, Thinking, ToolCall, Usage
 from ostro.providers import BaseProvider, Effort, Prompt
+from ostro.skills import Skill
 from ostro.stores import BaseStore
 from ostro.tools import ListTools, RunTool, Tool
 
@@ -117,6 +118,11 @@ class Agent[T = str](BaseModel):
         default_factory=list,
         description="Tools for this agent's runs, offered alongside any a kernel's plugins offer.",
     )
+    skills: list[Skill] = Field(
+        default_factory=list,
+        description="Skills the model may read when a task calls for them. Their names and "
+        "descriptions join the instructions, and the skill tool reads them.",
+    )
     output: type[T] = Field(
         default=cast("type[T]", str),
         description="The type of the final answer: str for free text, or a type pydantic "
@@ -215,11 +221,12 @@ class Agent[T = str](BaseModel):
             LimitError: The run used more tokens than ``token_budget``.
         """
         async with nullcontext(kernel) if kernel else Kernel() as host, host.root.scope() as ctx:
-            ctx.on(ListTools, ListTools.offering(*self.tools))
+            reader = [Skill.tool(self.skills)] if self.skills else []
+            ctx.on(ListTools, ListTools.offering(*self.tools, *reader))
             tools = {tool.name: tool for tool in await ctx.call(ListTools(), ListTools.nothing)}
             specs = [tool.spec() for tool in tools.values()]
-            brief = Message(role=Role.SYSTEM, parts=[Text(text=self.instructions)])
-            lead = [brief] if self.instructions else []
+            briefing = "\n\n".join(filter(None, [self.instructions, Skill.catalog(self.skills)]))
+            lead = [Message(role=Role.SYSTEM, parts=[Text(text=briefing)])] if briefing else []
             adapter = TypeAdapter(self.output)
             schema = None if self.output is str else adapter.json_schema()
             validate = adapter.validate_python if schema is None else adapter.validate_json
