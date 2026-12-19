@@ -11,13 +11,16 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, overload
+from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import BaseModel, create_model
 
 from ostro.kernel import Call
 from ostro.messages import File, Text, ToolCall, ToolResult
 from ostro.providers import ToolSpec
+
+if TYPE_CHECKING:
+    from ostro.agent import Run
 
 type ToolFunction = Callable[..., Awaitable[str | list[Text | File]]]
 """An async function a tool calls: it returns text, or text and file parts."""
@@ -193,12 +196,13 @@ class RunTool(Call[ToolResult]):
     Attributes:
         call: The model's call.
         tool: The offered tool it names, or None when no tool has that name.
-        deps: The run's dependencies, such as who it runs for.
+        run: The run the call belongs to: its dependencies, such as who it runs for, and what
+            it has added so far, the reply holding this call included.
     """
 
     call: ToolCall
     tool: Tool | None
-    deps: Any = None
+    run: Run[Any]
 
     @staticmethod
     async def execute(event: RunTool) -> ToolResult:
@@ -206,4 +210,4 @@ class RunTool(Call[ToolResult]):
         if event.tool is None:
             missing = Text(text=f"No tool is named {event.call.name}")
             return ToolResult(call_id=event.call.id, content=[missing], is_error=True)
-        return await event.tool.run(event.call, event.deps)
+        return await event.tool.run(event.call, event.run.deps)

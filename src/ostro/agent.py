@@ -309,7 +309,7 @@ class Agent[T = str](BaseModel):
                     return
                 for call in calls:
                     yield call
-                requests = [RunTool(call, tools.get(call.name), run.deps) for call in calls]
+                requests = [RunTool(call, tools.get(call.name), run) for call in calls]
                 results = await asyncio.gather(
                     *(ctx.call(request, RunTool.execute) for request in requests),
                 )

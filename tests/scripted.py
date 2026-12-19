@@ -1,10 +1,10 @@
-"""A provider that streams prepared replies, for driving agents without a model."""
+"""A provider that streams prepared replies, and the replies, for driving agents without a model."""
 
 from collections.abc import AsyncGenerator
 
 from pydantic import Field
 
-from ostro.messages import Chunk, Message, Text, Thinking
+from ostro.messages import Chunk, Message, Part, Role, StopReason, Text, Thinking, ToolCall, Usage
 from ostro.providers import BaseProvider, Prompt
 
 
@@ -28,3 +28,14 @@ class Scripted(BaseProvider):
             else:
                 yield Chunk(index=index, part=part)
         yield Chunk(stop=reply.stop, usage=reply.usage)
+
+
+def calling(*calls: ToolCall) -> Message:
+    """A reply that makes ``calls``."""
+    return Message(role=Role.ASSISTANT, parts=list(calls), stop=StopReason.TOOL_CALLS)
+
+
+def answering(text: str, usage: Usage | None = None) -> Message:
+    """A reply that answers with ``text``."""
+    parts: list[Part] = [Text(text=text)]
+    return Message(role=Role.ASSISTANT, parts=parts, stop=StopReason.END_TURN, usage=usage)

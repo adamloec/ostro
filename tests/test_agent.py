@@ -26,7 +26,7 @@ from ostro.messages import (
 )
 from ostro.providers import Anthropic, BaseProvider, OpenAI, Price
 from ostro.tools import ListTools, RunTool
-from tests.scripted import Scripted
+from tests.scripted import Scripted, answering, calling
 
 
 @tool
@@ -65,7 +65,7 @@ async def balance(deps: dict[str, int], account: str) -> str:
 
 
 async def admins_only(event: RunTool, proceed) -> ToolResult:
-    if event.deps.get("role") == "admin":
+    if event.run.deps.get("role") == "admin":
         return await proceed(event)
     return ToolResult(call_id=event.call.id, content=[Text(text="admins only")], is_error=True)
 
@@ -80,15 +80,6 @@ def weather():
         return Agent(provider=provider, **settings), provider
 
     return make
-
-
-def calling(*calls: ToolCall) -> Message:
-    return Message(role=Role.ASSISTANT, parts=list(calls), stop=StopReason.TOOL_CALLS)
-
-
-def answering(text: str, usage: Usage | None = None) -> Message:
-    parts: list[Any] = [Text(text=text)]
-    return Message(role=Role.ASSISTANT, parts=parts, stop=StopReason.END_TURN, usage=usage)
 
 
 def asking(text: str) -> Message:
