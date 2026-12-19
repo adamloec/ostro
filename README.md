@@ -55,3 +55,7 @@ uv sync
 uv run ruff check
 uv run pytest
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
