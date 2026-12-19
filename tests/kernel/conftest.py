@@ -1,7 +1,7 @@
 import pytest
 
 from ostro.kernel import Kernel
-from tests.plugins import Journal
+from tests.kernel.plugins import Journal
 
 
 @pytest.fixture
