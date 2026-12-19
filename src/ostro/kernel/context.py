@@ -7,8 +7,6 @@ plugin's context and the kernel's root register kernel-wide. A scope, a context 
 runs never reach each other's.
 """
 
-from __future__ import annotations
-
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from functools import partial

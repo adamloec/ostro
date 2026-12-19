@@ -5,8 +5,6 @@ one arrives, and goes back to waiting when one is withdrawn. Plugins that depend
 stop before the provider does, so a provider's cleanup never runs under a plugin still using it.
 """
 
-from __future__ import annotations
-
 import asyncio
 import importlib
 import sys

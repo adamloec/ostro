@@ -1,7 +1,5 @@
 """Kernel bases: the plugin every capability extends, and the three kinds of event."""
 
-from __future__ import annotations
-
 import types
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, ClassVar, get_args, get_origin
