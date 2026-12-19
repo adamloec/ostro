@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from ostro import Agent, MemoryStore, Skill, tool
 from ostro.kernel import BasePlugin, Context, NoConfig
 from ostro.lib.exceptions import LimitError, OutputError
+from ostro.lib.schema import PromptSchema
 from ostro.messages import (
     Message,
     Role,
@@ -224,7 +225,10 @@ async def test_an_output_type_asks_for_its_schema_and_parses_the_answer(weather)
     run = await reporter.run("Report on Paris.")
 
     assert run.output == Report(city="Paris", celsius=18, sky="sunny")
-    assert provider.prompts[0].output == Report.model_json_schema()
+    schema = provider.prompts[0].output
+    assert schema == Report.model_json_schema(schema_generator=PromptSchema)
+    assert schema is not None and "title" not in schema
+    assert "title" not in schema["properties"]["city"]
 
 
 async def test_an_answer_that_does_not_fit_goes_back_with_the_error(weather):

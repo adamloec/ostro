@@ -13,9 +13,10 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, overload
 
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, ConfigDict, create_model
 
 from ostro.kernel import Call
+from ostro.lib.schema import PromptSchema
 from ostro.messages import File, Text, ToolCall, ToolResult
 from ostro.providers import ToolSpec
 
@@ -55,7 +56,7 @@ class Tool:
         """Return the tool as a model sees it."""
         schema = self.parameters
         if not isinstance(schema, dict):
-            schema = schema.model_json_schema()
+            schema = schema.model_json_schema(schema_generator=PromptSchema)
         return ToolSpec(name=self.name, description=self.description, parameters=schema)
 
     def arguments(self, raw: str) -> dict[str, Any]:
@@ -145,7 +146,9 @@ def tool(
         for name, parameter in signature.items()
         if name != "deps"
     }
-    parameters = create_model(function.__name__, **fields)
+    parameters = create_model(
+        function.__name__, __config__=ConfigDict(extra="forbid"), **fields,
+    )
     description = inspect.getdoc(function) or ""
     takes_deps = "deps" in signature
     calls = (

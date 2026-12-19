@@ -69,6 +69,17 @@ async def test_a_tool_is_made_from_the_functions_name_docstring_and_parameters()
     assert spec.parameters["required"] == ["words"]
 
 
+async def test_a_tools_schema_is_closed_and_has_no_titles():
+    spec = echo.spec()
+    extra = ToolCall(id="1", name="echo", arguments='{"words": "hi", "loud": true}')
+
+    refused = await echo.run(extra)
+
+    assert spec.parameters["additionalProperties"] is False
+    assert "title" not in spec.parameters and "title" not in spec.parameters["properties"]["words"]
+    assert refused.is_error
+
+
 async def test_a_tool_takes_the_runs_deps_which_the_model_never_sees():
     call = ToolCall(id="1", name="greet", arguments='{"greeting": "Hello"}')
 

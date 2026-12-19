@@ -26,17 +26,16 @@
           "name": "city_id",
           "description": "Look up a city's id by its name.",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "name": {
                 "description": "The city's name.",
-                "title": "Name",
                 "type": "string"
               }
             },
             "required": [
               "name"
             ],
-            "title": "city_id",
             "type": "object"
           },
           "eager_input_streaming": true
@@ -45,17 +44,16 @@
           "name": "forecast",
           "description": "Get a city's forecast by the id city_id returns.",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "city": {
                 "description": "The id city_id returned.",
-                "title": "City",
                 "type": "string"
               }
             },
             "required": [
               "city"
             ],
-            "title": "forecast",
             "type": "object"
           },
           "eager_input_streaming": true
@@ -68,17 +66,14 @@
             "properties": {
               "city": {
                 "description": "The city's name.",
-                "title": "City",
                 "type": "string"
               },
               "celsius": {
                 "description": "The temperature in degrees Celsius.",
-                "title": "Celsius",
                 "type": "integer"
               },
               "sky": {
                 "description": "The sky in a word or two, such as sunny.",
-                "title": "Sky",
                 "type": "string"
               }
             },
@@ -87,7 +82,6 @@
               "celsius",
               "sky"
             ],
-            "title": "Report",
             "type": "object",
             "additionalProperties": false
           }
@@ -95,7 +89,7 @@
       }
     },
     "status": 200,
-    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBRfMxk2AfhPr4n3Efcd\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":856,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}           }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01Wa3SGJKWrjsKXRG6gVuBkm\",\"name\":\"city_id\",\"input\":{},\"caller\":{\"type\":\"direct\"}}          }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"name\\\": \\\"Paris\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}              }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0           }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":856,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":49,\"output_tokens_details\":{\"thinking_tokens\":0}} }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"       }\n\n"
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBij7jKvspTypp352HEL\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":809,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}  }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01QVZTpWEPpCaDQkP3rpLtwv\",\"name\":\"city_id\",\"input\":{},\"caller\":{\"type\":\"direct\"}}           }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"name\\\": \\\"Paris\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}          }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0         }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":809,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":49,\"output_tokens_details\":{\"thinking_tokens\":0}}             }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
   },
   {
     "request": {
@@ -117,7 +111,7 @@
           "content": [
             {
               "type": "tool_use",
-              "id": "toolu_01Wa3SGJKWrjsKXRG6gVuBkm",
+              "id": "toolu_01QVZTpWEPpCaDQkP3rpLtwv",
               "name": "city_id",
               "input": {
                 "name": "Paris"
@@ -130,7 +124,7 @@
           "content": [
             {
               "type": "tool_result",
-              "tool_use_id": "toolu_01Wa3SGJKWrjsKXRG6gVuBkm",
+              "tool_use_id": "toolu_01QVZTpWEPpCaDQkP3rpLtwv",
               "content": [
                 {
                   "type": "text",
@@ -153,17 +147,16 @@
           "name": "city_id",
           "description": "Look up a city's id by its name.",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "name": {
                 "description": "The city's name.",
-                "title": "Name",
                 "type": "string"
               }
             },
             "required": [
               "name"
             ],
-            "title": "city_id",
             "type": "object"
           },
           "eager_input_streaming": true
@@ -172,17 +165,16 @@
           "name": "forecast",
           "description": "Get a city's forecast by the id city_id returns.",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "city": {
                 "description": "The id city_id returned.",
-                "title": "City",
                 "type": "string"
               }
             },
             "required": [
               "city"
             ],
-            "title": "forecast",
             "type": "object"
           },
           "eager_input_streaming": true
@@ -195,17 +187,14 @@
             "properties": {
               "city": {
                 "description": "The city's name.",
-                "title": "City",
                 "type": "string"
               },
               "celsius": {
                 "description": "The temperature in degrees Celsius.",
-                "title": "Celsius",
                 "type": "integer"
               },
               "sky": {
                 "description": "The sky in a word or two, such as sunny.",
-                "title": "Sky",
                 "type": "string"
               }
             },
@@ -214,7 +203,6 @@
               "celsius",
               "sky"
             ],
-            "title": "Report",
             "type": "object",
             "additionalProperties": false
           }
@@ -222,7 +210,7 @@
       }
     },
     "status": 200,
-    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBRfbvt4gPihezspwhzg\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":913,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}           }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01HmuHtBGUVtNZhFyjYZYNA1\",\"name\":\"forecast\",\"input\":{},\"caller\":{\"type\":\"direct\"}}}\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\": \\\"city_042\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}  }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0  }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":913,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":49,\"output_tokens_details\":{\"thinking_tokens\":0}}   }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBijCYJDFn3CeTpWXLxQ\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":866,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}      }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01GkedMykjHiGdU5yPfuvrmn\",\"name\":\"forecast\",\"input\":{},\"caller\":{\"type\":\"direct\"}}             }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\": \\\"city_042\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}       }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0               }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":866,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":49,\"output_tokens_details\":{\"thinking_tokens\":0}}              }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"        }\n\n"
   },
   {
     "request": {
@@ -244,7 +232,7 @@
           "content": [
             {
               "type": "tool_use",
-              "id": "toolu_01Wa3SGJKWrjsKXRG6gVuBkm",
+              "id": "toolu_01QVZTpWEPpCaDQkP3rpLtwv",
               "name": "city_id",
               "input": {
                 "name": "Paris"
@@ -257,7 +245,7 @@
           "content": [
             {
               "type": "tool_result",
-              "tool_use_id": "toolu_01Wa3SGJKWrjsKXRG6gVuBkm",
+              "tool_use_id": "toolu_01QVZTpWEPpCaDQkP3rpLtwv",
               "content": [
                 {
                   "type": "text",
@@ -273,7 +261,7 @@
           "content": [
             {
               "type": "tool_use",
-              "id": "toolu_01HmuHtBGUVtNZhFyjYZYNA1",
+              "id": "toolu_01GkedMykjHiGdU5yPfuvrmn",
               "name": "forecast",
               "input": {
                 "city": "city_042"
@@ -286,7 +274,7 @@
           "content": [
             {
               "type": "tool_result",
-              "tool_use_id": "toolu_01HmuHtBGUVtNZhFyjYZYNA1",
+              "tool_use_id": "toolu_01GkedMykjHiGdU5yPfuvrmn",
               "content": [
                 {
                   "type": "text",
@@ -309,17 +297,16 @@
           "name": "city_id",
           "description": "Look up a city's id by its name.",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "name": {
                 "description": "The city's name.",
-                "title": "Name",
                 "type": "string"
               }
             },
             "required": [
               "name"
             ],
-            "title": "city_id",
             "type": "object"
           },
           "eager_input_streaming": true
@@ -328,17 +315,16 @@
           "name": "forecast",
           "description": "Get a city's forecast by the id city_id returns.",
           "input_schema": {
+            "additionalProperties": false,
             "properties": {
               "city": {
                 "description": "The id city_id returned.",
-                "title": "City",
                 "type": "string"
               }
             },
             "required": [
               "city"
             ],
-            "title": "forecast",
             "type": "object"
           },
           "eager_input_streaming": true
@@ -351,17 +337,14 @@
             "properties": {
               "city": {
                 "description": "The city's name.",
-                "title": "City",
                 "type": "string"
               },
               "celsius": {
                 "description": "The temperature in degrees Celsius.",
-                "title": "Celsius",
                 "type": "integer"
               },
               "sky": {
                 "description": "The sky in a word or two, such as sunny.",
-                "title": "Sky",
                 "type": "string"
               }
             },
@@ -370,7 +353,6 @@
               "celsius",
               "sky"
             ],
-            "title": "Report",
             "type": "object",
             "additionalProperties": false
           }
@@ -378,6 +360,6 @@
       }
     },
     "status": 200,
-    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBRfgNXGAjesHcQVnJyQ\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":973,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":27,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}       }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}   }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"city\\\":\\\"Paris\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\\",\\\"celsius\\\":18,\\\"\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"sky\\\":\\\"sunny\\\"\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"}\"}              }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0             }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":973,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":27,\"output_tokens_details\":{\"thinking_tokens\":0}} }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"              }\n\n"
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBijFuTJbyUEjAnKyLWB\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":926,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":27,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}      }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}          }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"city\\\":\\\"Paris\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\\",\\\"celsius\\\":18,\\\"\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"sky\\\":\\\"sunny\\\"\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0              }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":926,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":27,\"output_tokens_details\":{\"thinking_tokens\":0}}        }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
   }
 ]

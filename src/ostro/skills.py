@@ -18,7 +18,7 @@ from functools import partial
 from pathlib import Path
 from typing import Self
 
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from ostro.tools import Tool
 
@@ -66,6 +66,7 @@ class Skill(BaseModel):
         """Return the ``skill`` tool, which reads ``skills`` and the files in their folders."""
         parameters = create_model(
             "skill",
+            __config__=ConfigDict(extra="forbid"),
             name=(str, Field(description="The skill's name.")),
             file=(
                 str,

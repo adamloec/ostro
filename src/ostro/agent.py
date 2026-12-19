@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from ostro.kernel import Call, Kernel
 from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
+from ostro.lib.schema import PromptSchema
 from ostro.mcp import BaseServer
 from ostro.messages import (
     Chunk,
@@ -305,7 +306,8 @@ class Agent[T = str](BaseModel):
             briefing = "\n\n".join(filter(None, [self.instructions, Skill.catalog(self.skills)]))
             lead = [Message(role=Role.SYSTEM, parts=[Text(text=briefing)])] if briefing else []
             adapter = TypeAdapter(self.output)
-            schema = None if self.output is str else adapter.json_schema()
+            typed = self.output is not str
+            schema = adapter.json_schema(schema_generator=PromptSchema) if typed else None
             validate = adapter.validate_python if schema is None else adapter.validate_json
             if self.store is not None and run.session is not None:
                 run.history = await self.store.load(run.session)
