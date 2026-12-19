@@ -1,0 +1,42 @@
+{
+  "request": {
+    "model": "gpt-5.4-nano",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use tools when they help."
+      },
+      {
+        "role": "user",
+        "content": "What is the weather in Paris right now?"
+      }
+    ],
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    },
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "weather",
+          "description": "Get the current weather in a city.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string",
+                "description": "The city's name."
+              }
+            },
+            "required": [
+              "city"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "status": 200,
+  "body": "data: {\"id\":\"chatcmpl-EwjTHUklqz0KQjBECqXl5UR3AkQVY\",\"object\":\"chat.completion.chunk\",\"created\":1797666523,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"call_Fqt1t5S4hN9itLzybxGAw4Be\",\"type\":\"function\",\"function\":{\"name\":\"weather\",\"arguments\":\"\"}}],\"refusal\":null},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"pM\"}\n\ndata: {\"id\":\"chatcmpl-EwjTHUklqz0KQjBECqXl5UR3AkQVY\",\"object\":\"chat.completion.chunk\",\"created\":1797666523,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"pzKkkl42\"}\n\ndata: {\"id\":\"chatcmpl-EwjTHUklqz0KQjBECqXl5UR3AkQVY\",\"object\":\"chat.completion.chunk\",\"created\":1797666523,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"city\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"iRcdPlx\"}\n\ndata: {\"id\":\"chatcmpl-EwjTHUklqz0KQjBECqXl5UR3AkQVY\",\"object\":\"chat.completion.chunk\",\"created\":1797666523,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\":\\\"\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"9R3WXd\"}\n\ndata: {\"id\":\"chatcmpl-EwjTHUklqz0KQjBECqXl5UR3AkQVY\",\"object\":\"chat.completion.chunk\",\"created\":1797666523,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"Paris\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"C1d0ki\"}\n\ndata: {\"id\":\"chatcmpl-EwjTHUklqz0KQjBECqXl5UR3AkQVY\",\"object\":\"chat.completion.chunk\",\"created\":1797666523,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"8Cyal1TO\"}\n\ndata: {\"id\":\"chatcmpl-EwjTHUklqz0KQjBECqXl5UR3AkQVY\",\"object\":\"chat.completion.chunk\",\"created\":1797666523,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":null,\"obfuscation\":\"L3m7KpLBZ\"}\n\ndata: {\"id\":\"chatcmpl-EwjTHUklqz0KQjBECqXl5UR3AkQVY\",\"object\":\"chat.completion.chunk\",\"created\":1797666523,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[],\"usage\":{\"prompt_tokens\":148,\"completion_tokens\":16,\"total_tokens\":164,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"TC\"}\n\ndata: [DONE]\n\n"
+}

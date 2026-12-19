@@ -1,0 +1,184 @@
+import json
+import os
+
+import httpx2
+import pytest
+from pydantic import SecretStr, ValidationError
+
+from ostro.lib.exceptions import ProviderError
+from ostro.messages import (
+    File,
+    Message,
+    Role,
+    StopReason,
+    Text,
+    Thinking,
+    ToolCall,
+    ToolResult,
+)
+from ostro.providers import (
+    AnthropicConfig,
+    AnthropicPlugin,
+    AnthropicProvider,
+    Effort,
+    Prompt,
+    ProviderFor,
+    ToolSpec,
+)
+
+
+@pytest.fixture
+def anthropic(recorded):
+    """Return a function giving an Anthropic provider that replays, or records, one cassette."""
+
+    def make(cassette: str) -> AnthropicProvider:
+        client = recorded(f"anthropic_{cassette}", "https://api.anthropic.com")
+        key = os.environ.get("ANTHROPIC_API_KEY", "replayed")
+        return AnthropicProvider("anthropic", client, api_key=key)
+
+    return make
+
+
+@pytest.fixture
+def weather() -> ToolSpec:
+    return ToolSpec(
+        name="weather",
+        description="Get the current weather in a city.",
+        parameters={
+            "type": "object",
+            "properties": {"city": {"type": "string", "description": "The city's name."}},
+            "required": ["city"],
+        },
+    )
+
+
+async def test_a_text_reply_streams_into_a_text_part(anthropic, fold):
+    prompt = Prompt(
+        model="claude-opus-5-5",
+        messages=[
+            Message(role=Role.SYSTEM, parts=[Text(text="Answer with one word.")]),
+            Message(role=Role.USER, parts=[Text(text="What is the capital of France?")]),
+        ],
+        effort=Effort.LOW,
+    )
+
+    reply = await fold(anthropic("text"), prompt)
+
+    assert "Paris" in "".join(part.text for part in reply.parts if isinstance(part, Text))
+    assert reply.stop is StopReason.END_TURN
+    assert reply.model is not None and reply.model.startswith("claude-opus-5-5")
+    assert reply.usage is not None and reply.usage.output_tokens > 0
+
+
+async def test_a_tool_result_goes_back_and_the_model_answers_with_it(anthropic, fold, weather):
+    messages = [
+        Message(role=Role.SYSTEM, parts=[Text(text="Use tools when they help.")], cache_point=True),
+        Message(role=Role.USER, parts=[Text(text="What is the weather in Paris right now?")]),
+    ]
+    first = await fold(
+        anthropic("tool_call"), Prompt(model="claude-opus-5-5", messages=messages, tools=[weather]),
+    )
+    call = next(part for part in first.parts if isinstance(part, ToolCall))
+
+    assert first.stop is StopReason.TOOL_CALLS
+    assert call.name == "weather"
+    assert json.loads(call.arguments)["city"] == "Paris"
+
+    result = ToolResult(call_id=call.id, content=[Text(text="18C and sunny")])
+    messages += [first, Message(role=Role.USER, parts=[result])]
+    prompt = Prompt(model="claude-opus-5-5", messages=messages, tools=[weather])
+    second = await fold(anthropic("tool_result"), prompt)
+
+    assert second.stop is StopReason.END_TURN
+    assert "18" in "".join(part.text for part in second.parts if isinstance(part, Text))
+
+
+async def test_thinking_streams_with_the_signature_it_needs_back(anthropic, fold):
+    prompt = Prompt(
+        model="claude-opus-5-5",
+        messages=[
+            Message(role=Role.USER, parts=[Text(text="Is 1001 a prime number? Answer yes or no.")]),
+        ],
+        effort=Effort.HIGH,
+        show_thinking=True,
+    )
+
+    reply = await fold(anthropic("thinking"), prompt)
+    thinking = next(part for part in reply.parts if isinstance(part, Thinking))
+
+    assert thinking.text
+    assert thinking.provider_data["anthropic"]["signature"]
+
+
+async def test_a_prompt_becomes_the_messages_api_body():
+    provider = AnthropicProvider("anthropic", httpx2.AsyncClient(), api_key="unused")
+    prompt = Prompt(
+        model="claude-opus-5-5",
+        messages=[
+            Message(role=Role.SYSTEM, parts=[Text(text="Be brief.")], cache_point=True),
+            Message(
+                role=Role.USER,
+                parts=[
+                    File(media_type="image/png", data=b"\x89PNG"),
+                    File(media_type="application/pdf", url="https://example.com/a.pdf"),
+                ],
+            ),
+            Message(
+                role=Role.ASSISTANT,
+                parts=[Thinking(text="from another provider"), Text(text="Seen.")],
+            ),
+            Message(role=Role.SYSTEM, parts=[Text(text="Now answer in French.")]),
+        ],
+        max_tokens=1_000,
+        stop_sequences=["END"],
+    )
+
+    body = provider.body(prompt)
+
+    assert body["system"] == [
+        {"type": "text", "text": "Be brief.", "cache_control": {"type": "ephemeral"}},
+    ]
+    assert body["messages"] == [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw=="},
+                },
+                {"type": "document", "source": {"type": "url", "url": "https://example.com/a.pdf"}},
+            ],
+        },
+        {"role": "assistant", "content": [{"type": "text", "text": "Seen."}]},
+        {"role": "system", "content": [{"type": "text", "text": "Now answer in French."}]},
+    ]
+    assert body["max_tokens"] == 1_000
+    assert body["stop_sequences"] == ["END"]
+    assert "thinking" not in body
+
+
+async def test_an_error_status_raises_with_the_providers_message():
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(400, json={"error": {"message": "bad model"}}),
+    )
+    client = httpx2.AsyncClient(base_url="https://api.anthropic.com", transport=transport)
+    provider = AnthropicProvider("anthropic", client, api_key="unused")
+    prompt = Prompt(model="nope", messages=[Message(role=Role.USER, parts=[Text(text="hi")])])
+
+    with pytest.raises(ProviderError, match="bad model") as raised:
+        async for _ in provider.stream(prompt):
+            pass
+
+    assert raised.value.context["status"] == 400
+
+
+async def test_the_plugin_answers_lookups_for_its_name(kernel):
+    await kernel.load(AnthropicPlugin, AnthropicConfig(api_key=SecretStr("secret")))
+
+    assert isinstance(await kernel.root.ask(ProviderFor(name="anthropic")), AnthropicProvider)
+    assert await kernel.root.ask(ProviderFor(name="openai")) is None
+
+
+async def test_the_plugin_refuses_to_load_without_a_key(kernel):
+    with pytest.raises(ValidationError, match="api_key"):
+        await kernel.load(AnthropicPlugin)

@@ -1,0 +1,21 @@
+{
+  "request": {
+    "model": "gpt-5.4-nano",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Answer with one word."
+      },
+      {
+        "role": "user",
+        "content": "What is the capital of France?"
+      }
+    ],
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    }
+  },
+  "status": 200,
+  "body": "data: {\"id\":\"chatcmpl-EwjTGMpj4XSDmn1XDkndtyG6QU37N\",\"object\":\"chat.completion.chunk\",\"created\":1797666522,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"refusal\":null},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"wWk\"}\n\ndata: {\"id\":\"chatcmpl-EwjTGMpj4XSDmn1XDkndtyG6QU37N\",\"object\":\"chat.completion.chunk\",\"created\":1797666522,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Paris\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"\"}\n\ndata: {\"id\":\"chatcmpl-EwjTGMpj4XSDmn1XDkndtyG6QU37N\",\"object\":\"chat.completion.chunk\",\"created\":1797666522,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":null,\"obfuscation\":\"JoeJIkRjhT70058\"}\n\ndata: {\"id\":\"chatcmpl-EwjTGMpj4XSDmn1XDkndtyG6QU37N\",\"object\":\"chat.completion.chunk\",\"created\":1797666522,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[],\"usage\":{\"prompt_tokens\":22,\"completion_tokens\":4,\"total_tokens\":26,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"q5Pyv\"}\n\ndata: [DONE]\n\n"
+}

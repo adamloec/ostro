@@ -2,8 +2,8 @@
 
 An agent framework in which everything is a plugin.
 
-In development. The plugin kernel and the message format are built; provider adapters and the
-agent loop are next.
+In development. The plugin kernel, the message format and the provider adapters are built; the
+agent loop is next.
 
 ## The kernel
 
@@ -67,6 +67,24 @@ inline or by URL), `ToolCall`, `ToolResult` and `Thinking`. Data a provider need
 as a thinking signature, rides along on its part in `provider_data`. `cache_point` marks where a
 provider that caches prompts should cache up to. A streamed reply arrives as `Chunk` objects, and
 `Message.absorb` folds them into the same message a complete reply would be.
+
+## Providers
+
+`ostro.providers` streams a `Prompt` (model, messages, tools, effort) to a model API over raw
+HTTP and yields the reply as `Chunk`s. Each adapter is a plugin that answers `ProviderFor`
+lookups for its name, so `anthropic:claude-opus-5-5` reaches the plugin named `anthropic`.
+
+- `AnthropicPlugin`: the Anthropic Messages API, with adaptive thinking, effort, cache points and
+  thinking signatures carried back on the next request.
+- `OpenAIPlugin`: any OpenAI-compatible Chat Completions API: OpenAI, Ollama, vLLM, llama.cpp,
+  LM Studio. Load it once per server, each under its own name.
+
+Tests replay recorded HTTP exchanges from `tests/providers/cassettes/`. To record them again
+against the live APIs:
+
+```bash
+OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/providers
+```
 
 ## Development
 

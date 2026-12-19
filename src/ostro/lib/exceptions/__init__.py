@@ -10,6 +10,7 @@ from ostro.lib.exceptions.kernel import (
     ServiceUnavailableError,
     UndeclaredServiceError,
 )
+from ostro.lib.exceptions.providers import ProviderError
 
 __all__ = [
     "ContextDisposedError",
@@ -17,6 +18,7 @@ __all__ = [
     "OstroException",
     "PluginLoadError",
     "PluginReloadError",
+    "ProviderError",
     "ServiceConflictError",
     "ServiceUnavailableError",
     "UndeclaredServiceError",

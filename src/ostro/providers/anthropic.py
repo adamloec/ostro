@@ -1,0 +1,236 @@
+"""Anthropic — the Messages API adapter over raw HTTP, and the plugin that loads it."""
+
+import base64
+import json
+from collections.abc import AsyncGenerator
+from typing import Any, ClassVar
+
+import httpx2
+
+from ostro.kernel import BasePlugin, Context, io
+from ostro.lib.exceptions import ProviderError
+from ostro.lib.sse import server_events
+from ostro.messages import (
+    BasePart,
+    Chunk,
+    File,
+    Role,
+    StopReason,
+    Text,
+    Thinking,
+    ToolCall,
+    ToolResult,
+    Usage,
+)
+from ostro.providers.base import BaseProvider, ProviderFor
+from ostro.providers.models import AnthropicConfig, Prompt
+
+
+class AnthropicProvider(BaseProvider):
+    """Streams replies from the Anthropic Messages API.
+
+    A thinking block keeps its signature, or a redacted block its data, in
+    ``provider_data["anthropic"]``, so it goes back unchanged on the next request. A thinking
+    part from another provider has neither and is left out. System messages at the start of the
+    transcript become the ``system`` prompt; later ones stay in place as mid-conversation system
+    messages. A cache point puts ``cache_control`` on the message's last block.
+
+    Attributes:
+        version: The ``anthropic-version`` the requests are written against.
+        stop_reasons: Each Anthropic stop reason and the stop reason it means here.
+    """
+
+    version: ClassVar[str] = "2026-10-21"
+    stop_reasons: ClassVar[dict[str, StopReason]] = {
+        "end_turn": StopReason.END_TURN,
+        "pause_turn": StopReason.END_TURN,
+        "tool_use": StopReason.TOOL_CALLS,
+        "max_tokens": StopReason.MAX_TOKENS,
+        "model_context_window_exceeded": StopReason.MAX_TOKENS,
+        "stop_sequence": StopReason.STOP_SEQUENCE,
+        "refusal": StopReason.REFUSAL,
+    }
+
+    def __init__(self, name: str, client: httpx2.AsyncClient, *, api_key: str) -> None:
+        super().__init__(name, client)
+        self._api_key = api_key
+
+    @io
+    async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
+        """Send ``prompt`` to ``/v1/messages`` and yield the reply as it streams.
+
+        Blocks this adapter does not model, such as server tool results, are skipped.
+
+        Raises:
+            ProviderError: The API answered with an error status, or sent an error event.
+        """
+        headers = {"x-api-key": self._api_key, "anthropic-version": self.version}
+        body = self.body(prompt)
+        async with self.client.stream(
+            "POST", "/v1/messages", json=body, headers=headers,
+        ) as response:
+            if response.status_code != 200:
+                await response.aread()
+                raise ProviderError(
+                    f"Anthropic answered {response.status_code}: {response.text}",
+                    context={"provider": self.name, "status": response.status_code},
+                )
+            positions: dict[int, int] = {}
+            usage = Usage()
+            async for _, data in server_events(response.aiter_lines()):
+                event = json.loads(data)
+                match event["type"]:
+                    case "message_start":
+                        usage = self.usage(event["message"].get("usage", {}), usage)
+                        yield Chunk(model=event["message"]["model"], usage=usage)
+                    case "content_block_start":
+                        part = self.part(event["content_block"])
+                        if part is not None:
+                            positions[event["index"]] = len(positions)
+                            yield Chunk(index=positions[event["index"]], part=part)
+                    case "content_block_delta" if event["index"] in positions:
+                        yield self.delta(positions[event["index"]], event["delta"])
+                    case "message_delta":
+                        usage = self.usage(event.get("usage") or {}, usage)
+                        reason = event["delta"].get("stop_reason")
+                        stop = reason and self.stop_reasons.get(reason, StopReason.END_TURN)
+                        yield Chunk(usage=usage, stop=stop or None)
+                    case "error":
+                        raise ProviderError(
+                            f"Anthropic broke off the reply: {event['error'].get('message')}",
+                            context={"provider": self.name, "error": event["error"].get("type")},
+                        )
+
+    def body(self, prompt: Prompt) -> dict[str, Any]:
+        """Return the Messages API request body for ``prompt``."""
+        system: list[dict[str, Any]] = []
+        messages: list[dict[str, Any]] = []
+        for message in prompt.messages:
+            blocks = [block for part in message.parts if (block := self.block(part)) is not None]
+            if message.cache_point and blocks:
+                blocks[-1]["cache_control"] = {"type": "ephemeral"}
+            if message.role is Role.SYSTEM and not messages:
+                system.extend(blocks)
+            else:
+                messages.append({"role": message.role.value, "content": blocks})
+        body: dict[str, Any] = {
+            "model": prompt.model,
+            "max_tokens": prompt.max_tokens or 64_000,
+            "stream": True,
+            "messages": messages,
+        }
+        if system:
+            body["system"] = system
+        if prompt.tools:
+            body["tools"] = [
+                {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "input_schema": tool.parameters,
+                    "eager_input_streaming": True,
+                }
+                for tool in prompt.tools
+            ]
+        if prompt.effort is not None:
+            body["output_config"] = {"effort": prompt.effort.value}
+        if prompt.show_thinking:
+            body["thinking"] = {"type": "adaptive", "display": "summarized"}
+        if prompt.stop_sequences:
+            body["stop_sequences"] = prompt.stop_sequences
+        return body
+
+    def block(self, part: BasePart) -> dict[str, Any] | None:
+        """Return the content block for one message part, or None for a part it cannot carry."""
+        match part:
+            case Text():
+                return {"type": "text", "text": part.text}
+            case File():
+                source = (
+                    {"type": "url", "url": part.url}
+                    if part.data is None
+                    else {
+                        "type": "base64",
+                        "media_type": part.media_type,
+                        "data": base64.b64encode(part.data).decode(),
+                    }
+                )
+                kind = "image" if part.media_type.startswith("image/") else "document"
+                return {"type": kind, "source": source}
+            case ToolCall():
+                return {
+                    "type": "tool_use",
+                    "id": part.id,
+                    "name": part.name,
+                    "input": json.loads(part.arguments or "{}"),
+                }
+            case ToolResult():
+                return {
+                    "type": "tool_result",
+                    "tool_use_id": part.call_id,
+                    "content": [self.block(item) for item in part.content],
+                    "is_error": part.is_error,
+                }
+            case Thinking():
+                kept = part.provider_data.get("anthropic", {})
+                if "redacted" in kept:
+                    return {"type": "redacted_thinking", "data": kept["redacted"]}
+                if "signature" in kept:
+                    return {
+                        "type": "thinking", "thinking": part.text, "signature": kept["signature"],
+                    }
+        return None
+
+    def part(self, block: dict[str, Any]) -> Text | Thinking | ToolCall | None:
+        """Return the message part a streamed content block starts, or None for one it skips."""
+        match block["type"]:
+            case "text":
+                return Text(text=block.get("text", ""))
+            case "thinking":
+                kept = {"signature": block["signature"]} if block.get("signature") else {}
+                return Thinking(
+                    text=block.get("thinking", ""),
+                    provider_data={"anthropic": kept} if kept else {},
+                )
+            case "redacted_thinking":
+                return Thinking(provider_data={"anthropic": {"redacted": block["data"]}})
+            case "tool_use":
+                return ToolCall(id=block["id"], name=block["name"])
+        return None
+
+    def delta(self, index: int, delta: dict[str, Any]) -> Chunk:
+        """Return the chunk a streamed content delta adds to the part at ``index``."""
+        match delta["type"]:
+            case "text_delta":
+                return Chunk(index=index, text=delta["text"])
+            case "thinking_delta":
+                return Chunk(index=index, text=delta["thinking"])
+            case "input_json_delta":
+                return Chunk(index=index, text=delta["partial_json"])
+            case "signature_delta":
+                signature = {"anthropic": {"signature": delta["signature"]}}
+                return Chunk(index=index, provider_data=signature)
+        return Chunk(index=index)
+
+    @staticmethod
+    def usage(raw: dict[str, Any], previous: Usage) -> Usage:
+        """Return ``previous`` updated with the token counts ``raw`` reports."""
+        return Usage(
+            input_tokens=raw.get("input_tokens") or previous.input_tokens,
+            output_tokens=raw.get("output_tokens") or previous.output_tokens,
+            cache_read_tokens=raw.get("cache_read_input_tokens") or previous.cache_read_tokens,
+            cache_write_tokens=(
+                raw.get("cache_creation_input_tokens") or previous.cache_write_tokens
+            ),
+        )
+
+
+class AnthropicPlugin(BasePlugin[AnthropicConfig]):
+    """Loads an ``AnthropicProvider`` and answers provider lookups for its name."""
+
+    async def apply(self, ctx: Context, config: AnthropicConfig) -> None:
+        """Open the HTTP client, closed when the plugin stops, and answer lookups."""
+        client = httpx2.AsyncClient(base_url=config.base_url, timeout=config.timeout_seconds)
+        ctx.effect(client.aclose)
+        api_key = config.api_key.get_secret_value()
+        provider = AnthropicProvider(config.name, client, api_key=api_key)
+        ctx.on(ProviderFor, provider.answer)

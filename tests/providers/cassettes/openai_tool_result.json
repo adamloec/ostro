@@ -1,0 +1,61 @@
+{
+  "request": {
+    "model": "gpt-5.4-nano",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use tools when they help."
+      },
+      {
+        "role": "user",
+        "content": "What is the weather in Paris right now?"
+      },
+      {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_Fqt1t5S4hN9itLzybxGAw4Be",
+            "type": "function",
+            "function": {
+              "name": "weather",
+              "arguments": "{\"city\":\"Paris\"}"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "tool_call_id": "call_Fqt1t5S4hN9itLzybxGAw4Be",
+        "content": "18C and sunny"
+      }
+    ],
+    "stream": true,
+    "stream_options": {
+      "include_usage": true
+    },
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "weather",
+          "description": "Get the current weather in a city.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string",
+                "description": "The city's name."
+              }
+            },
+            "required": [
+              "city"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "status": 200,
+  "body": "data: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"refusal\":null},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"VW5\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"In\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"qLb\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" **\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"ih\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Paris\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" right\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"ovTsV4Wngo6gjYz\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" now\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"8\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"**,\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"Ez\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" it\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"co\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u2019s\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"e08\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" **\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"H7\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"18\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"qZN\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u00b0C\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"qKu\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"b\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\" sunny\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"LaM5gMOhCwCxvtk\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"**\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"uPb\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"xjtI\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":null,\"obfuscation\":\"xjdMKzMcAnbhIYD\"}\n\ndata: {\"id\":\"chatcmpl-EwjTIPbsUnmjDthz13T4g9UoJhsn9\",\"object\":\"chat.completion.chunk\",\"created\":1797666524,\"model\":\"gpt-5.4-nano-2026-03-17\",\"service_tier\":\"default\",\"system_fingerprint\":null,\"choices\":[],\"usage\":{\"prompt_tokens\":178,\"completion_tokens\":18,\"total_tokens\":196,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"zh\"}\n\ndata: [DONE]\n\n"
+}
