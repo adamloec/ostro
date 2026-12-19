@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from typing import cast
+from typing import Any, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
@@ -92,22 +92,34 @@ class Agent[T = str](BaseModel):
     )
 
     def stream(
-        self, prompt: str, *, history: Sequence[Message] = (), kernel: Kernel | None = None,
+        self,
+        prompt: str,
+        *,
+        history: Sequence[Message] = (),
+        deps: Any = None,
+        kernel: Kernel | None = None,
     ) -> Run[T]:
         """Start a run on ``prompt`` that goes as you iterate it.
 
         Args:
             prompt: What the user asks.
             history: The conversation to go on from, such as an earlier run's ``messages``.
+            deps: What the tools need from the caller, such as a database or the user, given to
+                each tool that takes ``deps`` and to ``RunTool`` wrappers.
             kernel: The kernel to run in, for what its plugins offer. None runs in a private one.
         """
         added = [Message(role=Role.USER, parts=[Text(text=prompt)])]
         run: Run[T] = Run(history=list(history), added=added)
-        run.parts = self.loop(run, kernel)
+        run.parts = self.loop(run, deps, kernel)
         return run
 
     async def run(
-        self, prompt: str, *, history: Sequence[Message] = (), kernel: Kernel | None = None,
+        self,
+        prompt: str,
+        *,
+        history: Sequence[Message] = (),
+        deps: Any = None,
+        kernel: Kernel | None = None,
     ) -> Run[T]:
         """Run the agent on ``prompt`` until the model answers, and return the finished run.
 
@@ -117,12 +129,12 @@ class Agent[T = str](BaseModel):
             ProviderError: The provider refused the request or broke off a reply.
             OutputError: No answer fit the output type within ``max_turns``.
         """
-        run = self.stream(prompt, history=history, kernel=kernel)
+        run = self.stream(prompt, history=history, deps=deps, kernel=kernel)
         async for _ in run:
             pass
         return run
 
-    async def loop(self, run: Run[T], kernel: Kernel | None) -> AsyncGenerator[Part]:
+    async def loop(self, run: Run[T], deps: Any, kernel: Kernel | None) -> AsyncGenerator[Part]:
         """Run the model until it answers, yielding what happens as it happens.
 
         Each reply streams as text and thinking parts holding just what each chunk added. A
@@ -134,6 +146,7 @@ class Agent[T = str](BaseModel):
         Args:
             run: The run to drive. Each reply and each message of tool results joins its
                 ``added`` as it completes, and its ``output`` is set at the end.
+            deps: The dependencies each tool call is run with.
             kernel: The kernel to run in. None runs in a private one, closed when the run ends.
 
         Raises:
@@ -171,7 +184,7 @@ class Agent[T = str](BaseModel):
                     return
                 for call in calls:
                     yield call
-                runs = [RunTool(call=call, tool=tools.get(call.name)) for call in calls]
+                runs = [RunTool(call, tools.get(call.name), deps) for call in calls]
                 results = await asyncio.gather(*(ctx.call(run, RunTool.execute) for run in runs))
                 run.added.append(Message(role=Role.USER, parts=list(results)))
                 for result in results:

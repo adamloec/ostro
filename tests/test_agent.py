@@ -80,6 +80,18 @@ async def refuse(event: RunTool, proceed) -> ToolResult:
     return ToolResult(call_id=event.call.id, content=[Text(text="denied")], is_error=True)
 
 
+@tool
+async def balance(deps: dict[str, int], account: str) -> str:
+    """Look up an account's balance."""
+    return str(deps[account])
+
+
+async def admins_only(event: RunTool, proceed) -> ToolResult:
+    if event.deps.get("role") == "admin":
+        return await proceed(event)
+    return ToolResult(call_id=event.call.id, content=[Text(text="admins only")], is_error=True)
+
+
 @pytest.fixture
 def weather():
     """Return a function making a weather agent on a provider scripted with ``replies``."""
@@ -203,6 +215,28 @@ async def test_a_run_goes_on_from_history_and_counts_only_its_own_usage(weather)
     assert provider.prompts[1].messages == [*first.messages, asking("Hi again.")]
     assert second.messages == [*first.messages, *second.added]
     assert second.usage == Usage(input_tokens=14, output_tokens=3)
+
+
+async def test_a_runs_deps_reach_the_tools_that_take_them(weather):
+    asking_balance = calling(ToolCall(id="1", name="balance", arguments='{"account": "ada"}'))
+    agent, _ = weather(asking_balance, answering("Ok."))
+    banker = agent.model_copy(update={"tools": [balance]})
+
+    run = await banker.run("What is Ada's balance?", deps={"ada": 120})
+
+    assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="120")])]
+
+
+async def test_a_wrapper_on_run_tool_sees_the_runs_deps(kernel, weather):
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    agent, _ = weather(looking, answering("Ok."), looking, answering("Ok."))
+    kernel.root.on(RunTool, admins_only)
+
+    allowed = await agent.run("Find Paris.", deps={"role": "admin"}, kernel=kernel)
+    refused = await agent.run("Find Paris.", deps={"role": "viewer"}, kernel=kernel)
+
+    assert allowed.added[2].parts == [ToolResult(call_id="1", content=[Text(text="city_042")])]
+    assert refused.added[2].parts[0].is_error
 
 
 async def test_without_an_output_type_the_answer_is_its_text(weather):

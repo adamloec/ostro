@@ -17,6 +17,12 @@ async def echo(
 
 
 @tool
+async def greet(deps: dict[str, str], greeting: str) -> str:
+    """Greet the user the run is for."""
+    return f"{greeting}, {deps['user']}"
+
+
+@tool
 async def explode(words: str) -> str:
     """Break."""
     raise ValueError("the echo broke")
@@ -36,6 +42,16 @@ async def test_a_tool_is_made_from_the_functions_name_docstring_and_parameters()
     assert spec.parameters["properties"]["words"]["description"] == "What to say back."
     assert spec.parameters["properties"]["times"]["default"] == 1
     assert spec.parameters["required"] == ["words"]
+
+
+async def test_a_tool_takes_the_runs_deps_which_the_model_never_sees():
+    call = ToolCall(id="1", name="greet", arguments='{"greeting": "Hello"}')
+
+    result = await greet.run(call, {"user": "Ada"})
+
+    assert result == ToolResult(call_id="1", content=[Text(text="Hello, Ada")])
+    assert list(greet.spec().parameters["properties"]) == ["greeting"]
+    assert greet.takes_deps and not echo.takes_deps
 
 
 async def test_invalid_arguments_come_back_as_an_error_the_model_can_read():

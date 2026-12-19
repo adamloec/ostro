@@ -28,12 +28,14 @@ class Tool:
         parameters: The pydantic model its arguments validate against.
         function: Called with the validated arguments as keywords; returns text, or text and
             file parts.
+        takes_deps: Whether ``function`` also takes the run's dependencies, as ``deps``.
     """
 
     name: str
     description: str
     parameters: type[BaseModel]
     function: Callable[..., Awaitable[str | list[Text | File]]]
+    takes_deps: bool = False
 
     def spec(self) -> ToolSpec:
         """Return the tool as a model sees it."""
@@ -43,11 +45,15 @@ class Tool:
             parameters=self.parameters.model_json_schema(),
         )
 
-    async def run(self, call: ToolCall) -> ToolResult:
+    async def run(self, call: ToolCall, deps: Any = None) -> ToolResult:
         """Run the tool for one call.
 
         Arguments that do not validate, and an exception the function raises, come back as an
         error result the model can read, rather than raising.
+
+        Args:
+            call: The model's call.
+            deps: The run's dependencies, passed on when the function takes them.
         """
         try:
             arguments = self.parameters.model_validate_json(call.arguments or "{}")
@@ -55,7 +61,8 @@ class Tool:
             failure = Text(text=f"The arguments are invalid: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
         try:
-            output = await self.function(**dict(arguments))
+            keywords = {**dict(arguments), **({"deps": deps} if self.takes_deps else {})}
+            output = await self.function(**keywords)
         except Exception as error:
             failure = Text(text=f"{type(error).__name__}: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
@@ -68,17 +75,21 @@ def tool(function: Callable[..., Awaitable[str | list[Text | File]]]) -> Tool:
 
     The function's name names the tool and its docstring describes it to the model. Its
     parameters are the tool's arguments, validated by their annotations, with their defaults. To
-    describe one, annotate it as ``Annotated[str, Field(description=...)]``.
+    describe one, annotate it as ``Annotated[str, Field(description=...)]``. A parameter named
+    ``deps`` is not an argument: it receives the dependencies the run was given.
     """
+    signature = inspect.signature(function).parameters
     fields: dict[str, Any] = {
         name: (
             Any if parameter.annotation is parameter.empty else parameter.annotation,
             ... if parameter.default is parameter.empty else parameter.default,
         )
-        for name, parameter in inspect.signature(function).parameters.items()
+        for name, parameter in signature.items()
+        if name != "deps"
     }
     parameters = create_model(function.__name__, **fields)
-    return Tool(function.__name__, inspect.getdoc(function) or "", parameters, function)
+    description = inspect.getdoc(function) or ""
+    return Tool(function.__name__, description, parameters, function, "deps" in signature)
 
 
 @dataclass(frozen=True)
@@ -121,10 +132,12 @@ class RunTool(Call[ToolResult]):
     Attributes:
         call: The model's call.
         tool: The offered tool it names, or None when no tool has that name.
+        deps: The run's dependencies, such as who it runs for.
     """
 
     call: ToolCall
     tool: Tool | None
+    deps: Any = None
 
     @staticmethod
     async def execute(event: RunTool) -> ToolResult:
@@ -132,4 +145,4 @@ class RunTool(Call[ToolResult]):
         if event.tool is None:
             missing = Text(text=f"No tool is named {event.call.name}")
             return ToolResult(call_id=event.call.id, content=[missing], is_error=True)
-        return await event.tool.run(event.call)
+        return await event.tool.run(event.call, event.deps)
