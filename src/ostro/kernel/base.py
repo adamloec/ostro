@@ -1,13 +1,12 @@
-"""Kernel bases: the plugin every capability extends, the three kinds of event, the I/O mark."""
+"""The plugin base every capability extends."""
 
 import types
 from abc import ABC, abstractmethod
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, ClassVar, get_args, get_origin
+from typing import TYPE_CHECKING, ClassVar, get_args, get_origin
 
 from pydantic import BaseModel
 
-from ostro.kernel.models import NoConfig, PluginState
+from ostro.kernel.models.plugin import NoConfig, PluginState
 
 if TYPE_CHECKING:
     from ostro.kernel.context import Context
@@ -74,39 +73,3 @@ class BasePlugin[C: BaseModel](ABC):
                 if isinstance(arguments[0], type) and issubclass(arguments[0], BaseModel):
                     return arguments[0]
         return NoConfig
-
-
-class Signal:
-    """Base for an event that every listener hears, in the order they registered."""
-
-
-class Call[R]:
-    """Base for an event that a core handles and wrappers surround.
-
-    ``R`` is what the core returns. A wrapper receives the event and ``proceed``. It may pass a
-    changed event to ``proceed``, answer without calling it, or change what comes back. The
-    first wrapper registered is the outermost.
-    """
-
-
-class Query[R]:
-    """Base for an event answered by the first responder that returns something other than None.
-
-    ``R`` is the type of the answer. Responders are asked in the order they registered.
-    """
-
-
-def io[F: Callable[..., Any]](function: F) -> F:
-    """Mark a function or method as doing I/O.
-
-    A durable runtime such as Temporal replays everything that is not marked, so it runs each
-    marked method as an activity instead. Mark every method that reaches the network, the disk
-    or another process. The mark is the attribute ``__ostro_io__``.
-    """
-    vars(function)["__ostro_io__"] = True
-    return function
-
-
-def is_io(function: Callable[..., Any]) -> bool:
-    """Return whether ``function``, or the function behind a bound method, is marked as I/O."""
-    return getattr(function, "__ostro_io__", False) is True

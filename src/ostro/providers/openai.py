@@ -22,8 +22,9 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers.base import BaseProvider, ProviderPlugin
-from ostro.providers.models import Prompt
+from ostro.providers.base import BaseProvider
+from ostro.providers.models.prompt import Prompt
+from ostro.providers.plugin import ProviderPlugin
 
 
 class OpenAIProvider(BaseProvider):

@@ -26,7 +26,8 @@ from pydantic import BaseModel
 
 from ostro.kernel.base import BasePlugin
 from ostro.kernel.context import Context
-from ostro.kernel.models import Generation, PluginState
+from ostro.kernel.models.generation import Generation
+from ostro.kernel.models.plugin import PluginState
 from ostro.lib.exceptions import (
     DependencyCycleError,
     PluginLoadError,

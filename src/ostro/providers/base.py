@@ -1,16 +1,17 @@
-"""The provider seam: the adapter base, its lookup event, and the plugin base that loads one."""
+"""The provider base: a configured adapter that streams a ``Prompt`` back as chunks."""
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import httpx2
 from pydantic import BaseModel, Field, PrivateAttr, SecretStr
 
-from ostro.kernel import BasePlugin, Context, Query
 from ostro.messages import Chunk
-from ostro.providers.models import Prompt
+from ostro.providers.models.prompt import Prompt
+
+if TYPE_CHECKING:
+    from ostro.providers.models.provider_for import ProviderFor
 
 
 class BaseProvider(BaseModel, ABC):
@@ -63,20 +64,3 @@ class BaseProvider(BaseModel, ABC):
     async def answer(self, query: ProviderFor) -> Self | None:
         """Answer a provider lookup with this provider when the name is its own."""
         return self if query.name == self.name else None
-
-
-@dataclass(frozen=True)
-class ProviderFor(Query[BaseProvider]):
-    """Asks which provider serves a provider name, the prefix of ``anthropic:claude-opus-5-5``."""
-
-    name: str
-
-
-class ProviderPlugin[P: BaseProvider](BasePlugin[P]):
-    """Base for a provider's plugin, whose configuration is the provider itself."""
-
-    async def apply(self, ctx: Context, config: P) -> None:
-        """Open the provider's HTTP client, closed when the plugin stops, and answer lookups."""
-        client = config.open()
-        ctx.effect(client.aclose)
-        ctx.on(ProviderFor, config.answer)

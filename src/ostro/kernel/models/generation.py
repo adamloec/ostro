@@ -1,26 +1,10 @@
-"""Kernel models: the empty plugin configuration, plugin lifecycle states and generations."""
+"""Generations: the published sets of running plugins that runs read from."""
 
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import TYPE_CHECKING
-
-from pydantic import BaseModel
 
 if TYPE_CHECKING:
     from ostro.kernel.context import Context
-
-
-class NoConfig(BaseModel):
-    """The configuration of a plugin that takes none: ``BasePlugin[NoConfig]``."""
-
-
-class PluginState(StrEnum):
-    """Where a loaded plugin is in its lifecycle."""
-
-    PENDING = "pending"
-    ACTIVE = "active"
-    FAILED = "failed"
-    UNLOADED = "unloaded"
 
 
 @dataclass(slots=True, eq=False)

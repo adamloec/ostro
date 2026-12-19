@@ -1,4 +1,4 @@
-"""Provider models: everything a model is given for one reply."""
+"""Prompts: everything a model is given for one reply, its tools and its effort level."""
 
 from enum import StrEnum
 from typing import Any

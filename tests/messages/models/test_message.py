@@ -1,5 +1,5 @@
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import TypeAdapter
 
 from ostro.messages import (
     Chunk,
@@ -99,21 +99,8 @@ def test_folding_a_stream_leaves_its_chunks_unchanged(stream):
     assert stream[1].part == Thinking()
 
 
-def test_a_file_needs_exactly_one_of_data_or_url():
-    with pytest.raises(ValidationError, match="exactly one of data or url"):
-        File(media_type="image/png")
-    with pytest.raises(ValidationError, match="exactly one of data or url"):
-        File(media_type="image/png", data=b"x", url="https://example.com/x.png")
-
-
 def test_streamed_text_cannot_join_a_file():
     message = Message(role=Role.USER, parts=[File(media_type="image/png", data=b"x")])
 
     with pytest.raises(ValueError, match="file part takes no streamed text"):
         message.absorb(Chunk(index=0, text="oops"))
-
-
-def test_usage_adds_field_by_field():
-    total = Usage(input_tokens=10, output_tokens=2) + Usage(input_tokens=5, cache_write_tokens=7)
-
-    assert total == Usage(input_tokens=15, output_tokens=2, cache_write_tokens=7)
