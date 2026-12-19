@@ -1,9 +1,11 @@
 """The base of every framework adapter, the model it runs, and what a run reports."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 
+import httpx2
 from pydantic_evals import increment_eval_metric
 
 from benchmarks.tasks import Task
@@ -19,11 +21,13 @@ class Model:
         vendor: Whose API serves it.
         name: The vendor's id for it.
         api_key: The key to the vendor's API.
+        transport: What sends the requests: the network when None, or recorded replies.
     """
 
     vendor: Literal["anthropic", "openai"]
     name: str
     api_key: str
+    transport: httpx2.AsyncBaseTransport | None = None
 
     @property
     def price(self) -> Price | None:
@@ -57,8 +61,21 @@ class BaseFramework(ABC):
     name: ClassVar[str]
 
     @abstractmethod
-    async def solve(self, task: Task, model: Model) -> Outcome:
-        """Run ``task`` on ``model`` the way the framework's own documentation does."""
+    async def solve(self, task: Task, model: Model, history: Sequence[Any] = ()) -> Outcome:
+        """Run ``task`` on ``model`` the way the framework's own documentation does.
+
+        Args:
+            task: The task.
+            model: The model, and what sends its requests.
+            history: Earlier messages to go on from, in the framework's own form.
+        """
+
+    @abstractmethod
+    def conversation(self, messages: int) -> list[Any]:
+        """Return an earlier conversation of ``messages`` messages, in the framework's form.
+
+        The messages take turns: a question, then its answer.
+        """
 
     async def attempt(self, model: Model, task: Task) -> Any:
         """Run ``task`` for pydantic-evals: return the answer, and record what the run used."""
