@@ -83,6 +83,7 @@ class GreeterPlugin(BasePlugin[GreeterConfig]):
     """Provides ``Greeter``, listens for ``Shouted`` and records its own cleanup."""
 
     requires = (Journal,)
+    provides = (Greeter,)
 
     async def apply(self, ctx: Context, config: GreeterConfig) -> None:
         """Provide the greeter, listen and register a cleanup."""

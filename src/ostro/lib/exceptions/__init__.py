@@ -3,6 +3,7 @@
 from ostro.lib.exceptions.base import OstroException
 from ostro.lib.exceptions.kernel import (
     ContextDisposedError,
+    DependencyCycleError,
     PluginLoadError,
     PluginReloadError,
     ServiceConflictError,
@@ -12,6 +13,7 @@ from ostro.lib.exceptions.kernel import (
 
 __all__ = [
     "ContextDisposedError",
+    "DependencyCycleError",
     "OstroException",
     "PluginLoadError",
     "PluginReloadError",

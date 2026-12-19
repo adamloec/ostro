@@ -1,10 +1,11 @@
 """Context — what a plugin or a run sees of the kernel, and everything it registered there.
 
-Every registration made through a context (a service, a handler, a cleanup) is recorded as an
-undo. Disposing the context disposes its child scopes, then runs its undos, newest first. A
-plugin's context and the kernel's root register kernel-wide. A scope, a context opened with
-``scope()``, keeps its services and handlers to itself and the scopes under it, so concurrent
-runs never reach each other's.
+Every registration made through a context (a service, a handler, a cleanup) stays on that
+context and is recorded as an undo. Disposing the context disposes its child scopes, then runs
+its undos, newest first. A scope, a context opened with ``scope()``, keeps its services and
+handlers to itself and the scopes under it, so concurrent runs never reach each other's. The
+outermost scope of a run holds the kernel's current generation, so the plugins it started with
+stay in place until it ends.
 """
 
 import inspect
@@ -13,18 +14,24 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Self, cast, overload
 
 from ostro.kernel.base import BasePlugin, Call, Query, Signal
-from ostro.lib.exceptions import ContextDisposedError, ServiceConflictError, UndeclaredServiceError
+from ostro.lib.exceptions import (
+    ContextDisposedError,
+    ServiceConflictError,
+    ServiceUnavailableError,
+    UndeclaredServiceError,
+)
 
 if TYPE_CHECKING:
     from types import TracebackType
 
     from ostro.kernel.kernel import Kernel
+    from ostro.kernel.models import Generation
 
 
 class Context:
     """What a plugin or a run sees of the kernel.
 
-    The kernel makes one for its host (``Kernel.root``) and one for each active plugin. A run
+    The kernel makes one for its host (``Kernel.root``) and one for each running plugin. A run
     opens a scope from either with ``scope()``: a scope is a context with a parent.
     """
 
@@ -43,6 +50,9 @@ class Context:
         self._services: dict[type, object] = {}
         self._handlers: list[tuple[type, Callable[..., Any]]] = []
         self._disposed = False
+        self._generation: Generation | None = None
+        if parent is not None:
+            self._generation = parent._generation or kernel.pin()
 
     def scope_chain(self) -> list[Context]:
         """Return this scope and the scopes above it, nearest first.
@@ -55,6 +65,14 @@ class Context:
             scopes.append(context)
             context = context._parent
         return scopes
+
+    def reach(self) -> list[Context]:
+        """Return the root and the plugin contexts this context reads services and handlers from.
+
+        A scope reads the generation its run holds. Anything else reads the plugins running now.
+        """
+        plugins = self._kernel.contexts() if self._generation is None else self._generation.contexts
+        return [self._kernel.root, *plugins]
 
     def effect(self, undo: Callable[[], object]) -> Callable[[], Awaitable[None]]:
         """Record ``undo`` to run when this context is disposed.
@@ -85,32 +103,46 @@ class Context:
     def provide[T](self, service: type[T], implementation: T) -> Callable[[], Awaitable[None]]:
         """Make ``implementation`` the provider of ``service`` until it is undone.
 
-        From a plugin's context or the root, the service is kernel-wide: plugins waiting for it
-        start when the kernel next settles, which every load, unload and reload does. From a
-        scope, only that scope and the scopes under it see it.
+        A plugin provides the services it declares in ``provides``, and the host provides
+        services through the root; both are kernel-wide. A scope's services are seen only by it
+        and the scopes under it.
 
         Returns:
-            A function that withdraws the service now.
+            A function that withdraws the service now. Withdrawing one the host provided stops
+            the plugins that require it.
 
         Raises:
             TypeError: ``implementation`` is not an instance of ``service``.
-            ServiceConflictError: A provider already holds the service at that level.
+            UndeclaredServiceError: A plugin provided a service missing from its ``provides``.
+            ServiceConflictError: Something already provides the service at that level.
             ContextDisposedError: The context is already disposed.
         """
         if not isinstance(implementation, service):
             raise TypeError(f"{type(implementation).__name__} is not a {service.__name__}")
         if self._disposed:
             raise ContextDisposedError()
-        if self._parent is None:
-            self._kernel.add_service(service, implementation, provider=self._owner)
-            return self.effect(partial(self._kernel.remove_service, service))
-        if service in self._services:
+        owner = self._owner
+        if self._parent is None and owner is not None and service not in owner.provides:
+            plugin = type(owner).__qualname__
+            raise UndeclaredServiceError(
+                f"{plugin} provided {service.__name__} without listing it in provides",
+                context={"plugin": plugin, "service": service.__qualname__},
+            )
+        is_root = self is self._kernel.root
+        taken = is_root and any(service in plugin.provides for plugin in self._kernel.plugins)
+        if service in self._services or taken:
             raise ServiceConflictError(
-                f"This scope already provides {service.__name__}",
+                f"{service.__name__} already has a provider",
                 context={"service": service.__qualname__},
             )
         self._services[service] = implementation
-        return self.effect(partial(self._services.pop, service, None))
+        return self.effect(partial(self.withdraw, service))
+
+    async def withdraw(self, service: type) -> None:
+        """Stop providing ``service``. From the root, the plugins that require it stop."""
+        self._services.pop(service, None)
+        if self is self._kernel.root:
+            await self._kernel.settle()
 
     def get[T](self, service: type[T]) -> T:
         """Return the provider of ``service``.
@@ -126,17 +158,18 @@ class Context:
             if service in scope._services:
                 return cast(T, scope._services[service])
         owner = self._owner
-        if (
-            owner is not None
-            and service not in owner.requires
-            and service not in self._kernel.provided_by(owner)
-        ):
+        if owner is not None and service not in owner.requires and service not in owner.provides:
             plugin = type(owner).__qualname__
             raise UndeclaredServiceError(
                 f"{plugin} asked for {service.__name__} without listing it in requires",
                 context={"plugin": plugin, "service": service.__qualname__},
             )
-        return cast(T, self._kernel.service(service))
+        for context in self.reach():
+            if service in context._services:
+                return cast(T, context._services[service])
+        raise ServiceUnavailableError(
+            f"Nothing provides {service.__name__}", context={"service": service.__qualname__},
+        )
 
     @overload
     def on[S: Signal](
@@ -168,18 +201,17 @@ class Context:
         """
         if self._disposed:
             raise ContextDisposedError()
-        registry = self._kernel.root if self._parent is None else self
         entry = (event, handler)
-        registry._handlers.append(entry)
-        return self.effect(partial(registry._handlers.remove, entry))
+        self._handlers.append(entry)
+        return self.effect(partial(self._handlers.remove, entry))
 
     def handlers(self, event: object) -> list[Callable[..., Any]]:
         """Return the handlers ``event`` reaches from here, in the order they run.
 
-        Kernel-wide handlers come first, then each scope's, from the outermost scope down to
-        this one, each in the order they registered.
+        The host's come first, then the plugins' in load order, then each scope's from the
+        outermost down to this one; within each, the order they registered.
         """
-        registries = [self._kernel.root, *reversed(self.scope_chain())]
+        registries = [*self.reach(), *reversed(self.scope_chain())]
         return [
             handler
             for registry in registries
@@ -235,7 +267,8 @@ class Context:
     def scope(self) -> Context:
         """Open a child scope, disposed on its own or with this context.
 
-        Use it as ``async with ctx.scope() as run:`` to dispose it when the block ends.
+        The outermost scope of a run holds the kernel's current generation until it is
+        disposed. Use it as ``async with ctx.scope() as run:`` so it ends with the block.
 
         Raises:
             ContextDisposedError: The context is already disposed.
@@ -247,7 +280,7 @@ class Context:
         return child
 
     async def dispose(self) -> None:
-        """Dispose the child scopes, then run every recorded undo, newest first.
+        """Dispose the child scopes, run every recorded undo, newest first, and end the run.
 
         Everything is undone even when one undo fails. A second call does nothing.
 
@@ -268,8 +301,11 @@ class Context:
                 await self.release(undo)
             except Exception as error:
                 errors.append(error)
-        if self._parent is not None and self in self._parent._children:
-            self._parent._children.remove(self)
+        parent = self._parent
+        if parent is not None and self in parent._children:
+            parent._children.remove(self)
+        if parent is not None and parent._parent is None and self._generation is not None:
+            await self._kernel.unpin(self._generation)
         if errors:
             raise ExceptionGroup("Disposing a context failed", errors)
 

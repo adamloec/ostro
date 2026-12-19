@@ -17,22 +17,28 @@ class BasePlugin[C: BaseModel](ABC):
 
     ``Kernel.load`` makes the instance and hands it back, and the kernel keeps its lifecycle on
     it. The kernel calls ``apply`` once every service in ``requires`` is provided, and again
-    each time the plugin restarts. It disposes the plugin's context, undoing everything the
-    plugin registered, when one of those services goes away, when the plugin reloads, and when
-    it unloads. A plugin does not override ``__init__``: per-activation state is set in
+    each time the plugin restarts. The plugin stops when one of those services goes away, when
+    it reloads, and when it unloads; everything it registered is undone once no open run
+    still uses it. A plugin does not override ``__init__``: per-activation state is set in
     ``apply``.
+
+    ``requires`` and ``provides`` are the plugin's dependency graph. The kernel reads them
+    before running anything, so it starts plugins in order, refuses a dependency cycle, and
+    knows which plugins to restart around a reload.
 
     Attributes:
         requires: Service classes the plugin reads through ``ctx.get``. Asking for a kernel
-            service missing from this tuple is refused, so the kernel always knows what a
-            plugin depends on.
+            service missing from this tuple is refused.
+        provides: Service classes the plugin provides in ``apply``. Providing anything else is
+            refused, and so is not providing all of them.
         config: The validated configuration.
         state: Where the plugin is in its lifecycle.
         error: Why the last activation failed, while ``state`` is ``FAILED``.
-        context: The plugin's context while it is active.
+        context: The plugin's context while it is running.
     """
 
     requires: ClassVar[tuple[type, ...]] = ()
+    provides: ClassVar[tuple[type, ...]] = ()
 
     def __init__(self, config: C) -> None:
         self.config = config
@@ -44,8 +50,8 @@ class BasePlugin[C: BaseModel](ABC):
     async def apply(self, ctx: Context, config: C) -> None:
         """Register this plugin's services, handlers and cleanups.
 
-        Services are provided here, before ``apply`` returns: the kernel starts the plugins
-        waiting for them once it does. A raised exception undoes whatever was registered.
+        Every service in ``provides`` is provided here, before ``apply`` returns. A raised
+        exception undoes whatever was registered.
 
         Args:
             ctx: The plugin's own context.

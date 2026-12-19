@@ -26,6 +26,13 @@ class UndeclaredServiceError(OstroException):
     default_message: ClassVar[str] = "The plugin asked for a service it does not require."
 
 
+class DependencyCycleError(OstroException):
+    """A plugin's requirements lead, through other plugins, back to a service it provides."""
+
+    code: ClassVar[str] = "dependency_cycle"
+    default_message: ClassVar[str] = "The plugin's requirements lead back to itself."
+
+
 class ContextDisposedError(OstroException):
     """Something was registered through a context that is already disposed."""
 

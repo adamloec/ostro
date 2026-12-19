@@ -6,8 +6,9 @@ In development. The plugin kernel is built; message format, providers and the ag
 
 ## The kernel
 
-`ostro.kernel` loads plugins, wires the services they provide to the plugins that require them,
-and undoes everything a plugin registered when it unloads or reloads.
+`ostro.kernel` keeps the running plugins in line with the loaded ones: it starts each plugin
+once the services it requires are provided, stops it when one goes away, and undoes everything a
+plugin registered when it unloads or reloads.
 
 ```python
 from pydantic import BaseModel
@@ -25,6 +26,8 @@ class GreeterConfig(BaseModel):
 
 
 class GreeterPlugin(BasePlugin[GreeterConfig]):
+    provides = (Greeter,)
+
     async def apply(self, ctx: Context, config: GreeterConfig) -> None:
         ctx.provide(Greeter, Greeter(config.greeting))
 
@@ -35,14 +38,21 @@ async def main() -> None:
         print(kernel.root.get(Greeter).greeting)
 ```
 
-- **Services** are found by class: `ctx.provide(Service, impl)`, `ctx.get(Service)`. A plugin lists
-  the services it reads in `requires`, and starts once all of them are provided.
+- **Services** are found by class: `ctx.provide(Service, impl)`, `ctx.get(Service)`. A plugin
+  declares what it reads in `requires` and what it provides in `provides`, so the kernel knows
+  the dependency graph before running anything: it starts plugins in order, starts those ready
+  together in parallel, and refuses conflicts and dependency cycles.
+- **One writer:** loads, unloads and reloads are jobs for a single supervisor task, so they never
+  interleave and nothing needs a lock. Reloads of one plugin requested together run once.
+- **Generations:** a run (a scope) keeps the set of plugins it opened with. A plugin that stops or
+  reloads during a run stays alive for it, and is cleaned up when the last such run ends.
 - **Effects:** every registration is undone, newest first, when its context is disposed, and
   returns a function that undoes it sooner.
 - **Events:** `ctx.on(Event, handler)` for all three kinds: a `Signal` reaches every listener
   (`ctx.emit`), a `Call[R]` runs inside its wrappers (`ctx.call`), and a `Query[R]` takes the
   first answer (`ctx.ask`).
 - **Scopes:** `ctx.scope()` opens a per-run context whose services and listeners stay local to it.
+  A plugin's `apply` cannot load, unload or reload plugins; it fails instead of deadlocking.
 - **Hot reload:** `kernel.reload(plugin)` re-imports the plugin's module and swaps it in. The
   plugin must live in an importable module, not the script being run, and service classes in
   modules that are not reloaded.

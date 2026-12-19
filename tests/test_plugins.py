@@ -6,6 +6,7 @@ from pydantic import BaseModel, ValidationError
 from ostro.kernel import BasePlugin, Context, Kernel, NoConfig, PluginState
 from ostro.lib.exceptions import (
     ContextDisposedError,
+    DependencyCycleError,
     PluginLoadError,
     ServiceConflictError,
     ServiceUnavailableError,
@@ -24,6 +25,7 @@ from tests.plugins import (
 
 class BrokenPlugin(BasePlugin[NoConfig]):
     requires = (Journal,)
+    provides = (Greeter,)
 
     async def apply(self, ctx: Context, config: NoConfig) -> None:
         ctx.provide(Greeter, Polite("Hi"))
@@ -44,6 +46,57 @@ class SlowPlugin(BasePlugin[NoConfig]):
         journal.record("slow started")
         await asyncio.sleep(0)
         journal.record("slow applied")
+
+
+class Gate:
+    """A service the host provides late, so plugins wait for it."""
+
+
+class GatedPlugin(SlowPlugin):
+    requires = (Journal, Gate)
+
+
+class Left:
+    """One side of a dependency cycle."""
+
+
+class Right:
+    """The other side of a dependency cycle."""
+
+
+class LeftPlugin(BasePlugin[NoConfig]):
+    requires = (Right,)
+    provides = (Left,)
+
+    async def apply(self, ctx: Context, config: NoConfig) -> None:
+        ctx.provide(Left, Left())
+
+
+class RightPlugin(BasePlugin[NoConfig]):
+    requires = (Left,)
+    provides = (Right,)
+
+    async def apply(self, ctx: Context, config: NoConfig) -> None:
+        ctx.provide(Right, Right())
+
+
+class PromisingPlugin(BasePlugin[NoConfig]):
+    provides = (Greeter,)
+
+    async def apply(self, ctx: Context, config: NoConfig) -> None:
+        pass
+
+
+class OverreachingPlugin(BasePlugin[NoConfig]):
+    async def apply(self, ctx: Context, config: NoConfig) -> None:
+        ctx.provide(Greeter, Polite("Hi"))
+
+
+class MeddlingPlugin(BasePlugin[NoConfig]):
+    requires = (Kernel,)
+
+    async def apply(self, ctx: Context, config: NoConfig) -> None:
+        await ctx.get(Kernel).load(GreeterPlugin)
 
 
 class StrictConfig(BaseModel):
@@ -123,10 +176,10 @@ async def test_a_plugin_cannot_reach_a_service_it_did_not_declare(kernel, journa
 async def test_two_providers_of_one_service_conflict(kernel, journal):
     await kernel.load(GreeterPlugin)
 
-    with pytest.raises(PluginLoadError) as raised:
+    with pytest.raises(ServiceConflictError, match="Greeter already has a provider"):
         await kernel.load(GreeterPlugin)
 
-    assert isinstance(raised.value.__cause__, ServiceConflictError)
+    assert journal.entries == ["greeter applied"]
 
 
 async def test_a_missing_required_config_field_is_refused(kernel):
@@ -175,3 +228,56 @@ async def test_an_unload_waits_for_a_load_in_progress(kernel, journal):
     await asyncio.gather(kernel.load(SlowPlugin), kernel.unload(greeter))
 
     assert journal.entries[1:] == ["slow started", "slow applied", "greeter disposed"]
+
+
+async def test_plugins_waiting_on_the_same_service_start_together(kernel, journal):
+    first = await kernel.load(GatedPlugin)
+    second = await kernel.load(GatedPlugin)
+
+    kernel.root.provide(Gate, Gate())
+    await kernel.settle()
+
+    assert first.state is second.state is PluginState.ACTIVE
+    assert journal.entries == ["slow started", "slow started", "slow applied", "slow applied"]
+
+
+async def test_withdrawing_a_host_service_stops_the_plugins_that_require_it(kernel, journal):
+    withdraw = kernel.root.provide(Gate, Gate())
+    gated = await kernel.load(GatedPlugin)
+
+    await withdraw()
+
+    assert gated.state is PluginState.PENDING
+    assert kernel.missing(gated) == (Gate,)
+
+
+async def test_a_dependency_cycle_is_refused_at_load(kernel):
+    await kernel.load(LeftPlugin)
+
+    with pytest.raises(DependencyCycleError, match="RightPlugin"):
+        await kernel.load(RightPlugin)
+
+    assert [type(plugin) for plugin in kernel.plugins] == [LeftPlugin]
+
+
+async def test_a_plugin_must_provide_what_it_declares(kernel):
+    with pytest.raises(PluginLoadError, match="did not provide Greeter") as raised:
+        await kernel.load(PromisingPlugin)
+
+    assert isinstance(raised.value.__cause__, ServiceUnavailableError)
+
+
+async def test_a_plugin_cannot_provide_what_it_did_not_declare(kernel):
+    with pytest.raises(PluginLoadError) as raised:
+        await kernel.load(OverreachingPlugin)
+
+    assert isinstance(raised.value.__cause__, UndeclaredServiceError)
+
+
+async def test_a_plugin_that_changes_the_kernel_from_apply_fails_instead_of_hanging(kernel):
+    kernel.root.provide(Kernel, kernel)
+
+    with pytest.raises(PluginLoadError) as raised:
+        await kernel.load(MeddlingPlugin)
+
+    assert isinstance(raised.value.__cause__, RuntimeError)

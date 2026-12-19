@@ -2,12 +2,13 @@ from functools import partial
 
 import pytest
 
+from ostro.kernel import PluginState
 from ostro.lib.exceptions import (
     ContextDisposedError,
     ServiceConflictError,
     ServiceUnavailableError,
 )
-from tests.plugins import Greeter, Polite, Shouted
+from tests.plugins import Greeter, GreeterPlugin, Polite, Shouted
 
 
 async def test_a_scope_hears_only_its_own_signals(kernel, journal):
@@ -66,3 +67,18 @@ async def test_a_scope_service_stays_out_of_the_kernel(kernel):
             kernel.root.get(Greeter)
         with pytest.raises(ServiceConflictError):
             run.provide(Greeter, Polite("Hey"))
+
+
+async def test_a_run_keeps_the_plugins_it_opened_with_until_it_ends(kernel, journal):
+    greeter = await kernel.load(GreeterPlugin)
+
+    async with kernel.root.scope() as run:
+        await kernel.unload(greeter)
+
+        assert greeter.state is PluginState.UNLOADED
+        assert run.get(Greeter).greet("Ada") == "Hello, Ada"
+        assert "greeter disposed" not in journal.entries
+        with pytest.raises(ServiceUnavailableError):
+            kernel.root.get(Greeter)
+
+    assert journal.entries[-1] == "greeter disposed"
