@@ -109,12 +109,16 @@ class Thinking(BasePart):
 
 
 class Usage(BaseModel):
-    """Tokens one model reply used."""
+    """Tokens one model reply used, and what they cost."""
 
     input_tokens: int = Field(default=0, description="Prompt tokens read at the full rate.")
     output_tokens: int = Field(default=0, description="Tokens written, thinking included.")
     cache_read_tokens: int = Field(default=0, description="Prompt tokens read from the cache.")
     cache_write_tokens: int = Field(default=0, description="Prompt tokens written to the cache.")
+    cost_usd: float | None = Field(
+        default=None,
+        description="What the tokens cost, in US dollars. None when the model's price is unknown.",
+    )
 
     @property
     def total(self) -> int:
@@ -130,6 +134,11 @@ class Usage(BaseModel):
             output_tokens=self.output_tokens + other.output_tokens,
             cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
             cache_write_tokens=self.cache_write_tokens + other.cache_write_tokens,
+            cost_usd=(
+                None
+                if self.cost_usd is None and other.cost_usd is None
+                else (self.cost_usd or 0) + (other.cost_usd or 0)
+            ),
         )
 
 

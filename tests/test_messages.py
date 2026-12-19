@@ -119,6 +119,12 @@ def test_usage_adds_field_by_field():
     assert total == Usage(input_tokens=15, output_tokens=2, cache_write_tokens=7)
 
 
+def test_usage_adds_costs_when_either_is_known():
+    assert (Usage(cost_usd=0.5) + Usage(cost_usd=0.25)).cost_usd == 0.75
+    assert (Usage() + Usage(cost_usd=0.5)).cost_usd == 0.5
+    assert (Usage() + Usage()).cost_usd is None
+
+
 def test_usage_totals_every_token_counted():
     usage = Usage(input_tokens=10, output_tokens=5, cache_read_tokens=100, cache_write_tokens=20)
 

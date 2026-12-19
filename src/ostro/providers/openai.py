@@ -23,7 +23,7 @@ from ostro.messages import (
     Usage,
 )
 from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider
+from ostro.providers.provider import BaseProvider, Price
 
 type OpenAIModel = Literal[
     "chat-latest",
@@ -87,8 +87,11 @@ class OpenAI(BaseProvider):
 
     Attributes:
         stop_reasons: Each Chat Completions finish reason and the stop reason it means here.
+        prices: Each OpenAI model's price, as ``scripts/model_lists.py`` last wrote it. Another
+            server's models are not listed: give such a provider a ``price`` to count costs.
     """
 
+    prices: ClassVar[dict[str, Price]] = Price.table("openai")
     stop_reasons: ClassVar[dict[str, StopReason]] = {
         "stop": StopReason.END_TURN,
         "tool_calls": StopReason.TOOL_CALLS,

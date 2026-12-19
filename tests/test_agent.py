@@ -24,7 +24,7 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers import Anthropic, BaseProvider, OpenAI
+from ostro.providers import Anthropic, BaseProvider, OpenAI, Price
 from ostro.tools import ListTools, RunTool
 from tests.scripted import Scripted
 
@@ -309,6 +309,36 @@ async def test_a_run_past_its_token_budget_stops(weather):
 
     with pytest.raises(LimitError, match="used 1100 tokens, past its budget of 1000"):
         await agent.run("Find Paris.")
+
+
+async def test_each_reply_carries_its_cost_and_the_run_sums_them():
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    looking.usage = Usage(input_tokens=1_000, output_tokens=100)
+    answer = answering("Paris is city_042.", Usage(input_tokens=2_000, output_tokens=50))
+    provider = Scripted(replies=[looking, answer], price=Price(input=1, output=10))
+    agent = Agent(provider=provider, tools=[city_id])
+
+    run = await agent.run("Find Paris.")
+
+    assert run.added[1].usage == Usage(input_tokens=1_000, output_tokens=100, cost_usd=0.002)
+    assert run.usage.cost_usd == pytest.approx(0.0045)
+
+
+async def test_a_run_past_its_cost_budget_stops():
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    looking.usage = Usage(input_tokens=1_000, output_tokens=200_000)
+    provider = Scripted(replies=[looking, answering("Ok.")], price=Price(input=1, output=10))
+    agent = Agent(provider=provider, tools=[city_id], cost_budget_usd=1)
+
+    with pytest.raises(LimitError, match=r"cost \$2.0010, past its budget of \$1$"):
+        await agent.run("Find Paris.")
+
+
+def test_a_cost_budget_needs_a_price_for_the_model():
+    agent = Agent(provider=Scripted(), cost_budget_usd=1)
+
+    with pytest.raises(ValueError, match="needs a price for test"):
+        agent.stream("Hi.")
 
 
 async def test_a_long_conversation_is_summed_up_and_goes_on_from_the_summary(weather):

@@ -23,7 +23,7 @@ from ostro.messages import (
     Usage,
 )
 from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider
+from ostro.providers.provider import BaseProvider, Price
 
 type AnthropicModel = Literal[
     "claude-fable-5",
@@ -58,6 +58,7 @@ class Anthropic(BaseProvider):
         unenforced: Schema limits structured outputs cannot enforce, left out of the schema
             sent; the agent still validates the answer against them.
         stop_reasons: Each Anthropic stop reason and the stop reason it means here.
+        prices: Each Claude model's price, as ``scripts/model_lists.py`` last wrote it.
     """
 
     version: ClassVar[str] = "2026-10-21"
@@ -75,6 +76,7 @@ class Anthropic(BaseProvider):
             "uniqueItems",
         },
     )
+    prices: ClassVar[dict[str, Price]] = Price.table("anthropic")
     stop_reasons: ClassVar[dict[str, StopReason]] = {
         "end_turn": StopReason.END_TURN,
         "pause_turn": StopReason.END_TURN,

@@ -75,7 +75,7 @@ class Run[T]:
 
     @property
     def usage(self) -> Usage:
-        """The tokens the run's own replies used."""
+        """The tokens the run's own replies used, and what they cost."""
         return sum((message.usage for message in self.added if message.usage), Usage())
 
 
@@ -143,6 +143,11 @@ class Agent[T = str](BaseModel):
         description="The size, in tokens, at which the conversation is compacted: the model "
         "sums it up, and later prompts start from the summary. None never compacts.",
     )
+    cost_budget_usd: float | None = Field(
+        default=None,
+        description="The most one run's replies may cost, in US dollars, summed. A run past it "
+        "stops with LimitError. It needs the provider's price. None sets no limit.",
+    )
     store: BaseStore | None = Field(
         default=None,
         description="Where sessions are kept. A run given a session goes on from what the store "
@@ -170,10 +175,13 @@ class Agent[T = str](BaseModel):
             kernel: The kernel to run in, for what its plugins offer. None runs in a private one.
 
         Raises:
-            ValueError: A session was given to an agent with no store, or with a history.
+            ValueError: A session was given to an agent with no store, or with a history, or
+                the agent has a cost budget and no price for its model.
         """
         if session is not None and (self.store is None or history):
             raise ValueError("A session needs an agent with a store, and takes no history")
+        if self.cost_budget_usd is not None and self.provider.price is None:
+            raise ValueError(f"A cost budget needs a price for {self.provider.model}")
         run: Run[T] = Run(prompt, list(history), deps, session, self.store)
         run.parts = self.loop(run, kernel)
         return run
@@ -192,7 +200,8 @@ class Agent[T = str](BaseModel):
         It takes the same arguments as ``stream``.
 
         Raises:
-            ValueError: A session was given to an agent with no store, or with a history.
+            ValueError: A session was given to an agent with no store, or with a history, or
+                the agent has a cost budget and no price for its model.
             ProviderError: The provider refused the request or broke off a reply.
             OutputError: No answer fit the output type within ``max_turns``.
         """
@@ -210,7 +219,8 @@ class Agent[T = str](BaseModel):
         tool nobody offers comes back as an error the model reads. A reply without calls is the
         answer, validated as ``output``; one that does not fit goes back with the error. Before
         each request, a conversation past ``compact_at_tokens`` is summed up first, and after
-        each reply a run past ``token_budget`` stops. The MCP servers among the tools stay open
+        each reply a run past ``token_budget`` or ``cost_budget_usd`` stops. Each reply's usage
+        carries its cost when the provider has a price. The MCP servers among the tools stay open
         until the run ends.
 
         Args:
@@ -222,7 +232,8 @@ class Agent[T = str](BaseModel):
         Raises:
             ProviderError: The provider refused the request or broke off a reply.
             OutputError: No answer fit the output type within ``max_turns``.
-            LimitError: The run used more tokens than ``token_budget``.
+            LimitError: The run used more tokens than ``token_budget``, or cost more than
+                ``cost_budget_usd``.
         """
         async with (
             nullcontext(kernel) if kernel else Kernel() as host,
@@ -258,6 +269,7 @@ class Agent[T = str](BaseModel):
                     summing = Prompt(messages=[*lead, *window, asking])
                     async for chunk in self.provider.stream(summing):
                         recap.absorb(chunk)
+                    recap.usage = self.provider.charge(recap.usage)
                     notes: list[Part] = [Text(text=self.summarized + recap.text)]
                     summary = Message(role=Role.USER, parts=notes, usage=recap.usage, summary=True)
                     await run.add(summary)
@@ -271,12 +283,20 @@ class Agent[T = str](BaseModel):
                     piece = reply.parts[chunk.index] if opened or chunk.text else None
                     if isinstance(piece, Text | Thinking):
                         yield type(piece)(text=opened + chunk.text)
+                reply.usage = self.provider.charge(reply.usage)
                 await run.add(reply)
-                if self.token_budget is not None and run.usage.total > self.token_budget:
+                used = run.usage
+                if self.token_budget is not None and used.total > self.token_budget:
                     raise LimitError(
-                        f"The run used {run.usage.total} tokens, past its budget of "
+                        f"The run used {used.total} tokens, past its budget of "
                         f"{self.token_budget}",
-                        context={"budget": self.token_budget, "used": run.usage.total},
+                        context={"budget": self.token_budget, "used": used.total},
+                    )
+                if self.cost_budget_usd is not None and (used.cost_usd or 0) > self.cost_budget_usd:
+                    raise LimitError(
+                        f"The run cost ${used.cost_usd:.4f}, past its budget of "
+                        f"${self.cost_budget_usd:g}",
+                        context={"budget_usd": self.cost_budget_usd, "used_usd": used.cost_usd},
                     )
                 calls = [part for part in reply.parts if isinstance(part, ToolCall)]
                 if reply.stop is not StopReason.TOOL_CALLS or not calls:

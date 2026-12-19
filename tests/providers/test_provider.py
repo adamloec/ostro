@@ -6,7 +6,8 @@ import httpx2
 import pytest
 
 from ostro.lib.exceptions import ProviderError
-from ostro.providers import Anthropic
+from ostro.messages import Usage
+from ostro.providers import Anthropic, OpenAI, Price
 
 
 def answers(
@@ -85,3 +86,48 @@ async def test_the_last_failure_raises_once_the_retries_run_out(provider, sent):
         await read(down)
 
     assert len(sent) == 3
+
+
+def test_a_price_charges_each_kind_of_token_at_its_rate():
+    price = Price(input=3, output=15, cache_read=0.3, cache_write=3.75)
+    usage = Usage(
+        input_tokens=1_000, output_tokens=2_000, cache_read_tokens=10_000, cache_write_tokens=4_000,
+    )
+
+    assert price.cost(usage) == pytest.approx(0.051)
+
+
+def test_cache_tokens_without_a_rate_of_their_own_are_charged_as_input():
+    price = Price(input=2, output=10)
+
+    assert price.cost(Usage(cache_read_tokens=500_000, cache_write_tokens=500_000)) == 2
+
+
+def test_a_long_prompt_is_charged_at_the_long_price():
+    price = Price(input=1, output=1, long_from_tokens=100, long=Price(input=2, output=2))
+
+    assert price.cost(Usage(input_tokens=60, cache_read_tokens=39)) == pytest.approx(99e-6)
+    assert price.cost(Usage(input_tokens=60, cache_read_tokens=40)) == pytest.approx(200e-6)
+
+
+def test_a_provider_takes_its_models_listed_price_unless_given_one():
+    given = Price(input=1, output=2)
+
+    listed = Anthropic(model="claude-opus-5-5", api_key="k")
+    chosen = Anthropic(model="claude-opus-5-5", api_key="k", price=given)
+    local = OpenAI(model="llama3", base_url="http://localhost:11434/v1")
+
+    assert listed.price == Anthropic.prices["claude-opus-5-5"]
+    assert chosen.price == given
+    assert local.price is None
+    assert "gpt-5.4-nano" in OpenAI.prices
+
+
+def test_a_provider_charges_usage_only_when_it_has_a_price():
+    priced = Anthropic(model="mine", api_key="k", price=Price(input=1, output=2))
+    unpriced = Anthropic(model="mine", api_key="k")
+    usage = Usage(output_tokens=1_000_000)
+
+    assert priced.charge(usage) == Usage(output_tokens=1_000_000, cost_usd=2)
+    assert unpriced.charge(usage) is usage
+    assert priced.charge(None) is None

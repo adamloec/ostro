@@ -1,4 +1,4 @@
-"""Write each provider's known models into its module, from the provider's own model list.
+"""Write each provider's known models into its module, and their prices into ``prices.json``.
 
 Run it with both API keys in the environment:
 
@@ -6,14 +6,18 @@ Run it with both API keys in the environment:
 
 It rewrites the ``AnthropicModel`` and ``OpenAIModel`` declarations, so an editor offers the
 current model ids as completions. OpenAI's list is what the key's account can use, filtered to
-chat models.
+chat models. Neither API states prices, so they come from OpenRouter's public list of models,
+matched by name: a model OpenRouter does not list has no price.
 """
 
 import ast
 import asyncio
+import json
 import os
 import re
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx2
 
@@ -43,6 +47,52 @@ async def openai_models(client: httpx2.AsyncClient) -> list[str]:
     return [name for name in names if chat.match(name) and not other.search(name)]
 
 
+async def openrouter_prices(client: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
+    """Return OpenRouter's pricing of each model it lists, keyed as ``plain`` keys model ids.
+
+    Variants such as ``:batch`` are left out.
+    """
+    response = await client.get("https://openrouter.ai/api/v1/models")
+    return {
+        plain(model["id"]): model["pricing"]
+        for model in response.raise_for_status().json()["data"]
+        if ":" not in model["id"]
+    }
+
+
+def plain(model: str) -> str:
+    """Return a model id as both lists can match it: vendor-qualified, undated, dots as dashes.
+
+    ``anthropic/claude-opus-4.5`` and ``claude-opus-4-5-20251101`` under ``anthropic/`` both
+    become ``anthropic/claude-opus-4-5``.
+    """
+    return re.sub(r"-\d{4}-?\d{2}-?\d{2}$", "", model).replace(".", "-")
+
+
+def price(pricing: dict[str, Any]) -> dict[str, Any]:
+    """Return an OpenRouter pricing, per token, as the fields of a ``Price``, per million.
+
+    A long-prompt override becomes ``long`` and ``long_from_tokens``; other overrides are left
+    out.
+    """
+    names = {
+        "input": "prompt",
+        "output": "completion",
+        "cache_read": "input_cache_read",
+        "cache_write": "input_cache_write",
+    }
+    fields: dict[str, Any] = {
+        field: float(Decimal(pricing[key]).scaleb(6))
+        for field, key in names.items()
+        if key in pricing
+    }
+    longer = [entry for entry in pricing.get("overrides", []) if "min_prompt_tokens" in entry]
+    if longer:
+        fields["long_from_tokens"] = longer[0]["min_prompt_tokens"]
+        fields["long"] = price(longer[0])
+    return fields
+
+
 def declare(path: Path, alias: str, models: list[str]) -> None:
     """Rewrite the ``type <alias> = Literal[...]`` declaration in ``path`` to list ``models``."""
     source = path.read_text()
@@ -59,11 +109,25 @@ def declare(path: Path, alias: str, models: list[str]) -> None:
 
 
 async def main() -> None:
-    """Fetch both lists and write them into the provider modules."""
+    """Fetch the lists and prices, and write them into the provider package."""
     providers = Path(__file__).resolve().parents[1] / "src" / "ostro" / "providers"
     async with httpx2.AsyncClient(timeout=30) as client:
-        declare(providers / "anthropic.py", "AnthropicModel", await anthropic_models(client))
-        declare(providers / "openai.py", "OpenAIModel", await openai_models(client))
+        listed = {
+            "anthropic": await anthropic_models(client),
+            "openai": await openai_models(client),
+        }
+        priced = await openrouter_prices(client)
+    declare(providers / "anthropic.py", "AnthropicModel", listed["anthropic"])
+    declare(providers / "openai.py", "OpenAIModel", listed["openai"])
+    prices = {
+        vendor: {
+            model: price(priced[plain(f"{vendor}/{model}")])
+            for model in sorted(set(models))
+            if plain(f"{vendor}/{model}") in priced
+        }
+        for vendor, models in listed.items()
+    }
+    (providers / "prices.json").write_text(json.dumps(prices, indent=2) + "\n")
 
 
 if __name__ == "__main__":

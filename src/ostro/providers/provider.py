@@ -4,14 +4,62 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Any, ClassVar
+from importlib.resources import files
+from typing import Any, ClassVar, Self
 
 import httpx2
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, TypeAdapter, model_validator
 
 from ostro.lib.exceptions import ProviderError
-from ostro.messages import Chunk
+from ostro.messages import Chunk, Usage
 from ostro.providers.prompt import Prompt
+
+
+class Price(BaseModel):
+    """What a model costs, in US dollars per million tokens.
+
+    A model that charges more for a long prompt has ``long``: the price of a prompt of
+    ``long_from_tokens`` or more, cache reads and writes included.
+    """
+
+    input: float = Field(description="Per million prompt tokens read at the full rate.")
+    output: float = Field(description="Per million tokens written, thinking included.")
+    cache_read: float | None = Field(
+        default=None,
+        description="Per million prompt tokens read from the cache. None charges them as input.",
+    )
+    cache_write: float | None = Field(
+        default=None,
+        description="Per million prompt tokens written to the cache. None charges them as input.",
+    )
+    long_from_tokens: int | None = Field(
+        default=None, description="The prompt size from which ``long`` applies.",
+    )
+    long: Price | None = Field(default=None, description="The price of a long prompt.")
+
+    def cost(self, usage: Usage) -> float:
+        """Return what ``usage`` costs, in US dollars."""
+        prompt = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
+        if self.long is not None and prompt >= (self.long_from_tokens or 0):
+            return self.long.cost(usage)
+        read = self.input if self.cache_read is None else self.cache_read
+        write = self.input if self.cache_write is None else self.cache_write
+        spent = (
+            usage.input_tokens * self.input
+            + usage.output_tokens * self.output
+            + usage.cache_read_tokens * read
+            + usage.cache_write_tokens * write
+        )
+        return spent / 1_000_000
+
+    @staticmethod
+    def table(provider: str) -> dict[str, Price]:
+        """Return the price of each of ``provider``'s models, by id, from ``prices.json``.
+
+        ``scripts/model_lists.py`` writes the file from OpenRouter's list of models.
+        """
+        listed = files("ostro.providers").joinpath("prices.json").read_text()
+        return TypeAdapter(dict[str, dict[str, Price]]).validate_json(listed).get(provider, {})
 
 
 class BaseProvider(BaseModel, ABC):
@@ -25,9 +73,12 @@ class BaseProvider(BaseModel, ABC):
     Attributes:
         retryable: The statuses worth another try: a timeout, a rate limit, an overloaded or
             failing server.
+        prices: The price of each model the provider knows, by id: none here, and each
+            provider's from ``Price.table``.
     """
 
     retryable: ClassVar[frozenset[int]] = frozenset({408, 429, 500, 502, 503, 504, 529})
+    prices: ClassVar[dict[str, Price]] = {}
 
     name: str = Field(description="The provider's name, as its errors report it.")
     model: str = Field(description="The model it asks for, by the provider's own id.")
@@ -47,7 +98,24 @@ class BaseProvider(BaseModel, ABC):
         description="The first wait before trying again, doubling with each try, unless the API "
         "says how long to wait with retry-after.",
     )
+    price: Price | None = Field(
+        default=None,
+        description="What the model costs, for a model the provider's prices do not list or a "
+        "rate of your own. Left unset, it is the listed price, or None for an unlisted model.",
+    )
     _client: httpx2.AsyncClient | None = PrivateAttr(default=None)
+
+    @model_validator(mode="after")
+    def listed_price(self) -> Self:
+        """Take the model's price from ``prices`` when none was given."""
+        self.price = self.price or self.prices.get(self.model)
+        return self
+
+    def charge(self, usage: Usage | None) -> Usage | None:
+        """Return ``usage`` with what it cost, when the model's price is known."""
+        if usage is None or self.price is None:
+            return usage
+        return usage.model_copy(update={"cost_usd": self.price.cost(usage)})
 
     @property
     def client(self) -> httpx2.AsyncClient:
