@@ -109,7 +109,7 @@ Tests that talk to a model replay recorded HTTP exchanges from a `cassettes/` fo
 test. To record them again against the live APIs:
 
 ```bash
-OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/providers tests/loop
+OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/providers tests/test_agent.py
 ```
 
 ## License

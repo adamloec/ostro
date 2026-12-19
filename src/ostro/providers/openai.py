@@ -1,4 +1,4 @@
-"""OpenAI-compatible — the Chat Completions adapter over raw HTTP, and the plugin that loads it."""
+"""OpenAI-compatible — the Chat Completions adapter over raw HTTP, and its plugin."""
 
 import base64
 import json

@@ -1,8 +1,9 @@
-"""Kernel bases: the plugin every capability extends, and the three kinds of event."""
+"""Kernel bases: the plugin every capability extends, the three kinds of event, the I/O mark."""
 
 import types
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, ClassVar, get_args, get_origin
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, ClassVar, get_args, get_origin
 
 from pydantic import BaseModel
 
@@ -93,3 +94,19 @@ class Query[R]:
 
     ``R`` is the type of the answer. Responders are asked in the order they registered.
     """
+
+
+def io[F: Callable[..., Any]](function: F) -> F:
+    """Mark a function or method as doing I/O.
+
+    A durable runtime such as Temporal replays everything that is not marked, so it runs each
+    marked method as an activity instead. Mark every method that reaches the network, the disk
+    or another process. The mark is the attribute ``__ostro_io__``.
+    """
+    vars(function)["__ostro_io__"] = True
+    return function
+
+
+def is_io(function: Callable[..., Any]) -> bool:
+    """Return whether ``function``, or the function behind a bound method, is marked as I/O."""
+    return getattr(function, "__ostro_io__", False) is True
