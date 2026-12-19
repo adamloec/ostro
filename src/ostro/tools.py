@@ -1,8 +1,8 @@
 """Tools — functions a model can call, and the calls that list and run them.
 
-``@tool`` makes a tool of an async function. A plugin offers tools by wrapping ``ListTools``;
-an agent runs each tool call through ``RunTool``, which wrappers can watch, approve, refuse or
-trim.
+``@tool`` makes a tool of a function, async or plain. A plugin offers tools by wrapping
+``ListTools``; an agent runs each tool call through ``RunTool``, which wrappers can watch,
+approve, refuse or trim.
 """
 
 import asyncio
@@ -21,6 +21,9 @@ from ostro.providers import ToolSpec
 
 type ToolFunction = Callable[..., Awaitable[str | list[Text | File]]]
 """An async function a tool calls: it returns text, or text and file parts."""
+
+type BlockingFunction = Callable[..., str | list[Text | File]]
+"""A plain function ``@tool`` makes a tool of, run in a thread: it returns text, or parts."""
 
 
 @dataclass(frozen=True)
@@ -96,22 +99,33 @@ class Tool:
 
 
 @overload
-def tool(function: ToolFunction, /, *, timeout_seconds: float | None = None) -> Tool: ...
+def tool(
+    function: ToolFunction | BlockingFunction, /, *, timeout_seconds: float | None = None,
+) -> Tool: ...
 
 
 @overload
-def tool(*, timeout_seconds: float | None = None) -> Callable[[ToolFunction], Tool]: ...
+def tool(
+    *, timeout_seconds: float | None = None,
+) -> Callable[[ToolFunction | BlockingFunction], Tool]: ...
 
 
 def tool(
-    function: ToolFunction | None = None, /, *, timeout_seconds: float | None = None,
-) -> Tool | Callable[[ToolFunction], Tool]:
-    """Make a tool of an async function, used as ``@tool`` or ``@tool(timeout_seconds=30)``.
+    function: ToolFunction | BlockingFunction | None = None,
+    /,
+    *,
+    timeout_seconds: float | None = None,
+) -> Tool | Callable[[ToolFunction | BlockingFunction], Tool]:
+    """Make a tool of a function, used as ``@tool`` or ``@tool(timeout_seconds=30)``.
 
     The function's name names the tool and its docstring describes it to the model. Its
     parameters are the tool's arguments, validated by their annotations, with their defaults. To
     describe one, annotate it as ``Annotated[str, Field(description=...)]``. A parameter named
     ``deps`` is not an argument: it receives the dependencies the run was given.
+
+    An async function runs on the event loop. A plain one runs in a thread, so a call that
+    blocks, such as a database driver's, holds up nothing else. A thread cannot be stopped: a
+    plain function past its timeout runs on until it returns, and what it returns is dropped.
 
     Args:
         function: The function, when used bare as ``@tool``.
@@ -131,7 +145,12 @@ def tool(
     parameters = create_model(function.__name__, **fields)
     description = inspect.getdoc(function) or ""
     takes_deps = "deps" in signature
-    return Tool(function.__name__, description, parameters, function, takes_deps, timeout_seconds)
+    calls = (
+        function
+        if inspect.iscoroutinefunction(function)
+        else partial(asyncio.to_thread, function)
+    )
+    return Tool(function.__name__, description, parameters, calls, takes_deps, timeout_seconds)
 
 
 @dataclass(frozen=True)

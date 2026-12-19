@@ -1,4 +1,6 @@
 import asyncio
+import threading
+import time
 from dataclasses import replace
 from typing import Annotated
 
@@ -27,6 +29,20 @@ async def greet(deps: dict[str, str], greeting: str) -> str:
 async def stall(words: str) -> str:
     """Take too long."""
     await asyncio.sleep(5)
+    return words
+
+
+@tool
+def where(deps: dict[str, str], words: str) -> str:
+    """Say where it ran, for the run's user."""
+    ran = "the loop" if threading.current_thread() is threading.main_thread() else "a thread"
+    return f"{words}, {deps['user']}, from {ran}"
+
+
+@tool(timeout_seconds=0.01)
+def doze(words: str) -> str:
+    """Block too long."""
+    time.sleep(0.2)
     return words
 
 
@@ -84,6 +100,22 @@ async def test_a_call_past_its_timeout_is_stopped_and_comes_back_as_an_error():
     stopped = Text(text="The tool ran past 0.01 seconds and was stopped")
     assert result == ToolResult(call_id="1", content=[stopped], is_error=True)
     assert stall.timeout_seconds == 0.01 and echo.timeout_seconds is None
+
+
+async def test_a_plain_function_runs_in_a_thread_with_the_runs_deps():
+    call = ToolCall(id="1", name="where", arguments='{"words": "Hello"}')
+
+    result = await where.run(call, {"user": "Ada"})
+
+    assert result == ToolResult(call_id="1", content=[Text(text="Hello, Ada, from a thread")])
+    assert list(where.spec().parameters["properties"]) == ["words"]
+
+
+async def test_a_plain_function_past_its_timeout_comes_back_as_an_error():
+    result = await doze.run(ToolCall(id="1", name="doze", arguments='{"words": "hi"}'))
+
+    stopped = Text(text="The tool ran past 0.01 seconds and was stopped")
+    assert result == ToolResult(call_id="1", content=[stopped], is_error=True)
 
 
 async def test_tools_offered_in_a_scope_are_listed_for_that_run_alone(kernel):
