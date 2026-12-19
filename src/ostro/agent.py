@@ -8,10 +8,21 @@ from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from ostro.kernel import Kernel
-from ostro.lib.exceptions import LimitError, OutputError
+from ostro.kernel import Call, Kernel
+from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
 from ostro.mcp import BaseServer
-from ostro.messages import Message, Part, Role, StopReason, Text, Thinking, ToolCall, Usage
+from ostro.messages import (
+    Chunk,
+    Message,
+    Part,
+    Role,
+    StopReason,
+    Text,
+    Thinking,
+    ToolCall,
+    Usage,
+)
+from ostro.plugins.durability.base import BaseDurability
 from ostro.providers import BaseProvider, Effort, Prompt
 from ostro.skills import Skill
 from ostro.stores import BaseStore
@@ -28,21 +39,21 @@ class Run[T]:
     ``Agent.run`` returns a run that is done.
 
     Attributes:
+        agent: The agent it is a run of.
         prompt: What the user asked.
         history: The messages the run went on from: those given, or the session's.
         deps: What the tools were given, such as a database or the user.
-        session: The session the run belongs to, whose store keeps what it adds.
-        store: The store of the session.
+        session: The session the run belongs to, which the agent's store keeps.
         added: The prompt, each reply, and after a reply that called tools, their results.
         parts: What the run yields as it goes.
         output: The final answer as the agent's output type, set when the run is done.
     """
 
+    agent: Agent[T] = field(repr=False)
     prompt: str
     history: list[Message] = field(default_factory=list)
     deps: Any = None
     session: str | None = None
-    store: BaseStore | None = field(default=None, repr=False)
     added: list[Message] = field(default_factory=list)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
@@ -53,8 +64,8 @@ class Run[T]:
     async def add(self, message: Message) -> None:
         """Add a message the run produced, and keep it in the session's store at once."""
         self.added.append(message)
-        if self.store is not None and self.session is not None:
-            await self.store.append(self.session, [message])
+        if self.agent.store is not None and self.session is not None:
+            await self.agent.store.append(self.session, [message])
 
     @property
     def messages(self) -> list[Message]:
@@ -77,6 +88,27 @@ class Run[T]:
     def usage(self) -> Usage:
         """The tokens the run's own replies used, and what they cost."""
         return sum((message.usage for message in self.added if message.usage), Usage())
+
+
+@dataclass(frozen=True)
+class StreamReply(Call[AsyncIterator[Chunk]]):
+    """Asks the run's model for one reply, which streams back as chunks.
+
+    Wrappers can change the prompt or watch the reply. A durability plugin provides the core
+    instead, so the reply comes from a durable step.
+
+    Attributes:
+        prompt: What the model is sent.
+        run: The run it is a reply in.
+    """
+
+    prompt: Prompt
+    run: Run[Any]
+
+    @staticmethod
+    async def open(event: StreamReply) -> AsyncIterator[Chunk]:
+        """The core of the call: stream the reply from the agent's provider."""
+        return event.run.agent.provider.stream(event.prompt)
 
 
 class Agent[T = str](BaseModel):
@@ -102,6 +134,10 @@ class Agent[T = str](BaseModel):
     )
     summarized: ClassVar[str] = "The conversation so far, as you summed it up:\n\n"
 
+    name: str = Field(
+        default="agent",
+        description="The agent's name, by which a durable run's workers find it again.",
+    )
     provider: BaseProvider = Field(
         description="The provider and the model it asks for, such as "
         "Anthropic(model=\"claude-opus-5-5\", api_key=...).",
@@ -182,7 +218,7 @@ class Agent[T = str](BaseModel):
             raise ValueError("A session needs an agent with a store, and takes no history")
         if self.cost_budget_usd is not None and self.provider.price is None:
             raise ValueError(f"A cost budget needs a price for {self.provider.model}")
-        run: Run[T] = Run(prompt, list(history), deps, session, self.store)
+        run: Run[T] = Run(self, prompt, list(history), deps, session)
         run.parts = self.loop(run, kernel)
         return run
 
@@ -210,18 +246,35 @@ class Agent[T = str](BaseModel):
             pass
         return run
 
+    async def toolbox(self, servers: AsyncExitStack) -> list[Tool]:
+        """Return the agent's own tools: each tool, each MCP server's, and the skill reader.
+
+        Args:
+            servers: Where each MCP server among the tools is opened, to close with it.
+        """
+        offered: list[Tool] = []
+        for entry in self.tools:
+            if isinstance(entry, BaseServer):
+                await servers.enter_async_context(entry)
+                offered.extend(await entry.tools())
+            else:
+                offered.append(entry)
+        return [*offered, *([Skill.tool(self.skills)] if self.skills else [])]
+
     async def loop(self, run: Run[T], kernel: Kernel | None) -> AsyncGenerator[Part]:
         """Run the model until it answers, yielding what happens as it happens.
 
-        Each reply streams as text and thinking parts holding just what each chunk added. A
-        reply's tool calls are yielded, then run together, each through ``RunTool``; their
-        results go back as one message and are yielded in the order of the calls. A call to a
-        tool nobody offers comes back as an error the model reads. A reply without calls is the
-        answer, validated as ``output``; one that does not fit goes back with the error. Before
-        each request, a conversation past ``compact_at_tokens`` is summed up first, and after
-        each reply a run past ``token_budget`` or ``cost_budget_usd`` stops. Each reply's usage
-        carries its cost when the provider has a price. The MCP servers among the tools stay open
-        until the run ends.
+        Each reply is a ``StreamReply`` call, and streams as text and thinking parts holding
+        just what each chunk added. A reply's tool calls are yielded, then run together, each
+        through ``RunTool``; their results go back as one message and are yielded in the order
+        of the calls. A call to a tool nobody offers comes back as an error the model reads. A
+        reply without calls is the answer, validated as ``output``; one that does not fit goes
+        back with the error. Before each request, a conversation past ``compact_at_tokens`` is
+        summed up first, and after each reply a run past ``token_budget`` or ``cost_budget_usd``
+        stops. Each reply's usage carries its cost when the provider has a price. The MCP
+        servers among the tools stay open until the run ends. When the kernel has a
+        ``BaseDurability`` plugin, it runs each reply and each tool call as a durable step,
+        inside whatever wrappers the calls have, and each reply comes back whole.
 
         Args:
             run: The run to drive. A session's history is loaded into it first. The prompt,
@@ -240,15 +293,13 @@ class Agent[T = str](BaseModel):
             host.root.scope() as ctx,
             AsyncExitStack() as servers,
         ):
-            offered: list[Tool] = []
-            for entry in self.tools:
-                if isinstance(entry, BaseServer):
-                    await servers.enter_async_context(entry)
-                    offered.extend(await entry.tools())
-                else:
-                    offered.append(entry)
-            reader = [Skill.tool(self.skills)] if self.skills else []
-            ctx.on(ListTools, ListTools.offering(*offered, *reader))
+            ctx.on(ListTools, ListTools.offering(*await self.toolbox(servers)))
+            try:
+                durability = ctx.get(BaseDurability)
+            except ServiceUnavailableError:
+                durability = None
+            replying = durability.stream if durability else StreamReply.open
+            executing = durability.execute if durability else RunTool.execute
             tools = {tool.name: tool for tool in await ctx.call(ListTools(), ListTools.nothing)}
             specs = [tool.spec() for tool in tools.values()]
             briefing = "\n\n".join(filter(None, [self.instructions, Skill.catalog(self.skills)]))
@@ -256,8 +307,8 @@ class Agent[T = str](BaseModel):
             adapter = TypeAdapter(self.output)
             schema = None if self.output is str else adapter.json_schema()
             validate = adapter.validate_python if schema is None else adapter.validate_json
-            if run.store is not None and run.session is not None:
-                run.history = await run.store.load(run.session)
+            if self.store is not None and run.session is not None:
+                run.history = await self.store.load(run.session)
             await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
             for _ in range(self.max_turns):
                 window = run.window
@@ -267,7 +318,7 @@ class Agent[T = str](BaseModel):
                     asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
                     recap = Message(role=Role.ASSISTANT)
                     summing = Prompt(messages=[*lead, *window, asking])
-                    async for chunk in self.provider.stream(summing):
+                    async for chunk in await ctx.call(StreamReply(summing, run), replying):
                         recap.absorb(chunk)
                     recap.usage = self.provider.charge(recap.usage)
                     notes: list[Part] = [Text(text=self.summarized + recap.text)]
@@ -277,7 +328,7 @@ class Agent[T = str](BaseModel):
                 transcript = [*lead, *window]
                 prompt = Prompt(messages=transcript, tools=specs, effort=self.effort, output=schema)
                 reply = Message(role=Role.ASSISTANT)
-                async for chunk in self.provider.stream(prompt):
+                async for chunk in await ctx.call(StreamReply(prompt, run), replying):
                     reply.absorb(chunk)
                     opened = chunk.part.text if isinstance(chunk.part, Text | Thinking) else ""
                     piece = reply.parts[chunk.index] if opened or chunk.text else None
@@ -311,7 +362,7 @@ class Agent[T = str](BaseModel):
                     yield call
                 requests = [RunTool(call, tools.get(call.name), run) for call in calls]
                 results = await asyncio.gather(
-                    *(ctx.call(request, RunTool.execute) for request in requests),
+                    *(ctx.call(request, executing) for request in requests),
                 )
                 await run.add(Message(role=Role.USER, parts=list(results)))
                 for result in results:

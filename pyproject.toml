@@ -15,11 +15,17 @@ dependencies = [
     "pydantic>=2.14.4",
 ]
 
+[project.optional-dependencies]
+temporal = [
+    "temporalio>=1.38.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.8",
+    "temporalio>=1.38.0",
 ]
 
 [build-system]

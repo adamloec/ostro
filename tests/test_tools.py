@@ -6,9 +6,10 @@ from typing import Annotated
 
 from pydantic import Field
 
-from ostro import Run, tool
+from ostro import Agent, Run, tool
 from ostro.messages import Text, ToolCall, ToolResult
 from ostro.tools import ListTools, RunTool
+from tests.scripted import Scripted
 
 
 @tool
@@ -131,7 +132,8 @@ async def test_tools_offered_in_a_scope_are_listed_for_that_run_alone(kernel):
 
 
 async def test_a_call_to_an_unknown_tool_comes_back_as_an_error():
-    event = RunTool(call=ToolCall(id="1", name="radar"), tool=None, run=Run("Radar?"))
+    run = Run(Agent(provider=Scripted()), "Radar?")
+    event = RunTool(call=ToolCall(id="1", name="radar"), tool=None, run=run)
 
     result = await RunTool.execute(event)
 

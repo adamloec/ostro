@@ -1,9 +1,10 @@
 """Result limits: a tool result too long for the model is cut down to its start."""
 
-from ostro import Run, tool
+from ostro import Agent, Run, tool
 from ostro.messages import File, Text, ToolCall, ToolResult
 from ostro.plugins.tools import ResultLimits, ResultLimitsConfig
 from ostro.tools import RunTool
+from tests.scripted import Scripted
 
 
 @tool
@@ -14,7 +15,7 @@ async def dump(size: int) -> list[Text | File]:
 
 def dumping(size: int) -> RunTool:
     call = ToolCall(id="1", name="dump", arguments=f'{{"size": {size}}}')
-    return RunTool(call, dump, Run("Dump it."))
+    return RunTool(call, dump, Run(Agent(provider=Scripted()), "Dump it."))
 
 
 async def test_a_result_past_the_limit_keeps_its_start_and_its_files(kernel):

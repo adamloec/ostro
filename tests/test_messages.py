@@ -113,6 +113,22 @@ def test_a_file_needs_exactly_one_of_data_or_url():
         File(media_type="image/png", data=b"x", url="https://example.com/x.png")
 
 
+def test_a_messages_chunks_fold_back_into_the_same_message():
+    message = Message(
+        role=Role.ASSISTANT,
+        parts=[Thinking(text="Hmm."), Text(text="Hi."), ToolCall(id="1", name="look")],
+        usage=Usage(input_tokens=3, output_tokens=4),
+        stop=StopReason.TOOL_CALLS,
+        model="m",
+    )
+    folded = Message(role=Role.ASSISTANT)
+
+    for chunk in message.chunks():
+        folded.absorb(chunk)
+
+    assert folded == message
+
+
 def test_usage_adds_field_by_field():
     total = Usage(input_tokens=10, output_tokens=2) + Usage(input_tokens=5, cache_write_tokens=7)
 

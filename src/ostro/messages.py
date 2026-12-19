@@ -191,6 +191,11 @@ class Message(BaseModel):
         """The text of its text parts, joined."""
         return "".join(part.text for part in self.parts if isinstance(part, Text))
 
+    def chunks(self) -> list[Chunk]:
+        """Return chunks that ``absorb`` folds into a copy of this message: each part whole."""
+        starts = [Chunk(index=index, part=part) for index, part in enumerate(self.parts)]
+        return [*starts, Chunk(usage=self.usage, stop=self.stop, model=self.model)]
+
     def absorb(self, chunk: Chunk) -> None:
         """Apply one streamed chunk to this message, in place.
 
