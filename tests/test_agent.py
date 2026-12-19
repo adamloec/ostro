@@ -390,6 +390,22 @@ async def test_a_long_conversation_is_summed_up_and_goes_on_from_the_summary(wea
     assert run.usage == Usage(input_tokens=310, output_tokens=32)
 
 
+async def test_context_tokens_count_from_the_latest_reply_or_summary(weather):
+    agent, _ = weather(answering("Hi.", Usage(input_tokens=900, output_tokens=100)))
+    summary = Message(
+        role=Role.USER,
+        parts=[Text(text="Notes.")],
+        usage=Usage(input_tokens=5000, output_tokens=300),
+        summary=True,
+    )
+
+    run = await agent.run("Hello.")
+    compacted = agent.stream("Go on.", history=[asking("Before."), summary])
+
+    assert run.context_tokens == 1000
+    assert compacted.context_tokens == 300
+
+
 async def test_a_prompt_starts_from_the_latest_summary_in_the_history(weather):
     agent, provider = weather(answering("Ok."))
     summary = Message(role=Role.USER, parts=[Text(text="Notes.")], summary=True)

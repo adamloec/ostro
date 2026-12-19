@@ -92,6 +92,20 @@ class Run[T]:
         """The tokens the run's own replies used, and what they cost."""
         return sum((message.usage for message in self.added if message.usage), Usage())
 
+    @property
+    def context_tokens(self) -> int:
+        """About how many tokens the next request starts from.
+
+        It is the latest reply's prompt and answer, or after a compaction with no reply since,
+        the summary's length. Tool results added after the latest reply are not counted yet.
+        """
+        for message in reversed(self.window):
+            if message.summary and message.usage:
+                return message.usage.output_tokens
+            if message.role is Role.ASSISTANT and message.usage:
+                return message.usage.total
+        return 0
+
 
 @dataclass(frozen=True)
 class StreamReply(Call[AsyncIterator[Chunk]]):
@@ -326,8 +340,7 @@ class Agent[T = str](BaseModel):
             await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
             for turn in range(self.max_turns):
                 window = run.window
-                replies = [message for message in window if message.role is Role.ASSISTANT]
-                size = replies[-1].usage.total if replies and replies[-1].usage else 0
+                size = run.context_tokens
                 if self.compact_at_tokens is not None and size >= self.compact_at_tokens:
                     asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
                     recap = Message(role=Role.ASSISTANT)

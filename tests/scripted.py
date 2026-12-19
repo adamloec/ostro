@@ -20,7 +20,7 @@ class Scripted(BaseProvider):
     async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
         self.prompts.append(prompt)
         reply = self.replies[len(self.prompts) - 1]
-        yield Chunk(model="scripted")
+        yield Chunk(model=self.model)
         for index, part in enumerate(reply.parts):
             if isinstance(part, Text | Thinking):
                 yield Chunk(index=index, part=part.model_copy(update={"text": part.text[:1]}))
