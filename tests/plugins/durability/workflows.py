@@ -1,10 +1,14 @@
 """A workflow that runs an agent durably, for the Temporal plugin's tests."""
 
+import sys
+from pathlib import Path
+
 from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
-    from ostro import Agent, tool
+    from ostro import Agent, MemoryStore, tool
     from ostro.kernel import Kernel
+    from ostro.mcp import StdioServer
     from ostro.plugins.durability.temporal import Temporal
     from tests.scripted import Scripted
 
@@ -15,8 +19,19 @@ async def city_id(name: str) -> str:
     return f"{name.lower()}_042"
 
 
-weather = Agent(name="weather", provider=Scripted(), tools=[city_id])
-"""The workflow's agent. Its provider is never asked: the activities ask the worker's."""
+weather = Agent(
+    name="weather",
+    provider=Scripted(),
+    tools=[
+        city_id,
+        StdioServer(
+            command=[sys.executable, str(Path(__file__).parents[2] / "mcp_server.py"), "--modern"],
+        ),
+    ],
+    store=MemoryStore(),
+)
+"""The workflow's agent. Its provider, MCP server and store are never used in the workflow: the
+activities use the worker's."""
 
 
 @workflow.defn
@@ -28,5 +43,5 @@ class Forecast:
         """Return the agent's answer."""
         async with Kernel() as kernel:
             await kernel.load(Temporal)
-            run = await weather.run(prompt, deps={"user": "ada"}, kernel=kernel)
+            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
         return run.text

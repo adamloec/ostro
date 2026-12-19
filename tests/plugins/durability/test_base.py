@@ -1,19 +1,24 @@
-"""The durability base: a run takes each reply and tool call from the kernel's durability."""
+"""The durability base: a durable run does all its I/O through the kernel's durability."""
 
-from typing import ClassVar
+import sys
+from contextlib import AsyncExitStack
+from pathlib import Path
+from typing import Any, ClassVar
 
-from ostro import Agent, tool
+from ostro import Agent, MemoryStore, Run, tool
 from ostro.agent import StreamReply
 from ostro.kernel import Context, NoConfig
+from ostro.mcp import StdioServer
 from ostro.messages import Message, Role, Text, ToolCall, ToolResult
 from ostro.plugins.durability import BaseDurability
 from ostro.plugins.tools import Approvals, ApprovalsConfig
+from ostro.providers import ToolSpec
 from ostro.tools import RunTool
 from tests.scripted import Scripted, answering, calling
 
 
 class Local(BaseDurability[NoConfig]):
-    """Runs each step here at once, and notes it: durability without an engine."""
+    """Does each step here, as a worker would, and notes it: durability without an engine."""
 
     provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
 
@@ -30,7 +35,24 @@ class Local(BaseDurability[NoConfig]):
 
     async def execute(self, event: RunTool) -> ToolResult:
         self.steps.append(event.call.name)
-        return await RunTool.execute(event)
+        async with AsyncExitStack() as servers:
+            tools = {tool.name: tool for tool in await event.run.agent.toolbox(servers)}
+            return await tools[event.call.name].run(event.call, event.run.deps)
+
+    async def specs(self, run: Run[Any]) -> list[ToolSpec]:
+        self.steps.append("specs")
+        async with AsyncExitStack() as servers:
+            return [tool.spec() for tool in await run.agent.toolbox(servers)]
+
+    async def load(self, run: Run[Any]) -> list[Message]:
+        self.steps.append("load")
+        assert run.agent.store is not None and run.session is not None
+        return await run.agent.store.load(run.session)
+
+    async def append(self, run: Run[Any], messages: list[Message]) -> None:
+        self.steps.append("append")
+        assert run.agent.store is not None and run.session is not None
+        await run.agent.store.append(run.session, messages)
 
 
 @tool
@@ -60,9 +82,27 @@ async def test_a_durable_run_takes_its_steps_inside_the_wrappers_loaded_before(k
     run = agent.stream("Find Paris.", kernel=kernel)
     pieces = [piece async for piece in run]
 
-    assert local.steps == ["reply", "city_id", "reply"]
+    assert local.steps == ["specs", "reply", "city_id", "reply"]
     found, refused = run.added[2].parts
     assert found == ToolResult(call_id="1", content=[Text(text="city_042")])
     assert isinstance(refused, ToolResult) and refused.is_error
     assert pieces[-1] == Text(text="Paris is city_042.")
     assert run.text == "Paris is city_042."
+
+
+async def test_a_durable_run_lists_mcp_tools_and_keeps_its_session_through_steps(kernel):
+    local = await kernel.load(Local)
+    script = str(Path(__file__).parents[2] / "mcp_server.py")
+    server = StdioServer(command=[sys.executable, script, "--modern"], probe_seconds=2)
+    adding = ToolCall(id="1", name="add", arguments='{"a": 2, "b": 3}')
+    provider = Scripted(replies=[calling(adding), answering("5.")])
+    store = MemoryStore()
+    agent = Agent(provider=provider, tools=[server], store=store)
+
+    run = await agent.run("What is 2 + 3?", session="ada", kernel=kernel)
+
+    keeping = ["append", "reply", "append"]
+    assert local.steps == ["specs", "load", *keeping, "add", *keeping]
+    assert [spec.name for spec in provider.prompts[0].tools] == ["add", "fail", "picture"]
+    assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="5")])]
+    assert len(store.sessions["ada"]) == 4

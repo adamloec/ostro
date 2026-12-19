@@ -35,27 +35,42 @@ from temporalio.plugin import SimplePlugin
 from temporalio.worker import WorkflowRunner
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
-from ostro.agent import Agent, StreamReply
+from ostro.agent import Agent, Run, StreamReply
 from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
 from ostro.plugins.durability.base import BaseDurability
-from ostro.providers import Prompt
+from ostro.providers import Prompt, ToolSpec
 from ostro.tools import RunTool
 
 
-class ReplyStep(BaseModel):
-    """What a reply activity is given: whose model to ask, and what."""
+class Step(BaseModel):
+    """What every activity is given: the agent to find on the worker, and the run's deps."""
 
-    agent: str = Field(description="The name of the agent whose model is asked.")
+    agent: str = Field(description="The name of the agent the step is for.")
+    deps: Any = Field(default=None, description="The run's dependencies.")
+
+    @staticmethod
+    def of(run: Run[Any]) -> dict[str, Any]:
+        """Return the fields every step of ``run`` shares."""
+        return {"agent": run.agent.name, "deps": run.deps}
+
+
+class ReplyStep(Step):
+    """What a reply activity is given: what the agent's model is sent."""
+
     prompt: Prompt = Field(description="What the model is sent.")
-    deps: Any = Field(default=None, description="The run's dependencies.")
 
 
-class ToolStep(BaseModel):
-    """What a tool activity is given: whose tool to run, and the call."""
+class ToolStep(Step):
+    """What a tool activity is given: the call to run with the agent's tool."""
 
-    agent: str = Field(description="The name of the agent whose tool runs.")
     call: ToolCall = Field(description="The model's call.")
-    deps: Any = Field(default=None, description="The run's dependencies.")
+
+
+class SessionStep(Step):
+    """What a store activity is given: the session, and for keeping, the messages."""
+
+    session: str = Field(description="The run's session.")
+    messages: list[Message] = Field(default_factory=list, description="The messages to keep.")
 
 
 class TemporalConfig(BaseModel):
@@ -76,17 +91,19 @@ class TemporalConfig(BaseModel):
 
 
 class Temporal(BaseDurability[TemporalConfig]):
-    """Runs each reply and tool call of a run in a Temporal workflow as an activity.
+    """Runs each step of a run in a Temporal workflow as an activity.
 
-    A reply is an ``ostro.reply`` activity, and a tool call an ``ostro.tool`` one. A call to a
-    tool nobody offers needs no activity, and comes back as the usual error.
+    A reply is an ``ostro.reply`` activity and a tool call an ``ostro.tool`` one; the agent's tool
+    list is ``ostro.specs``, and the session's loading and keeping ``ostro.load`` and
+    ``ostro.append``. A call to a tool nobody offers needs no activity, and comes back as the
+    usual error.
     """
 
     provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
 
     async def reply(self, event: StreamReply) -> Message:
         """Ask for the reply in an ``ostro.reply`` activity."""
-        step = ReplyStep(agent=event.run.agent.name, prompt=event.prompt, deps=event.run.deps)
+        step = ReplyStep(prompt=event.prompt, **Step.of(event.run))
         return await workflow.execute_activity_method(
             OstroPlugin.reply,
             step,
@@ -99,10 +116,37 @@ class Temporal(BaseDurability[TemporalConfig]):
         """Run the call in an ``ostro.tool`` activity."""
         if event.tool is None:
             return await RunTool.execute(event)
-        step = ToolStep(agent=event.run.agent.name, call=event.call, deps=event.run.deps)
+        step = ToolStep(call=event.call, **Step.of(event.run))
         return await workflow.execute_activity_method(
             OstroPlugin.tool,
             step,
+            start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
+            retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
+        )
+
+    async def specs(self, run: Run[Any]) -> list[ToolSpec]:
+        """List the agent's tools in an ``ostro.specs`` activity."""
+        return await workflow.execute_activity_method(
+            OstroPlugin.specs,
+            Step(**Step.of(run)),
+            start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
+            retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
+        )
+
+    async def load(self, run: Run[Any]) -> list[Message]:
+        """Load the session in an ``ostro.load`` activity."""
+        return await workflow.execute_activity_method(
+            OstroPlugin.load,
+            SessionStep(session=run.session or "", **Step.of(run)),
+            start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
+            retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
+        )
+
+    async def append(self, run: Run[Any], messages: list[Message]) -> None:
+        """Keep the messages in an ``ostro.append`` activity."""
+        await workflow.execute_activity_method(
+            OstroPlugin.append,
+            SessionStep(session=run.session or "", messages=messages, **Step.of(run)),
             start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
         )
@@ -111,11 +155,12 @@ class Temporal(BaseDurability[TemporalConfig]):
 class OstroPlugin(SimplePlugin):
     """The worker's side of durable runs, given to the Temporal client.
 
-    It registers the ``ostro.reply`` and ``ostro.tool`` activities, converts what they take and
-    return with pydantic, and passes Ostro and its HTTP client through the workflow sandbox. An
-    activity finds the agent again on the worker, by its name and the run's dependencies, and
-    uses its provider and its own tools: tools a kernel's plugins offer are not on the worker.
-    The provider found there holds its API key, which never enters a workflow's history.
+    It registers the activities, converts what they take and return with pydantic, and passes
+    Ostro and its HTTP client through the workflow sandbox. An activity finds the agent again on
+    the worker, by its name and the run's dependencies, and uses its provider, its store and its
+    own tools, opening its MCP servers for the step: tools a kernel's plugins offer are not on
+    the worker. The provider found there holds its API key, which never enters a workflow's
+    history.
     """
 
     def __init__(
@@ -141,7 +186,7 @@ class OstroPlugin(SimplePlugin):
         super().__init__(
             "ostro",
             data_converter=pydantic_data_converter,
-            activities=[self.reply, self.tool],
+            activities=[self.reply, self.tool, self.specs, self.load, self.append],
             workflow_runner=OstroPlugin.passing,
         )
 
@@ -172,6 +217,26 @@ class OstroPlugin(SimplePlugin):
             if self._publish is not None:
                 await self._publish(chunk, deps)
         return message
+
+    @activity.defn(name="ostro.specs")
+    async def specs(self, step: Step) -> list[ToolSpec]:
+        """List the agent's own tools, each MCP server's included, as the model sees them."""
+        agent, _ = await self.found(step.agent, step.deps)
+        async with AsyncExitStack() as servers:
+            return [tool.spec() for tool in await agent.toolbox(servers)]
+
+    @activity.defn(name="ostro.load")
+    async def load(self, step: SessionStep) -> list[Message]:
+        """Return what the agent's store holds for the session."""
+        agent, _ = await self.found(step.agent, step.deps)
+        return await agent.store.load(step.session) if agent.store is not None else []
+
+    @activity.defn(name="ostro.append")
+    async def append(self, step: SessionStep) -> None:
+        """Keep the messages in the agent's store for the session."""
+        agent, _ = await self.found(step.agent, step.deps)
+        if agent.store is not None:
+            await agent.store.append(step.session, step.messages)
 
     @activity.defn(name="ostro.tool")
     async def tool(self, step: ToolStep) -> ToolResult:

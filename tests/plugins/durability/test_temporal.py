@@ -10,6 +10,7 @@ from typing import Any
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
+from ostro import MemoryStore
 from ostro.messages import Chunk, Text, ToolCall, ToolResult
 from ostro.plugins.durability.temporal import OstroPlugin
 from tests.plugins.durability.workflows import Forecast, weather
@@ -19,7 +20,8 @@ from tests.scripted import Scripted, answering, calling
 async def test_a_workflow_runs_each_reply_and_tool_call_as_an_activity():
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
     provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
-    on_worker = weather.model_copy(update={"provider": provider})
+    store = MemoryStore()
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
     published: list[tuple[Chunk, Any]] = []
 
     async def publish(chunk: Chunk, deps: Any) -> None:
@@ -41,3 +43,6 @@ async def test_a_workflow_runs_each_reply_and_tool_call_as_an_activity():
     found = ToolResult(call_id="1", content=[Text(text="paris_042")])
     assert provider.prompts[1].messages[-1].parts == [found]
     assert published and all(deps == {"user": "ada"} for _, deps in published)
+    offered = [spec.name for spec in provider.prompts[0].tools]
+    assert offered == ["city_id", "add", "fail", "picture"]
+    assert len(store.sessions["ada"]) == 4

@@ -47,6 +47,7 @@ class Run[T]:
         session: The session the run belongs to, which the agent's store keeps.
         added: The prompt, each reply, and after a reply that called tools, their results.
         tools: The tools the run offers, by name, once it has listed them.
+        durability: The kernel's durability, in a durable run: it keeps the session's messages.
         parts: What the run yields as it goes.
         output: The final answer as the agent's output type, set when the run is done.
     """
@@ -58,6 +59,7 @@ class Run[T]:
     session: str | None = None
     added: list[Message] = field(default_factory=list)
     tools: dict[str, Tool] = field(default_factory=dict, repr=False)
+    durability: BaseDurability | None = field(default=None, repr=False)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
 
@@ -67,7 +69,11 @@ class Run[T]:
     async def add(self, message: Message) -> None:
         """Add a message the run produced, and keep it in the session's store at once."""
         self.added.append(message)
-        if self.agent.store is not None and self.session is not None:
+        if self.agent.store is None or self.session is None:
+            return
+        if self.durability is not None:
+            await self.durability.append(self, [message])
+        else:
             await self.agent.store.append(self.session, [message])
 
     @property
@@ -319,11 +325,13 @@ class Agent[T = str](BaseModel):
             host.root.scope() as ctx,
             AsyncExitStack() as servers,
         ):
-            ctx.on(ListTools, ListTools.offering(*await self.toolbox(servers)))
             try:
                 durability = ctx.get(BaseDurability)
             except ServiceUnavailableError:
                 durability = None
+            run.durability = durability
+            own = await (durability.toolbox(run) if durability else self.toolbox(servers))
+            ctx.on(ListTools, ListTools.offering(*own))
             replying = durability.stream if durability else StreamReply.open
             executing = durability.execute if durability else RunTool.execute
             listed = await ctx.call(ListTools(), ListTools.nothing)
@@ -336,7 +344,8 @@ class Agent[T = str](BaseModel):
             schema = adapter.json_schema(schema_generator=PromptSchema) if typed else None
             validate = adapter.validate_python if schema is None else adapter.validate_json
             if self.store is not None and run.session is not None:
-                run.history = await self.store.load(run.session)
+                loading = durability.load(run) if durability else self.store.load(run.session)
+                run.history = await loading
             await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
             for turn in range(self.max_turns):
                 window = run.window
