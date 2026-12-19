@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from pydantic import BaseModel, ValidationError
 
@@ -32,6 +34,16 @@ class BrokenPlugin(BasePlugin[NoConfig]):
 class SneakyPlugin(BasePlugin[NoConfig]):
     async def apply(self, ctx: Context, config: NoConfig) -> None:
         ctx.get(Journal)
+
+
+class SlowPlugin(BasePlugin[NoConfig]):
+    requires = (Journal,)
+
+    async def apply(self, ctx: Context, config: NoConfig) -> None:
+        journal = ctx.get(Journal)
+        journal.record("slow started")
+        await asyncio.sleep(0)
+        journal.record("slow applied")
 
 
 class StrictConfig(BaseModel):
@@ -147,3 +159,19 @@ async def test_closing_the_kernel_unloads_every_plugin_dependents_first():
     assert journal.entries[-2:] == ["welcome disposed", "greeter disposed"]
     assert greeter.state is PluginState.UNLOADED
     assert welcome.state is PluginState.UNLOADED
+
+
+async def test_two_loads_at_once_never_interleave(kernel, journal):
+    first, second = await asyncio.gather(kernel.load(SlowPlugin), kernel.load(SlowPlugin))
+
+    assert first.state is PluginState.ACTIVE
+    assert second.state is PluginState.ACTIVE
+    assert journal.entries == ["slow started", "slow applied", "slow started", "slow applied"]
+
+
+async def test_an_unload_waits_for_a_load_in_progress(kernel, journal):
+    greeter = await kernel.load(GreeterPlugin)
+
+    await asyncio.gather(kernel.load(SlowPlugin), kernel.unload(greeter))
+
+    assert journal.entries[1:] == ["slow started", "slow applied", "greeter disposed"]
