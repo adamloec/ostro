@@ -8,9 +8,8 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, Field
 
 from ostro.kernel import Kernel
-from ostro.lib.exceptions import ProviderError
 from ostro.messages import Message, Part, Role, StopReason, Text, Thinking, ToolCall, Usage
-from ostro.providers import BaseProvider, Effort, Prompt, ProviderFor
+from ostro.providers import BaseProvider, Effort, Prompt
 from ostro.tools import ListTools, RunTool, Tool
 
 
@@ -53,20 +52,18 @@ class Run:
 
 
 class Agent(BaseModel):
-    """An agent: a model, its instructions and tools, and the loop that runs it.
+    """An agent: a provider and the model it asks for, instructions, tools, and the run loop.
 
     It keeps no state between runs: pass one run's ``messages`` as the next one's ``history`` to
     go on with a conversation. Each run happens in its own scope of a kernel. Given none, a run
-    makes a private kernel, so an agent with its own provider and tools needs nothing else. Given
-    a host's kernel, it also reaches the providers, tools and wrappers the plugins offer. For a
-    different loop, subclass it and override ``loop``.
+    makes a private kernel, so an agent needs nothing but its provider. Given a host's kernel, it
+    also reaches the tools and wrappers the plugins offer. For a different loop, subclass it and
+    override ``loop``.
     """
 
-    model: str = Field(description="The provider and the model, such as anthropic:claude-opus-5-5.")
-    provider: BaseProvider | None = Field(
-        default=None,
-        description="The provider that serves the model. None uses the one a kernel's plugins "
-        "load for the model's provider name.",
+    provider: BaseProvider = Field(
+        description="The provider and the model it asks for, such as "
+        "Anthropic(model=\"claude-opus-5-5\", api_key=...).",
     )
     instructions: str = Field(
         default="", description="The system prompt, sent ahead of the conversation when set.",
@@ -104,7 +101,7 @@ class Agent(BaseModel):
         It takes the same arguments as ``stream``.
 
         Raises:
-            ProviderError: No provider serves the model, or the provider failed.
+            ProviderError: The provider refused the request or broke off a reply.
         """
         run = self.stream(prompt, history=history, kernel=kernel)
         async for _ in run:
@@ -128,32 +125,19 @@ class Agent(BaseModel):
             kernel: The kernel to run in. None runs in a private one, closed when the run ends.
 
         Raises:
-            ProviderError: No provider serves the model, or the provider failed.
+            ProviderError: The provider refused the request or broke off a reply.
         """
         async with nullcontext(kernel) if kernel else Kernel() as host, host.root.scope() as ctx:
             ctx.on(ListTools, ListTools.offering(*self.tools))
-            name, _, model_id = self.model.partition(":")
-            lookup = ProviderFor(name=name)
-            answering = self.provider.answer if self.provider else ctx.ask
-            provider = await answering(lookup)
-            if provider is None or not model_id:
-                raise ProviderError(
-                    f"No provider serves {self.model!r}; name the model as provider:model, such "
-                    "as anthropic:claude-opus-5-5, and give the agent that provider or load its "
-                    "plugin",
-                    context={"model": self.model},
-                )
             tools = {tool.name: tool for tool in await ctx.call(ListTools(), ListTools.nothing)}
             specs = [tool.spec() for tool in tools.values()]
             brief = Message(role=Role.SYSTEM, parts=[Text(text=self.instructions)])
             lead = [brief] if self.instructions else []
             for _ in range(self.max_turns):
                 transcript = [*lead, *history, *added]
-                prompt = Prompt(
-                    model=model_id, messages=transcript, tools=specs, effort=self.effort,
-                )
+                prompt = Prompt(messages=transcript, tools=specs, effort=self.effort)
                 reply = Message(role=Role.ASSISTANT)
-                async for chunk in provider.stream(prompt):
+                async for chunk in self.provider.stream(prompt):
                     reply.absorb(chunk)
                     opened = chunk.part.text if isinstance(chunk.part, Text | Thinking) else ""
                     piece = reply.parts[chunk.index] if opened or chunk.text else None

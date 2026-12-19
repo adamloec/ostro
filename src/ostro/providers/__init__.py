@@ -1,19 +1,17 @@
 """Providers: adapters that stream a prompt to a model API and its reply back as chunks."""
 
-from ostro.providers.anthropic import AnthropicPlugin, AnthropicProvider
-from ostro.providers.openai import OpenAIPlugin, OpenAIProvider
+from ostro.providers.anthropic import Anthropic, AnthropicModel
+from ostro.providers.openai import OpenAI, OpenAIModel
 from ostro.providers.prompt import Effort, Prompt, ToolSpec
-from ostro.providers.provider import BaseProvider, ProviderFor, ProviderPlugin
+from ostro.providers.provider import BaseProvider
 
 __all__ = [
-    "AnthropicPlugin",
-    "AnthropicProvider",
+    "Anthropic",
+    "AnthropicModel",
     "BaseProvider",
     "Effort",
-    "OpenAIPlugin",
-    "OpenAIProvider",
+    "OpenAI",
+    "OpenAIModel",
     "Prompt",
-    "ProviderFor",
-    "ProviderPlugin",
     "ToolSpec",
 ]

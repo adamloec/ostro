@@ -32,7 +32,6 @@ class ToolSpec(BaseModel):
 class Prompt(BaseModel):
     """Everything a model is given for one reply."""
 
-    model: str = Field(description="The provider's own model id, without the provider prefix.")
     messages: list[Message] = Field(description="The transcript so far, oldest first.")
     tools: list[ToolSpec] = Field(default_factory=list, description="Tools the model may call.")
     max_tokens: int | None = Field(

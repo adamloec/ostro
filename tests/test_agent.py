@@ -11,11 +11,10 @@ from collections.abc import AsyncGenerator
 from typing import Annotated, Any
 
 import pytest
-from pydantic import Field, SecretStr
+from pydantic import Field
 
 from ostro import Agent, tool
 from ostro.kernel import BasePlugin, Context, NoConfig
-from ostro.lib.exceptions import ProviderError
 from ostro.messages import (
     Chunk,
     Message,
@@ -27,12 +26,13 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers import AnthropicProvider, BaseProvider, OpenAIProvider, Prompt, ProviderPlugin
+from ostro.providers import Anthropic, BaseProvider, OpenAI, Prompt
 from ostro.tools import ListTools, RunTool
 
 
 class Scripted(BaseProvider):
     name: str = "scripted"
+    model: str = "test"
     base_url: str = "http://scripted.test"
     replies: list[Message] = Field(default_factory=list)
     prompts: list[Prompt] = Field(default_factory=list)
@@ -48,10 +48,6 @@ class Scripted(BaseProvider):
             else:
                 yield Chunk(index=index, part=part)
         yield Chunk(stop=reply.stop, usage=reply.usage)
-
-
-class ScriptedPlugin(ProviderPlugin[Scripted]):
-    pass
 
 
 @tool
@@ -83,7 +79,7 @@ def weather():
 
     def make(*replies: Message, **fields: Any) -> tuple[Agent, Scripted]:
         provider = Scripted(replies=list(replies))
-        settings = {"model": "scripted:test", "tools": [city_id, forecast], **fields}
+        settings = {"tools": [city_id, forecast], **fields}
         return Agent(provider=provider, **settings), provider
 
     return make
@@ -116,7 +112,6 @@ async def test_an_agent_runs_tools_until_the_model_answers(weather):
     assert run.added[4].parts == [ToolResult(call_id="2", content=[Text(text="18C and sunny")])]
     assert run.text == "It is 18C and sunny in Paris."
     assert provider.prompts[2].messages == run.added[:5]
-    assert provider.prompts[0].model == "test"
     assert [spec.name for spec in provider.prompts[0].tools] == ["city_id", "forecast"]
 
 
@@ -212,26 +207,15 @@ async def test_instructions_go_first_as_a_system_message(weather):
     assert provider.prompts[0].messages == [brief, asking("Hi.")]
 
 
-@pytest.mark.parametrize("model", ["nobody:test", "no-provider-prefix"])
-async def test_a_model_no_provider_serves_is_refused(weather, model):
-    agent, _ = weather(answering("Ok."), model=model)
-    loose = Agent(model=model)
-
-    for stranger in (agent, loose):
-        with pytest.raises(ProviderError, match="No provider serves"):
-            await stranger.run("Hi.")
-
-
-async def test_in_a_kernel_an_agent_reaches_what_its_plugins_offer(kernel):
+async def test_in_a_kernel_an_agent_also_reaches_the_tools_its_plugins_offer(kernel):
     provider = Scripted(
         replies=[
             calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')),
             answering("Found it."),
         ],
     )
-    await kernel.load(ScriptedPlugin, provider)
     await kernel.load(CityTools)
-    agent = Agent(model="scripted:test", tools=[forecast])
+    agent = Agent(provider=provider, tools=[forecast])
 
     run = await agent.run("Find Paris.", kernel=kernel)
 
@@ -239,21 +223,10 @@ async def test_in_a_kernel_an_agent_reaches_what_its_plugins_offer(kernel):
     assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="city_042")])]
 
 
-async def test_an_agents_own_provider_wins_over_a_loaded_one(kernel, weather):
-    loaded = Scripted(replies=[answering("From the plugin.")])
-    await kernel.load(ScriptedPlugin, loaded)
-    agent, own = weather(answering("From the agent."))
-
-    run = await agent.run("Hi.", kernel=kernel)
-
-    assert run.text == "From the agent."
-    assert own.prompts and not loaded.prompts
-
-
 async def test_an_agents_own_tools_reach_only_its_own_runs(kernel, weather):
     equipped, _ = weather(answering("Ok."))
     bare_provider = Scripted(replies=[answering("Ok.")])
-    bare = Agent(model="scripted:test", provider=bare_provider)
+    bare = Agent(provider=bare_provider)
 
     await asyncio.gather(equipped.run("Hi.", kernel=kernel), bare.run("Hi.", kernel=kernel))
 
@@ -271,16 +244,16 @@ async def test_a_wrapper_on_run_tool_can_refuse_a_call(kernel, weather):
     assert run.added[2].parts == [denied]
 
 
-@pytest.mark.parametrize("model", ["anthropic:claude-opus-5-5", "openai:gpt-5.4-nano"])
-async def test_an_agent_with_two_tools_finishes_a_two_step_task(recorded, model):
-    name = model.partition(":")[0]
+@pytest.mark.parametrize("name", ["anthropic", "openai"])
+async def test_an_agent_with_two_tools_finishes_a_two_step_task(recorded, name):
     if name == "anthropic":
-        provider = AnthropicProvider(api_key=SecretStr(os.environ.get("ANTHROPIC_API_KEY", "x")))
+        key = os.environ.get("ANTHROPIC_API_KEY", "replayed")
+        provider: BaseProvider = Anthropic(model="claude-opus-5-5", api_key=key)
     else:
-        provider = OpenAIProvider(api_key=SecretStr(os.environ.get("OPENAI_API_KEY", "x")))
+        key = os.environ.get("OPENAI_API_KEY", "replayed")
+        provider = OpenAI(model="gpt-5.4-nano", api_key=key)
     provider.open(recorded(f"{name}_two_tools", provider.base_url))
     forecaster = Agent(
-        model=model,
         provider=provider,
         instructions="Answer with the tools. Look up a city's id before its forecast.",
         tools=[city_id, forecast],

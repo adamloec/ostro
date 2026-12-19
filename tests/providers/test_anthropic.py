@@ -3,7 +3,7 @@ import os
 
 import httpx2
 import pytest
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import (
@@ -16,23 +16,16 @@ from ostro.messages import (
     ToolCall,
     ToolResult,
 )
-from ostro.providers import (
-    AnthropicPlugin,
-    AnthropicProvider,
-    Effort,
-    Prompt,
-    ProviderFor,
-    ToolSpec,
-)
+from ostro.providers import Anthropic, Effort, Prompt, ToolSpec
 
 
 @pytest.fixture
 def anthropic(recorded):
     """Return a function giving an Anthropic provider that replays, or records, one cassette."""
 
-    def make(cassette: str) -> AnthropicProvider:
-        key = SecretStr(os.environ.get("ANTHROPIC_API_KEY", "replayed"))
-        provider = AnthropicProvider(api_key=key)
+    def make(cassette: str) -> Anthropic:
+        key = os.environ.get("ANTHROPIC_API_KEY", "replayed")
+        provider = Anthropic(model="claude-opus-5-5", api_key=key)
         provider.open(recorded(f"anthropic_{cassette}", provider.base_url))
         return provider
 
@@ -54,7 +47,6 @@ def weather() -> ToolSpec:
 
 async def test_a_text_reply_streams_into_a_text_part(anthropic, fold):
     prompt = Prompt(
-        model="claude-opus-5-5",
         messages=[
             Message(role=Role.SYSTEM, parts=[Text(text="Answer with one word.")]),
             Message(role=Role.USER, parts=[Text(text="What is the capital of France?")]),
@@ -76,7 +68,7 @@ async def test_a_tool_result_goes_back_and_the_model_answers_with_it(anthropic, 
         Message(role=Role.USER, parts=[Text(text="What is the weather in Paris right now?")]),
     ]
     first = await fold(
-        anthropic("tool_call"), Prompt(model="claude-opus-5-5", messages=messages, tools=[weather]),
+        anthropic("tool_call"), Prompt(messages=messages, tools=[weather]),
     )
     call = next(part for part in first.parts if isinstance(part, ToolCall))
 
@@ -86,7 +78,7 @@ async def test_a_tool_result_goes_back_and_the_model_answers_with_it(anthropic, 
 
     result = ToolResult(call_id=call.id, content=[Text(text="18C and sunny")])
     messages += [first, Message(role=Role.USER, parts=[result])]
-    prompt = Prompt(model="claude-opus-5-5", messages=messages, tools=[weather])
+    prompt = Prompt(messages=messages, tools=[weather])
     second = await fold(anthropic("tool_result"), prompt)
 
     assert second.stop is StopReason.END_TURN
@@ -95,7 +87,6 @@ async def test_a_tool_result_goes_back_and_the_model_answers_with_it(anthropic, 
 
 async def test_thinking_streams_with_the_signature_it_needs_back(anthropic, fold):
     prompt = Prompt(
-        model="claude-opus-5-5",
         messages=[
             Message(role=Role.USER, parts=[Text(text="Is 1001 a prime number? Answer yes or no.")]),
         ],
@@ -111,9 +102,8 @@ async def test_thinking_streams_with_the_signature_it_needs_back(anthropic, fold
 
 
 async def test_a_prompt_becomes_the_messages_api_body():
-    provider = AnthropicProvider(api_key=SecretStr("unused"))
+    provider = Anthropic(model="claude-opus-5-5", api_key="unused")
     prompt = Prompt(
-        model="claude-opus-5-5",
         messages=[
             Message(role=Role.SYSTEM, parts=[Text(text="Be brief.")], cache_point=True),
             Message(
@@ -161,9 +151,9 @@ async def test_an_error_status_raises_with_the_providers_message():
     transport = httpx2.MockTransport(
         lambda request: httpx2.Response(400, json={"error": {"message": "bad model"}}),
     )
-    provider = AnthropicProvider(api_key=SecretStr("unused"))
+    provider = Anthropic(model="nope", api_key="unused")
     provider.open(httpx2.AsyncClient(base_url=provider.base_url, transport=transport))
-    prompt = Prompt(model="nope", messages=[Message(role=Role.USER, parts=[Text(text="hi")])])
+    prompt = Prompt(messages=[Message(role=Role.USER, parts=[Text(text="hi")])])
 
     with pytest.raises(ProviderError, match="bad model") as raised:
         async for _ in provider.stream(prompt):
@@ -172,14 +162,13 @@ async def test_an_error_status_raises_with_the_providers_message():
     assert raised.value.context["status"] == 400
 
 
-async def test_the_plugin_answers_lookups_for_its_name(kernel):
-    provider = AnthropicProvider(api_key=SecretStr("secret"))
-    await kernel.load(AnthropicPlugin, provider)
-
-    assert await kernel.root.ask(ProviderFor(name="anthropic")) is provider
-    assert await kernel.root.ask(ProviderFor(name="openai")) is None
-
-
-async def test_the_plugin_refuses_to_load_without_a_key(kernel):
+async def test_a_provider_refuses_to_be_made_without_a_key():
     with pytest.raises(ValidationError, match="api_key"):
-        await kernel.load(AnthropicPlugin)
+        Anthropic.model_validate({"model": "claude-opus-5-5"})
+
+
+async def test_the_key_never_shows_in_repr_or_a_dump():
+    provider = Anthropic(model="claude-opus-5-5", api_key="sk-secret")
+
+    assert "sk-secret" not in repr(provider)
+    assert "api_key" not in provider.model_dump()

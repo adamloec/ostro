@@ -1,32 +1,32 @@
-"""Providers — the adapter base, its lookup by name, and the plugin that loads it."""
+"""Providers — the base every model API adapter extends."""
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
-from typing import Self
 
 import httpx2
-from pydantic import BaseModel, Field, PrivateAttr, SecretStr
+from pydantic import BaseModel, Field, PrivateAttr
 
-from ostro.kernel import BasePlugin, Context, Query
 from ostro.messages import Chunk
 from ostro.providers.prompt import Prompt
 
 
 class BaseProvider(BaseModel, ABC):
-    """Base for a model provider adapter: its settings, and how it talks to its API.
+    """Base for a model provider: the model it asks for, its key, and how it talks to its API.
 
-    A provider is configured like any pydantic model. ``open`` gives it the HTTP client it sends
-    with; one never opened opens its own on first use and keeps it. It translates a ``Prompt``
-    into its API's request and the streamed reply into ``Chunk`` objects, which
-    ``Message.absorb`` folds. Its plugin opens it and registers ``answer`` for ``ProviderFor``,
-    so an agent finds it by name.
+    A provider is configured like any pydantic model, and an agent is given one. ``open`` gives
+    it the HTTP client it sends with; one never opened opens its own on first use and keeps it.
+    It translates a ``Prompt`` into its API's request and the streamed reply into ``Chunk``
+    objects, which ``Message.absorb`` folds.
     """
 
-    name: str = Field(
-        description="The name it answers for: the prefix of ``anthropic:claude-opus-5-5``.",
+    name: str = Field(description="The provider's name, as its errors report it.")
+    model: str = Field(description="The model it asks for, by the provider's own id.")
+    api_key: str = Field(
+        default="",
+        repr=False,
+        exclude=True,
+        description="The API key, sent when set. It never shows in repr or a dump.",
     )
-    api_key: SecretStr = Field(default=SecretStr(""), description="The API key, sent when set.")
     base_url: str = Field(description="The API's address.")
     timeout_seconds: float = Field(default=600, description="How long one request may take.")
     _client: httpx2.AsyncClient | None = PrivateAttr(default=None)
@@ -54,24 +54,3 @@ class BaseProvider(BaseModel, ABC):
         Raises:
             ProviderError: The provider refused the request or broke off the reply.
         """
-
-    async def answer(self, query: ProviderFor) -> Self | None:
-        """Answer a provider lookup with this provider when the name is its own."""
-        return self if query.name == self.name else None
-
-
-@dataclass(frozen=True)
-class ProviderFor(Query[BaseProvider]):
-    """Asks which provider serves a provider name, the prefix of ``anthropic:claude-opus-5-5``."""
-
-    name: str
-
-
-class ProviderPlugin[P: BaseProvider](BasePlugin[P]):
-    """Base for a provider's plugin, whose configuration is the provider itself."""
-
-    async def apply(self, ctx: Context, config: P) -> None:
-        """Open the provider's HTTP client, closed when the plugin stops, and answer lookups."""
-        client = config.open()
-        ctx.effect(client.aclose)
-        ctx.on(ProviderFor, config.answer)

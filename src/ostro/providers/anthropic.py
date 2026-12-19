@@ -1,11 +1,11 @@
-"""Anthropic — the Messages API adapter over raw HTTP, and the plugin that loads it."""
+"""Anthropic — the Messages API adapter over raw HTTP, and the Claude models it knows."""
 
 import base64
 import json
 from collections.abc import AsyncGenerator
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field
 
 from ostro.kernel import io
 from ostro.lib.exceptions import ProviderError
@@ -23,10 +23,28 @@ from ostro.messages import (
     Usage,
 )
 from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, ProviderPlugin
+from ostro.providers.provider import BaseProvider
+
+type AnthropicModel = Literal[
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5",
+    "claude-opus-4-5-20251101",
+    "claude-opus-4-6",
+    "claude-opus-4-7",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-4-6",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+]
+"""Model ids the Anthropic API listed when ``scripts/model_lists.py`` last wrote this."""
 
 
-class AnthropicProvider(BaseProvider):
+class Anthropic(BaseProvider):
     """Streams replies from the Anthropic Messages API.
 
     A thinking block keeps its signature, or a redacted block its data, in
@@ -51,8 +69,19 @@ class AnthropicProvider(BaseProvider):
         "refusal": StopReason.REFUSAL,
     }
 
-    name: str = Field(default="anthropic", description="The provider name it answers for.")
-    api_key: SecretStr = Field(description="The API key. Required, so a missing key fails.")
+    name: str = Field(
+        default="anthropic", description="The provider's name, as its errors report it.",
+    )
+    model: AnthropicModel | str = Field(
+        description="The Claude model it asks for, such as claude-opus-5-5. Any id the API takes "
+        "works; the known ones are offered as completions.",
+    )
+    api_key: str = Field(
+        repr=False,
+        exclude=True,
+        description="The API key. Required, so a missing key fails. It never shows in repr or "
+        "a dump.",
+    )
     base_url: str = Field(default="https://api.anthropic.com", description="The API's address.")
 
     @io
@@ -64,7 +93,7 @@ class AnthropicProvider(BaseProvider):
         Raises:
             ProviderError: The API answered with an error status, or sent an error event.
         """
-        headers = {"x-api-key": self.api_key.get_secret_value(), "anthropic-version": self.version}
+        headers = {"x-api-key": self.api_key, "anthropic-version": self.version}
         body = self.body(prompt)
         async with self.client.stream(
             "POST", "/v1/messages", json=body, headers=headers,
@@ -114,7 +143,7 @@ class AnthropicProvider(BaseProvider):
             else:
                 messages.append({"role": message.role.value, "content": blocks})
         body: dict[str, Any] = {
-            "model": prompt.model,
+            "model": self.model,
             "max_tokens": prompt.max_tokens or 64_000,
             "stream": True,
             "messages": messages,
@@ -222,7 +251,3 @@ class AnthropicProvider(BaseProvider):
                 raw.get("cache_creation_input_tokens") or previous.cache_write_tokens
             ),
         )
-
-
-class AnthropicPlugin(ProviderPlugin[AnthropicProvider]):
-    """Loads an ``AnthropicProvider``, given as its configuration, and answers lookups for it."""

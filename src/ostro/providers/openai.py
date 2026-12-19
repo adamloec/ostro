@@ -1,9 +1,9 @@
-"""OpenAI-compatible — the Chat Completions adapter over raw HTTP, and its plugin."""
+"""OpenAI-compatible — the Chat Completions adapter over raw HTTP, and OpenAI's known models."""
 
 import base64
 import json
 from collections.abc import AsyncGenerator
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from pydantic import Field
 
@@ -23,10 +23,61 @@ from ostro.messages import (
     Usage,
 )
 from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, ProviderPlugin
+from ostro.providers.provider import BaseProvider
+
+type OpenAIModel = Literal[
+    "chat-latest",
+    "gpt-4.1",
+    "gpt-4.1-2025-04-14",
+    "gpt-4.1-mini",
+    "gpt-4.1-mini-2025-04-14",
+    "gpt-4o",
+    "gpt-4o-2024-08-06",
+    "gpt-4o-2024-11-20",
+    "gpt-4o-mini",
+    "gpt-4o-mini-2024-07-18",
+    "gpt-5.1",
+    "gpt-5.1-2025-11-13",
+    "gpt-5.2",
+    "gpt-5.2-2025-12-11",
+    "gpt-5.2-pro",
+    "gpt-5.2-pro-2025-12-11",
+    "gpt-5.3-codex",
+    "gpt-5.4",
+    "gpt-5.4-2026-03-05",
+    "gpt-5.4-mini",
+    "gpt-5.4-mini-2026-03-17",
+    "gpt-5.4-nano",
+    "gpt-5.4-nano-2026-03-17",
+    "gpt-5.4-pro",
+    "gpt-5.4-pro-2026-03-05",
+    "gpt-5.5",
+    "gpt-5.5-2026-04-23",
+    "gpt-5.5-pro",
+    "gpt-5.5-pro-2026-04-23",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6-astra",
+    "gpt-6-astra-healthcare",
+    "gpt-6-luna",
+    "gpt-6-luna-healthcare",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-sol-healthcare",
+    "gpt-6.1-terra",
+    "gpt-6.1-terra-healthcare",
+    "gpt-6.2-astra",
+    "gpt-6.2-astra-healthcare",
+    "gpt-6.2-sol",
+    "gpt-6.2-sol-healthcare",
+    "gpt-6.3-astra",
+    "gpt-6.3-astra-healthcare",
+]
+"""Chat model ids the OpenAI API listed when ``scripts/model_lists.py`` last wrote this."""
 
 
-class OpenAIProvider(BaseProvider):
+class OpenAI(BaseProvider):
     """Streams replies from an OpenAI-compatible Chat Completions API.
 
     That is OpenAI itself, or a local server such as Ollama, vLLM, llama.cpp or LM Studio.
@@ -46,7 +97,15 @@ class OpenAIProvider(BaseProvider):
         "content_filter": StopReason.REFUSAL,
     }
 
-    name: str = Field(default="openai", description="The provider name it answers for.")
+    name: str = Field(
+        default="openai",
+        description="The provider's name, as its errors report it, such as ollama for a local "
+        "server.",
+    )
+    model: OpenAIModel | str = Field(
+        description="The model it asks for, such as gpt-5.4-nano, or a local server's own model "
+        "id. The known OpenAI ones are offered as completions.",
+    )
     base_url: str = Field(
         default="https://api.openai.com/v1",
         description="The API's address, such as http://localhost:11434/v1 for Ollama. Local "
@@ -62,8 +121,7 @@ class OpenAIProvider(BaseProvider):
         Raises:
             ProviderError: The API answered with an error status, or sent an error in the stream.
         """
-        key = self.api_key.get_secret_value()
-        headers = {"authorization": f"Bearer {key}"} if key else {}
+        headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         body = self.body(prompt)
         async with self.client.stream(
             "POST", "/chat/completions", json=body, headers=headers,
@@ -97,7 +155,7 @@ class OpenAIProvider(BaseProvider):
     def body(self, prompt: Prompt) -> dict[str, Any]:
         """Return the Chat Completions request body for ``prompt``."""
         body: dict[str, Any] = {
-            "model": prompt.model,
+            "model": self.model,
             "messages": [entry for message in prompt.messages for entry in self.entries(message)],
             "stream": True,
             "stream_options": {"include_usage": True},
@@ -212,10 +270,3 @@ class OpenAIProvider(BaseProvider):
             cache_read_tokens=cached,
             cache_write_tokens=written,
         )
-
-
-class OpenAIPlugin(ProviderPlugin[OpenAIProvider]):
-    """Loads an ``OpenAIProvider``, given as its configuration, and answers lookups for it.
-
-    Load it once per server, each provider under its own name: ``openai``, ``ollama``, ``vllm``.
-    """
