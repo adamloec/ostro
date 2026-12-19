@@ -25,7 +25,7 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers import Anthropic, BaseProvider, OpenAI, Price
+from ostro.providers import Anthropic, BaseProvider, Effort, OpenAI, Price, Settings
 from ostro.tools import ListTools, RunTool
 from tests.scripted import Scripted, answering, calling
 
@@ -304,6 +304,18 @@ async def test_a_run_past_its_token_budget_stops(weather):
 
     with pytest.raises(LimitError, match="used 1100 tokens, past its budget of 1000"):
         await agent.run("Find Paris.")
+
+
+async def test_an_agents_settings_go_with_every_request(weather):
+    settings = Settings(effort=Effort.LOW, max_tokens=500, temperature=0.1, cache=True)
+    agent, provider = weather(answering("Hi."), settings=settings)
+
+    await agent.run("Hello.")
+
+    sent = provider.prompts[0]
+    assert (sent.effort, sent.max_tokens, sent.temperature, sent.cache) == (
+        Effort.LOW, 500, 0.1, True,
+    )
 
 
 async def test_each_reply_carries_its_cost_and_the_run_sums_them():

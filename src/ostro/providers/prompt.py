@@ -1,4 +1,4 @@
-"""Prompts — everything a model is given for one reply, its tools and its effort level."""
+"""Prompts — everything a model is given for one reply: the settings it is asked with, and more."""
 
 from enum import StrEnum
 from typing import Any
@@ -29,25 +29,46 @@ class ToolSpec(BaseModel):
     )
 
 
-class Prompt(BaseModel):
-    """Everything a model is given for one reply."""
+class Settings(BaseModel):
+    """How a model is asked for each reply. A provider leaves out what its API refuses."""
 
-    messages: list[Message] = Field(description="The transcript so far, oldest first.")
-    tools: list[ToolSpec] = Field(default_factory=list, description="Tools the model may call.")
     max_tokens: int | None = Field(
         default=None,
-        description="The most tokens the reply may use. None lets the provider decide; "
+        description="The most tokens a reply may use. None lets the provider decide; "
         "Anthropic, which needs a value, then uses 64,000.",
     )
     effort: Effort | None = Field(default=None, description="How hard the model works.")
-    output: dict[str, Any] | None = Field(
+    temperature: float | None = Field(
         default=None,
-        description="The JSON schema a final answer must match, for providers that constrain "
-        "it. None leaves the answer free text.",
+        description="How freely the model samples: lower is more predictable. Anthropic's API "
+        "takes none, and its provider leaves it out.",
+    )
+    top_p: float | None = Field(
+        default=None,
+        description="The share of the likeliest tokens the model samples from. Anthropic's API "
+        "takes none, and its provider leaves it out.",
     )
     show_thinking: bool = Field(
         default=False, description="Ask for readable thinking where the provider hides it.",
     )
     stop_sequences: list[str] = Field(
-        default_factory=list, description="Text that ends the reply when the model writes it.",
+        default_factory=list, description="Text that ends a reply when the model writes it.",
+    )
+    cache: bool = Field(
+        default=False,
+        description="Cache each request's prompt, so the next request reads what it repeats "
+        "from the cache at a lower price. Anthropic caches only when asked; OpenAI caches "
+        "on its own.",
+    )
+
+
+class Prompt(Settings):
+    """Everything a model is given for one reply: the transcript, the tools and the settings."""
+
+    messages: list[Message] = Field(description="The transcript so far, oldest first.")
+    tools: list[ToolSpec] = Field(default_factory=list, description="Tools the model may call.")
+    output: dict[str, Any] | None = Field(
+        default=None,
+        description="The JSON schema a final answer must match, for providers that constrain "
+        "it. None leaves the answer free text.",
     )

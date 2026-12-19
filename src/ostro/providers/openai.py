@@ -177,6 +177,10 @@ class OpenAI(BaseProvider):
             body["response_format"] = {"type": "json_schema", "json_schema": schema}
         if prompt.stop_sequences:
             body["stop"] = prompt.stop_sequences
+        if prompt.temperature is not None:
+            body["temperature"] = prompt.temperature
+        if prompt.top_p is not None:
+            body["top_p"] = prompt.top_p
         return body
 
     def entries(self, message: Message) -> list[dict[str, Any]]:

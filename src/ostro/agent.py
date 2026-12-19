@@ -24,7 +24,7 @@ from ostro.messages import (
     Usage,
 )
 from ostro.plugins.durability.base import BaseDurability
-from ostro.providers import BaseProvider, Effort, Prompt
+from ostro.providers import BaseProvider, Prompt, Settings
 from ostro.skills import Skill
 from ostro.stores import BaseStore
 from ostro.tools import ListTools, RunTool, Tool
@@ -146,7 +146,11 @@ class Agent[T = str](BaseModel):
     instructions: str = Field(
         default="", description="The system prompt, sent ahead of the conversation when set.",
     )
-    effort: Effort | None = Field(default=None, description="How hard the model works.")
+    settings: Settings = Field(
+        default_factory=Settings,
+        description="How the model is asked for each reply: its effort, token limit, sampling, "
+        "thinking display, stop sequences and caching.",
+    )
     max_turns: int = Field(
         default=50,
         description="The most replies one run asks for. A run ends there even while the model "
@@ -319,7 +323,7 @@ class Agent[T = str](BaseModel):
                 if self.compact_at_tokens is not None and size >= self.compact_at_tokens:
                     asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
                     recap = Message(role=Role.ASSISTANT)
-                    summing = Prompt(messages=[*lead, *window, asking])
+                    summing = Prompt(messages=[*lead, *window, asking], **dict(self.settings))
                     async for chunk in await ctx.call(StreamReply(summing, run), replying):
                         recap.absorb(chunk)
                     recap.usage = self.provider.charge(recap.usage)
@@ -328,7 +332,9 @@ class Agent[T = str](BaseModel):
                     await run.add(summary)
                     window = [summary]
                 transcript = [*lead, *window]
-                prompt = Prompt(messages=transcript, tools=specs, effort=self.effort, output=schema)
+                prompt = Prompt(
+                    messages=transcript, tools=specs, output=schema, **dict(self.settings),
+                )
                 reply = Message(role=Role.ASSISTANT)
                 async for chunk in await ctx.call(StreamReply(prompt, run), replying):
                     reply.absorb(chunk)

@@ -209,3 +209,13 @@ async def test_the_key_never_shows_in_repr_or_a_dump():
 
     assert "sk-secret" not in repr(provider)
     assert "api_key" not in provider.model_dump()
+
+
+def test_caching_asks_for_it_and_sampling_is_left_out():
+    provider = Anthropic(model="claude-opus-5-5", api_key="unused")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+
+    body = provider.body(Prompt(messages=[hello], cache=True, temperature=0.2, top_p=0.9))
+
+    assert body["cache_control"] == {"type": "ephemeral"}
+    assert "temperature" not in body and "top_p" not in body

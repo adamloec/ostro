@@ -188,3 +188,13 @@ async def test_an_error_status_raises_with_the_providers_message():
 
     assert raised.value.context["status"] == 401
 
+
+
+def test_sampling_is_sent_and_caching_needs_nothing():
+    provider = OpenAI(model="gpt-5.4-nano")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+
+    body = provider.body(Prompt(messages=[hello], cache=True, temperature=0.2, top_p=0.9))
+
+    assert (body["temperature"], body["top_p"]) == (0.2, 0.9)
+    assert "cache_control" not in body

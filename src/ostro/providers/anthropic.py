@@ -205,6 +205,8 @@ class Anthropic(BaseProvider):
             body["thinking"] = {"type": "adaptive", "display": "summarized"}
         if prompt.stop_sequences:
             body["stop_sequences"] = prompt.stop_sequences
+        if prompt.cache:
+            body["cache_control"] = {"type": "ephemeral"}
         return body
 
     def block(self, part: BasePart) -> dict[str, Any] | None:
