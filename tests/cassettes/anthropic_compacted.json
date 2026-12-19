@@ -1,0 +1,420 @@
+[
+  {
+    "request": {
+      "model": "claude-opus-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What is the forecast in Oslo?"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "Oslo has 3C and rain."
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What is the forecast in Paris?"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Summarize the conversation so far for yourself, to go on from in place of it. Keep the user's requests, every fact and result you will need, what is done, and what you were about to do next."
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Answer with the tools. Look up a city's id before its forecast."
+        }
+      ]
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBSPW9HvGP3BhRP7qhAw\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":125,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}      }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}    }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSgQoKEAgkGAI4AUIIdGhpbmtpbmcSDJQXNu6CE3i6DlfkSBoMl9ULHaPofOpPWMF9IjAJWgtTp8mnh+00Jga32F1Q/gN0VRs6bjrLxuc18Q4lSs2oOZVHtApvx0sHbifuWysqngkMJ3iPatdSMtn5sIqXfx0vWKjhKzKQmP8KDPSaOIbdvJtM0LfCEkMaOfh4wUaKIRCDerXKdVI2COrMJKR4bftkFs5keVbvNzqyercyuca1Y7tlsbbfU184bZDyq2yhJdGKj9GNqsjrVUzAmSsdceuBBiMaErkzm2zsCd10DY45Yw5bu/3yBwwj90+yxfMkvvjYhuFgze/2WA1keGXqUSa13WKUpAXNp3oKUcIMgNwl/SneU3+n8nxz4fxW0IxkXbrO9b3ugZlGy0R7+vWcN1h0iqR/pg/+d1IvnCR8AUSAs8VaK81MAa5ztdin1fr9hSAhOe+XJ07PmUCJKijkUD0ehP7kezrt50SFDIVcIFvEJGFGqtxBsmAuceaLQQiOtqXfF+/O351rsGBYdm5F9RvkAgkrFxMmZe38woPCIMQkJHEYVE/6H6qzEX1XF0YS+Qv0A1ZdIESPs4EKc0suYQGofmBY/8sLvOXYLiPiDdbe9gIubj517eB8UHsdnpiloVtRW1mVL2GaSsoambOQDKA1e0Az6oVFJct0F6GBWiPNyB3YVIGgPqukvmuoLvIHY4hQAr0/r7WZAP3F1k3rpFajoL6oodsOPj2RSj5S1nsDLbdkOXf/cbVEqD/HusyLrqVHxS7FIFfhR3iqc28hws51AUcUrPIVoyImxWB0Hxh4twOxyLlXHWb7xZ8ZWp6m+ZbFu3QKdcKShEQwAWSJ67kjv4Cu4T/VWEpAkT5tjGZoeUScVC/oxpDpvEv43QpleO4mELofLtjIPv3vvTfjO6B7lx1Js3kyR8bp1Dfhzyt3U2LIIvlK/q0+okQFo+onLJ/n7meA97P+BvN6yVs955tYYCKgyPgYqyh2cvPBvfsdEZ65t4G2Bk/9vswK/uf4Rg9xkIEcq/B+EXctXw0rnOwzWMTrscsLZEdZYRd2ojOeBWCU1/82TJG/jA+RImHUPCSSTxmT8PMTFT0qGIBlNPvR14YdiKy2oF3lcdzPhwppMiRhBn4EuGoFB4mFaYJMO9pT8NXojBDSmme2poew+eL4xta8KBXkSch40gp8e7a+DOvDDwj4YDczchc6lu1s8R6LEYbSgbPDsZt5HNELueGc+a5doUDWjANrT7TSJy7r8BG7+iR0KBCDXSI4B+JG60RQpBCTEMTpOn9QX7O9e5fk7JfIBqDU8fgihpQzc9GYHmU0Zpbw6zjwixUaElM0wz35O0VZfeDtogHkG1fgGodWAIWvHoZ2JjfY1EoAu8VTBGJqhjbMvlxkwkhmxZONTRg+tfyLQAA7BWezSTO6l9iNux+0hfBwPVlIEBtAbuhUH2sI6qwPnrd7IyjnQwhXoSm/UKpw8omuHAOe9Bml8mhArWRvF1JzUQ5bIM3WEyDFANNDCU2Q8e9hq5RqNMNTp0lI2mLE004jF1uMHZBWGFefJjSEykEWFmDRh82iuxax+2Jpo/YSuLF6n5UPQo0PTLey9rs9wRPUs+JRV6E7NkLr5Sr2i0m335JNHdmflRgq+Lwp65wFAAnG7H5BmLwclr9eXt+7seeCa/Jba+hKIIn6ro7SaZCEqIuUKa6G5SQYAQ==\"} }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"I can't get the\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" Paris forec\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ast right now because\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" I don't have\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" the city-l\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ookup and for\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ecast tools\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" available in this tur\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"n. I also\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" need to correct my\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" earlier Osl\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"o answer: I don\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"'t see any tool call beh\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ind \\\"3C and\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" rain,\\\" so I\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" can't confirm\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" it came from real data\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\". Treat it\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" as unverified.\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\n\\n**Summary\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" to continue\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" from:**\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\n\\n- **\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Instructions\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\":** Answ\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"er using the tools\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\". Always look up\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" a city's ID\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" before requesting its\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" forecast.\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\n- **Request 1\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" (Oslo\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"):** I answered \\\"\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"3C and rain,\\\"\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" but no ID lookup\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" or forecast call was made\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\". This result is unverified\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" and should be re-\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"checked with the tools\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\".\\n- **Request\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" 2 (Pa\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ris):** Not done\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" yet. No tool\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" calls have been made, and\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" there is no city ID or\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" forecast.\\n- **\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Next steps:**\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\n  1. Look up\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" Paris's city ID,\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" then get its forecast and\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" report it.\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\n  2.\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" Do the same for\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" Oslo to\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" replace the unver\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ified answer.\"}      }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1             }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":125,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":508,\"output_tokens_details\":{\"thinking_tokens\":212}}              }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"            }\n\n"
+  },
+  {
+    "request": {
+      "model": "claude-opus-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "The conversation so far, as you summed it up:\n\nI can't get the Paris forecast right now because I don't have the city-lookup and forecast tools available in this turn. I also need to correct my earlier Oslo answer: I don't see any tool call behind \"3C and rain,\" so I can't confirm it came from real data. Treat it as unverified.\n\n**Summary to continue from:**\n\n- **Instructions:** Answer using the tools. Always look up a city's ID before requesting its forecast.\n- **Request 1 (Oslo):** I answered \"3C and rain,\" but no ID lookup or forecast call was made. This result is unverified and should be re-checked with the tools.\n- **Request 2 (Paris):** Not done yet. No tool calls have been made, and there is no city ID or forecast.\n- **Next steps:**\n  1. Look up Paris's city ID, then get its forecast and report it.\n  2. Do the same for Oslo to replace the unverified answer."
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Answer with the tools. Look up a city's id before its forecast."
+        }
+      ],
+      "tools": [
+        {
+          "name": "city_id",
+          "description": "Look up a city's id by its name.",
+          "input_schema": {
+            "properties": {
+              "name": {
+                "description": "The city's name.",
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "title": "city_id",
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "forecast",
+          "description": "Get a city's forecast by the id city_id returns.",
+          "input_schema": {
+            "properties": {
+              "city": {
+                "description": "The id city_id returned.",
+                "title": "City",
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "title": "forecast",
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        }
+      ]
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBSPy4nfTNC53UJgivw8\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":827,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":3,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}       }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}  }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSnwUKEAgkGAI4AUIIdGhpbmtpbmcSDMrWg4Vb4KvWGNlczxoMC0VXodDczTJe5LkdIjB4puGcru8C30EqupYUvCEvD/e2dn6zra96wiUiy+y7Bf7kBdCAwG88ubquyPIOD3gqvATYAeFYzDCFuxYmn7Yf3n18r3fyc2D7pH2SV/L49RWslRQhMYDShbdLbOo003TpqEvMehI6HDUA2wwWMPkLz3owiJEeb3kBOyc3HI04eh8WQZLQhaRAdQ1MhCLuUl5Mf5oLxkhvCbt8rp7zzg26tiTJNqyYGYgYKWZ81N+qU41tskIUgny31BsUm2LbT1vIuh0QZYdTcFSwGIazSAGeEb9AukbCqh2cu2bAWvFC3oQbKNNYzg+5l1VBxpH5R8JJvHXLUDX5BQXx3/ovEdsRAofUZGj0qxTdQkmmub2yNv/zf7vg7iyXeWPW1HI2UkngvxuSmWi/gDVM9qPcyYWgzGJYIguF/6ZCUKOPGkEj5IotYh5RcYNuSYw43qHnl4AC8RVdtKSesu+0w+kW6Ph9MTQBTA7IqSF+blFP4swWEah9xE1dpeETrpAxhsM98bL6a0USjJnNqyTcnACww/3TOPY0K+GFgqADsByH/BqsxbdngifNp1tEsYW6Et3jyv7SFIHO6OdG67SrfcxfKPlgOvr1yDyLxq9evU7rlApEL9lGmu8hsX5byWr+1xuBaTtuRwb/NHqcg28eTUB2VF7nJb9qmtwGFs7agEi9WAHihAy6XHlO8iy7kFn3muara6bteTkuXJIlXojvGZ3SFyKAmI5qOzxJJdhm8E9y3q4+vDFAejmsTzQesF5tzCPlOtqqk8LvxywEpUFSNBFuyLkcWtHd7aqwd3eKoWfSMhube0kjMGVfclPhKCItlHpMvxgB\"}  }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0              }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"I\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"'ll look up both city ID\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"s first, then get the forec\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"asts.\"}         }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1  }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01MzwKE4JLf2hunehA7xkNYr\",\"name\":\"city_id\",\"input\":{},\"caller\":{\"type\":\"direct\"}}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"name\\\": \\\"Paris\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}             }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2         }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01LJvEceb5iXuc9QHPniS4r8\",\"name\":\"city_id\",\"input\":{},\"caller\":{\"type\":\"direct\"}}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"name\\\": \\\"Osl\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"o\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":3,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}     }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":3       }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":827,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":139,\"output_tokens_details\":{\"thinking_tokens\":22}}     }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"              }\n\n"
+  },
+  {
+    "request": {
+      "model": "claude-opus-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "The conversation so far, as you summed it up:\n\nI can't get the Paris forecast right now because I don't have the city-lookup and forecast tools available in this turn. I also need to correct my earlier Oslo answer: I don't see any tool call behind \"3C and rain,\" so I can't confirm it came from real data. Treat it as unverified.\n\n**Summary to continue from:**\n\n- **Instructions:** Answer using the tools. Always look up a city's ID before requesting its forecast.\n- **Request 1 (Oslo):** I answered \"3C and rain,\" but no ID lookup or forecast call was made. This result is unverified and should be re-checked with the tools.\n- **Request 2 (Paris):** Not done yet. No tool calls have been made, and there is no city ID or forecast.\n- **Next steps:**\n  1. Look up Paris's city ID, then get its forecast and report it.\n  2. Do the same for Oslo to replace the unverified answer."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQSnwUKEAgkGAI4AUIIdGhpbmtpbmcSDMrWg4Vb4KvWGNlczxoMC0VXodDczTJe5LkdIjB4puGcru8C30EqupYUvCEvD/e2dn6zra96wiUiy+y7Bf7kBdCAwG88ubquyPIOD3gqvATYAeFYzDCFuxYmn7Yf3n18r3fyc2D7pH2SV/L49RWslRQhMYDShbdLbOo003TpqEvMehI6HDUA2wwWMPkLz3owiJEeb3kBOyc3HI04eh8WQZLQhaRAdQ1MhCLuUl5Mf5oLxkhvCbt8rp7zzg26tiTJNqyYGYgYKWZ81N+qU41tskIUgny31BsUm2LbT1vIuh0QZYdTcFSwGIazSAGeEb9AukbCqh2cu2bAWvFC3oQbKNNYzg+5l1VBxpH5R8JJvHXLUDX5BQXx3/ovEdsRAofUZGj0qxTdQkmmub2yNv/zf7vg7iyXeWPW1HI2UkngvxuSmWi/gDVM9qPcyYWgzGJYIguF/6ZCUKOPGkEj5IotYh5RcYNuSYw43qHnl4AC8RVdtKSesu+0w+kW6Ph9MTQBTA7IqSF+blFP4swWEah9xE1dpeETrpAxhsM98bL6a0USjJnNqyTcnACww/3TOPY0K+GFgqADsByH/BqsxbdngifNp1tEsYW6Et3jyv7SFIHO6OdG67SrfcxfKPlgOvr1yDyLxq9evU7rlApEL9lGmu8hsX5byWr+1xuBaTtuRwb/NHqcg28eTUB2VF7nJb9qmtwGFs7agEi9WAHihAy6XHlO8iy7kFn3muara6bteTkuXJIlXojvGZ3SFyKAmI5qOzxJJdhm8E9y3q4+vDFAejmsTzQesF5tzCPlOtqqk8LvxywEpUFSNBFuyLkcWtHd7aqwd3eKoWfSMhube0kjMGVfclPhKCItlHpMvxgB"
+            },
+            {
+              "type": "text",
+              "text": "I'll look up both city IDs first, then get the forecasts."
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01MzwKE4JLf2hunehA7xkNYr",
+              "name": "city_id",
+              "input": {
+                "name": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01LJvEceb5iXuc9QHPniS4r8",
+              "name": "city_id",
+              "input": {
+                "name": "Oslo"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01MzwKE4JLf2hunehA7xkNYr",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "city_042"
+                }
+              ],
+              "is_error": false
+            },
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01LJvEceb5iXuc9QHPniS4r8",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "unknown"
+                }
+              ],
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Answer with the tools. Look up a city's id before its forecast."
+        }
+      ],
+      "tools": [
+        {
+          "name": "city_id",
+          "description": "Look up a city's id by its name.",
+          "input_schema": {
+            "properties": {
+              "name": {
+                "description": "The city's name.",
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "title": "city_id",
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "forecast",
+          "description": "Get a city's forecast by the id city_id returns.",
+          "input_schema": {
+            "properties": {
+              "city": {
+                "description": "The id city_id returned.",
+                "title": "City",
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "title": "forecast",
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        }
+      ]
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBSQ6HcwA5XmpQhTDami\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1028,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":5,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}         }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}    }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSpwYKEAgkGAI4AUIIdGhpbmtpbmcSDI3j3dWKj8cqdYhwUhoMEtbosIKsu1l4GTktIjCF4RmZm0R+imGlPk4qo++5k8fcm0kMOkm8+CfWVMovAD7wumid1Ex1xop/VWqSme8qxAXn5SiRqz7U0JghvcJnxoZLnYQCJ286XokBEuAqq403NYi/pGVO52/IrsFP0SO/G+Miv3qwnz8cSf8FSPghM5cTSermGzhzg9QlY1EabwK52L6a4FXOZik+tKVECbWSDEGQvFBiNG4TgG+2jjZ+cj5A26Zi5K61ScOVT9zocHS/C+7VvtNDaWfNo95TwbLHgHZAPXv7p1JaSr7pkQa7TGxOkk6NQMRbexlrII3J0eW/p0d0/Kb02J3eAvfJ5bbdggi9xZ/5ygY4TPzSbVkf2Ph2jP5/xIpe5HwfDZZVqgLp0balmkg5CedDmHWwa7jJKg/fOuc5ZFQsz5H13kLGztj35GBowMWybfFFNg6KiB2rouN3ULm3W5wry8VeB326+ntluvVqtsntVga4zF2D4ri0ApfYHo5gpReggW3k8YEHijw6+Cb8TKcv6sC3BEOreiRTNIBTsPwU3abU+nlKL68rhgHB4CcPTBvycNR28tm3wVQjYWVvh6MqLWLzBhDP7spI5ayOZZ5ip0c5Uru7HLeo44DzUUrNHBQGkIqIRSqNw047wfXQtJZjiIpAUjRL/flFd2y6ZuPDKuPlJJCRGwcWXYkKs0KpAzbtN6fmIvBRwjFHrHfmFOHnoM/WFYKk8pFuNWgnlIWjS4tDwdVTrrGcobBcZIXFDKQdZgbdzgGfI5sAHve1LEEfRPAvgRQQiiIf/sEQtHtV9gACNw7GNdgqfq6z13PBgr79miBPeCk/1rLygfygHNc2uIEyb9bdtJ9MJoMiBCTVY9YUdzU+donNapzByvb1YpoQuJXrbldCMnmEZmT1Og3WRcoZCkGVx5+XPHFNTS++zofWv7Q9C3LM5z/y8enTSN40QScwCY5w4XO8HKwsj0LgTkBxjbUqumk1+KLet1bStpAkB/DUENuRSNIyxdZRlCS6G6iAK87NbJqDrngYAQ==\"}        }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0 }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01F3J2baBa95qU75bocTeE9g\",\"name\":\"forecast\",\"input\":{},\"caller\":{\"type\":\"direct\"}}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\": \\\"city_042\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}         }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1 }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_011J4XkBb9RzwRyxXUk8bnnZ\",\"name\":\"city_id\",\"input\":{},\"caller\":{\"type\":\"direct\"}}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"name\\\": \\\"Oslo, Norway\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}   }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2     }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":1028,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":158,\"output_tokens_details\":{\"thinking_tokens\":57}}  }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"   }\n\n"
+  },
+  {
+    "request": {
+      "model": "claude-opus-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "The conversation so far, as you summed it up:\n\nI can't get the Paris forecast right now because I don't have the city-lookup and forecast tools available in this turn. I also need to correct my earlier Oslo answer: I don't see any tool call behind \"3C and rain,\" so I can't confirm it came from real data. Treat it as unverified.\n\n**Summary to continue from:**\n\n- **Instructions:** Answer using the tools. Always look up a city's ID before requesting its forecast.\n- **Request 1 (Oslo):** I answered \"3C and rain,\" but no ID lookup or forecast call was made. This result is unverified and should be re-checked with the tools.\n- **Request 2 (Paris):** Not done yet. No tool calls have been made, and there is no city ID or forecast.\n- **Next steps:**\n  1. Look up Paris's city ID, then get its forecast and report it.\n  2. Do the same for Oslo to replace the unverified answer."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQSnwUKEAgkGAI4AUIIdGhpbmtpbmcSDMrWg4Vb4KvWGNlczxoMC0VXodDczTJe5LkdIjB4puGcru8C30EqupYUvCEvD/e2dn6zra96wiUiy+y7Bf7kBdCAwG88ubquyPIOD3gqvATYAeFYzDCFuxYmn7Yf3n18r3fyc2D7pH2SV/L49RWslRQhMYDShbdLbOo003TpqEvMehI6HDUA2wwWMPkLz3owiJEeb3kBOyc3HI04eh8WQZLQhaRAdQ1MhCLuUl5Mf5oLxkhvCbt8rp7zzg26tiTJNqyYGYgYKWZ81N+qU41tskIUgny31BsUm2LbT1vIuh0QZYdTcFSwGIazSAGeEb9AukbCqh2cu2bAWvFC3oQbKNNYzg+5l1VBxpH5R8JJvHXLUDX5BQXx3/ovEdsRAofUZGj0qxTdQkmmub2yNv/zf7vg7iyXeWPW1HI2UkngvxuSmWi/gDVM9qPcyYWgzGJYIguF/6ZCUKOPGkEj5IotYh5RcYNuSYw43qHnl4AC8RVdtKSesu+0w+kW6Ph9MTQBTA7IqSF+blFP4swWEah9xE1dpeETrpAxhsM98bL6a0USjJnNqyTcnACww/3TOPY0K+GFgqADsByH/BqsxbdngifNp1tEsYW6Et3jyv7SFIHO6OdG67SrfcxfKPlgOvr1yDyLxq9evU7rlApEL9lGmu8hsX5byWr+1xuBaTtuRwb/NHqcg28eTUB2VF7nJb9qmtwGFs7agEi9WAHihAy6XHlO8iy7kFn3muara6bteTkuXJIlXojvGZ3SFyKAmI5qOzxJJdhm8E9y3q4+vDFAejmsTzQesF5tzCPlOtqqk8LvxywEpUFSNBFuyLkcWtHd7aqwd3eKoWfSMhube0kjMGVfclPhKCItlHpMvxgB"
+            },
+            {
+              "type": "text",
+              "text": "I'll look up both city IDs first, then get the forecasts."
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01MzwKE4JLf2hunehA7xkNYr",
+              "name": "city_id",
+              "input": {
+                "name": "Paris"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01LJvEceb5iXuc9QHPniS4r8",
+              "name": "city_id",
+              "input": {
+                "name": "Oslo"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01MzwKE4JLf2hunehA7xkNYr",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "city_042"
+                }
+              ],
+              "is_error": false
+            },
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01LJvEceb5iXuc9QHPniS4r8",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "unknown"
+                }
+              ],
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQSpwYKEAgkGAI4AUIIdGhpbmtpbmcSDI3j3dWKj8cqdYhwUhoMEtbosIKsu1l4GTktIjCF4RmZm0R+imGlPk4qo++5k8fcm0kMOkm8+CfWVMovAD7wumid1Ex1xop/VWqSme8qxAXn5SiRqz7U0JghvcJnxoZLnYQCJ286XokBEuAqq403NYi/pGVO52/IrsFP0SO/G+Miv3qwnz8cSf8FSPghM5cTSermGzhzg9QlY1EabwK52L6a4FXOZik+tKVECbWSDEGQvFBiNG4TgG+2jjZ+cj5A26Zi5K61ScOVT9zocHS/C+7VvtNDaWfNo95TwbLHgHZAPXv7p1JaSr7pkQa7TGxOkk6NQMRbexlrII3J0eW/p0d0/Kb02J3eAvfJ5bbdggi9xZ/5ygY4TPzSbVkf2Ph2jP5/xIpe5HwfDZZVqgLp0balmkg5CedDmHWwa7jJKg/fOuc5ZFQsz5H13kLGztj35GBowMWybfFFNg6KiB2rouN3ULm3W5wry8VeB326+ntluvVqtsntVga4zF2D4ri0ApfYHo5gpReggW3k8YEHijw6+Cb8TKcv6sC3BEOreiRTNIBTsPwU3abU+nlKL68rhgHB4CcPTBvycNR28tm3wVQjYWVvh6MqLWLzBhDP7spI5ayOZZ5ip0c5Uru7HLeo44DzUUrNHBQGkIqIRSqNw047wfXQtJZjiIpAUjRL/flFd2y6ZuPDKuPlJJCRGwcWXYkKs0KpAzbtN6fmIvBRwjFHrHfmFOHnoM/WFYKk8pFuNWgnlIWjS4tDwdVTrrGcobBcZIXFDKQdZgbdzgGfI5sAHve1LEEfRPAvgRQQiiIf/sEQtHtV9gACNw7GNdgqfq6z13PBgr79miBPeCk/1rLygfygHNc2uIEyb9bdtJ9MJoMiBCTVY9YUdzU+donNapzByvb1YpoQuJXrbldCMnmEZmT1Og3WRcoZCkGVx5+XPHFNTS++zofWv7Q9C3LM5z/y8enTSN40QScwCY5w4XO8HKwsj0LgTkBxjbUqumk1+KLet1bStpAkB/DUENuRSNIyxdZRlCS6G6iAK87NbJqDrngYAQ=="
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01F3J2baBa95qU75bocTeE9g",
+              "name": "forecast",
+              "input": {
+                "city": "city_042"
+              }
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_011J4XkBb9RzwRyxXUk8bnnZ",
+              "name": "city_id",
+              "input": {
+                "name": "Oslo, Norway"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01F3J2baBa95qU75bocTeE9g",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "18C and sunny"
+                }
+              ],
+              "is_error": false
+            },
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_011J4XkBb9RzwRyxXUk8bnnZ",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "unknown"
+                }
+              ],
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Answer with the tools. Look up a city's id before its forecast."
+        }
+      ],
+      "tools": [
+        {
+          "name": "city_id",
+          "description": "Look up a city's id by its name.",
+          "input_schema": {
+            "properties": {
+              "name": {
+                "description": "The city's name.",
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "title": "city_id",
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "forecast",
+          "description": "Get a city's forecast by the id city_id returns.",
+          "input_schema": {
+            "properties": {
+              "city": {
+                "description": "The id city_id returned.",
+                "title": "City",
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "title": "forecast",
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        }
+      ]
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-5-5\",\"id\":\"msg_011CiBSQFH7SSAJiuHSeb6ip\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":1251,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":145,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}     }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}         }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"The\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" forecast for Paris is\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" **18\u00b0\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"C and sunny**.\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\n\\nI couldn't get\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" Oslo's forecast.\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" The city lookup returned \\\"\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"unknown\\\" for both \\\"\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Oslo\\\" and \\\"O\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"slo, Norway,\\\" so\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" I had\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" no city\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" ID to request a forecast\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" with. That\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" means the earlier \\\"3\u00b0\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"C and rain\\\" answ\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"er for Oslo is\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" still unconfirmed and\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" you\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" shouldn't rely on\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" it. If there\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"'s another name\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" or spelling the\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" service\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" might rec\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ognize, I can try that\"}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\".\"}      }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0  }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":1251,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":145,\"output_tokens_details\":{\"thinking_tokens\":0}}       }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"     }\n\n"
+  }
+]

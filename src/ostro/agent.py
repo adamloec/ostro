@@ -4,12 +4,12 @@ import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from ostro.kernel import Kernel
-from ostro.lib.exceptions import OutputError
+from ostro.lib.exceptions import LimitError, OutputError
 from ostro.messages import Message, Part, Role, StopReason, Text, Thinking, ToolCall, Usage
 from ostro.providers import BaseProvider, Effort, Prompt
 from ostro.stores import BaseStore
@@ -60,9 +60,16 @@ class Run[T]:
         return [*self.history, *self.added]
 
     @property
+    def window(self) -> list[Message]:
+        """What the next prompt holds of the conversation: all of it from the latest summary on."""
+        conversation = self.messages
+        starts = [index for index, message in enumerate(conversation) if message.summary]
+        return conversation[starts[-1] if starts else 0 :]
+
+    @property
     def text(self) -> str:
         """The text of the last message: the model's answer, once the run is done."""
-        return "".join(part.text for part in self.added[-1].parts if isinstance(part, Text))
+        return self.added[-1].text
 
     @property
     def usage(self) -> Usage:
@@ -73,6 +80,10 @@ class Run[T]:
 class Agent[T = str](BaseModel):
     """An agent: a provider and the model it asks for, instructions, tools, and the run loop.
 
+    Attributes:
+        summarizing: What the model is asked when the conversation is compacted.
+        summarized: What the summary opens with, so the model reads it as its own notes.
+
     ``T`` is the type of its final answer: ``str`` unless ``output`` names another. It keeps no
     state between runs. To go on with a conversation, pass one run's ``messages`` as the next
     one's ``history``, or give the agent a ``store`` and each run the same ``session``. Each run
@@ -81,6 +92,13 @@ class Agent[T = str](BaseModel):
     also reaches the tools and wrappers the plugins offer. For a different loop, subclass it and
     override ``loop``.
     """
+
+    summarizing: ClassVar[str] = (
+        "Summarize the conversation so far for yourself, to go on from in place of it. Keep the "
+        "user's requests, every fact and result you will need, what is done, and what you were "
+        "about to do next."
+    )
+    summarized: ClassVar[str] = "The conversation so far, as you summed it up:\n\n"
 
     provider: BaseProvider = Field(
         description="The provider and the model it asks for, such as "
@@ -105,6 +123,16 @@ class Agent[T = str](BaseModel):
         "validates, such as a model, which the answer must match as JSON. A provider that can "
         "constrain output to a schema is asked to; an answer that does not fit goes back to the "
         "model with the validation error, within max_turns.",
+    )
+    token_budget: int | None = Field(
+        default=None,
+        description="The most tokens one run's replies may use, summed. A run past it stops "
+        "with LimitError. None sets no limit.",
+    )
+    compact_at_tokens: int | None = Field(
+        default=None,
+        description="The size, in tokens, at which the conversation is compacted: the model "
+        "sums it up, and later prompts start from the summary. None never compacts.",
     )
     store: BaseStore | None = Field(
         default=None,
@@ -171,7 +199,9 @@ class Agent[T = str](BaseModel):
         reply's tool calls are yielded, then run together, each through ``RunTool``; their
         results go back as one message and are yielded in the order of the calls. A call to a
         tool nobody offers comes back as an error the model reads. A reply without calls is the
-        answer, validated as ``output``; one that does not fit goes back with the error.
+        answer, validated as ``output``; one that does not fit goes back with the error. Before
+        each request, a conversation past ``compact_at_tokens`` is summed up first, and after
+        each reply a run past ``token_budget`` stops.
 
         Args:
             run: The run to drive. A session's history is loaded into it first. The prompt,
@@ -182,6 +212,7 @@ class Agent[T = str](BaseModel):
         Raises:
             ProviderError: The provider refused the request or broke off a reply.
             OutputError: No answer fit the output type within ``max_turns``.
+            LimitError: The run used more tokens than ``token_budget``.
         """
         async with nullcontext(kernel) if kernel else Kernel() as host, host.root.scope() as ctx:
             ctx.on(ListTools, ListTools.offering(*self.tools))
@@ -196,7 +227,20 @@ class Agent[T = str](BaseModel):
                 run.history = await run.store.load(run.session)
             await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
             for _ in range(self.max_turns):
-                transcript = [*lead, *run.history, *run.added]
+                window = run.window
+                replies = [message for message in window if message.role is Role.ASSISTANT]
+                size = replies[-1].usage.total if replies and replies[-1].usage else 0
+                if self.compact_at_tokens is not None and size >= self.compact_at_tokens:
+                    asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
+                    recap = Message(role=Role.ASSISTANT)
+                    summing = Prompt(messages=[*lead, *window, asking])
+                    async for chunk in self.provider.stream(summing):
+                        recap.absorb(chunk)
+                    notes: list[Part] = [Text(text=self.summarized + recap.text)]
+                    summary = Message(role=Role.USER, parts=notes, usage=recap.usage, summary=True)
+                    await run.add(summary)
+                    window = [summary]
+                transcript = [*lead, *window]
                 prompt = Prompt(messages=transcript, tools=specs, effort=self.effort, output=schema)
                 reply = Message(role=Role.ASSISTANT)
                 async for chunk in self.provider.stream(prompt):
@@ -206,6 +250,12 @@ class Agent[T = str](BaseModel):
                     if isinstance(piece, Text | Thinking):
                         yield type(piece)(text=opened + chunk.text)
                 await run.add(reply)
+                if self.token_budget is not None and run.usage.total > self.token_budget:
+                    raise LimitError(
+                        f"The run used {run.usage.total} tokens, past its budget of "
+                        f"{self.token_budget}",
+                        context={"budget": self.token_budget, "used": run.usage.total},
+                    )
                 calls = [part for part in reply.parts if isinstance(part, ToolCall)]
                 if reply.stop is not StopReason.TOOL_CALLS or not calls:
                     try:

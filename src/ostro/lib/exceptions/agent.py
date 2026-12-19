@@ -13,3 +13,13 @@ class OutputError(OstroException):
 
     code: ClassVar[str] = "output_error"
     default_message: ClassVar[str] = "The model gave no answer that fits the output type."
+
+
+class LimitError(OstroException):
+    """A run went past a limit its agent sets, such as its token budget.
+
+    Its context holds the limit and how far the run had gone.
+    """
+
+    code: ClassVar[str] = "limit_error"
+    default_message: ClassVar[str] = "The run went past one of its agent's limits."

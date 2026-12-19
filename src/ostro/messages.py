@@ -116,6 +116,14 @@ class Usage(BaseModel):
     cache_read_tokens: int = Field(default=0, description="Prompt tokens read from the cache.")
     cache_write_tokens: int = Field(default=0, description="Prompt tokens written to the cache.")
 
+    @property
+    def total(self) -> int:
+        """Every token counted, read or written, cached or not."""
+        return (
+            self.input_tokens + self.output_tokens + self.cache_read_tokens
+            + self.cache_write_tokens
+        )
+
     def __add__(self, other: Usage) -> Usage:
         return Usage(
             input_tokens=self.input_tokens + other.input_tokens,
@@ -150,7 +158,8 @@ class Chunk(BaseModel):
 class Message(BaseModel):
     """One message of a transcript.
 
-    The usage, stop and model fields are set on an assistant message a model wrote.
+    The usage, stop and model fields are set on an assistant message a model wrote, and usage on
+    a summary too, for the reply that wrote it.
     """
 
     role: Role = Field(description="Who the message is from.")
@@ -162,6 +171,16 @@ class Message(BaseModel):
     usage: Usage | None = Field(default=None, description="Tokens the reply used.")
     stop: StopReason | None = Field(default=None, description="Why the model stopped.")
     model: str | None = Field(default=None, description="The model that wrote the reply.")
+    summary: bool = Field(
+        default=False,
+        description="This message sums up everything before it, so prompts start from the "
+        "latest summary and leave out what it covers.",
+    )
+
+    @property
+    def text(self) -> str:
+        """The text of its text parts, joined."""
+        return "".join(part.text for part in self.parts if isinstance(part, Text))
 
     def absorb(self, chunk: Chunk) -> None:
         """Apply one streamed chunk to this message, in place.

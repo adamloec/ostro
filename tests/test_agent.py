@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from ostro import Agent, MemoryStore, tool
 from ostro.kernel import BasePlugin, Context, NoConfig
-from ostro.lib.exceptions import OutputError
+from ostro.lib.exceptions import LimitError, OutputError
 from ostro.messages import (
     Chunk,
     Message,
@@ -319,6 +319,60 @@ async def test_a_session_needs_a_store_and_takes_no_history(weather):
         keeper.stream("Hi.", session="ada", history=[asking("Before.")])
 
 
+async def test_a_run_past_its_token_budget_stops(weather):
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    costly = Message(
+        role=Role.ASSISTANT,
+        parts=[looking],
+        stop=StopReason.TOOL_CALLS,
+        usage=Usage(input_tokens=900, output_tokens=200),
+    )
+    agent, _ = weather(costly, answering("Ok."), token_budget=1_000)
+
+    with pytest.raises(LimitError, match="used 1100 tokens, past its budget of 1000"):
+        await agent.run("Find Paris.")
+
+
+async def test_a_long_conversation_is_summed_up_and_goes_on_from_the_summary(weather):
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    long = Message(
+        role=Role.ASSISTANT,
+        parts=[Thinking(text="Look it up."), looking],
+        stop=StopReason.TOOL_CALLS,
+        usage=Usage(input_tokens=140, output_tokens=20),
+    )
+    recap = Message(
+        role=Role.ASSISTANT,
+        parts=[Thinking(text="Sum up."), Text(text="Paris is city_042. Next: its forecast.")],
+        stop=StopReason.END_TURN,
+        usage=Usage(input_tokens=170, output_tokens=12),
+    )
+    agent, provider = weather(long, recap, answering("Sunny."), compact_at_tokens=150)
+
+    run = await agent.run("Find Paris, then its forecast.")
+
+    summary = run.added[3]
+    assert provider.prompts[1].messages[-1].text == Agent.summarizing
+    assert summary.summary and summary.role is Role.USER
+    assert summary.parts == [
+        Text(text=Agent.summarized + "Paris is city_042. Next: its forecast."),
+    ]
+    assert provider.prompts[2].messages == [summary]
+    assert run.text == "Sunny."
+    assert run.usage == Usage(input_tokens=310, output_tokens=32)
+
+
+async def test_a_prompt_starts_from_the_latest_summary_in_the_history(weather):
+    agent, provider = weather(answering("Ok."))
+    summary = Message(role=Role.USER, parts=[Text(text="Notes.")], summary=True)
+    earlier = [asking("Long ago."), answering("Back then."), summary, answering("Noted.")]
+
+    run = await agent.run("Next?", history=earlier)
+
+    assert provider.prompts[0].messages == [summary, answering("Noted."), asking("Next?")]
+    assert run.messages[:4] == earlier
+
+
 async def test_instructions_go_first_as_a_system_message(weather):
     agent, provider = weather(answering("Ok."), instructions="Be brief.")
 
@@ -408,3 +462,33 @@ async def test_an_agent_with_tools_gives_a_typed_answer(recorded, name):
     run = await reporter.run("Report on the weather in Paris.")
 
     assert run.output == Report(city="Paris", celsius=18, sky="sunny")
+
+
+@pytest.mark.parametrize("name", ["anthropic", "openai"])
+async def test_a_long_session_compacts_once_and_still_finishes_the_task(recorded, name):
+    if name == "anthropic":
+        key = os.environ.get("ANTHROPIC_API_KEY", "replayed")
+        provider: BaseProvider = Anthropic(model="claude-opus-5-5", api_key=key)
+    else:
+        key = os.environ.get("OPENAI_API_KEY", "replayed")
+        provider = OpenAI(model="gpt-5.4-nano", api_key=key)
+    provider.open(recorded(f"{name}_compacted", provider.base_url))
+    forecaster = Agent(
+        provider=provider,
+        instructions="Answer with the tools. Look up a city's id before its forecast.",
+        tools=[city_id, forecast],
+        compact_at_tokens=5_000,
+    )
+    oslo = Message(
+        role=Role.ASSISTANT,
+        parts=[Text(text="Oslo has 3C and rain.")],
+        stop=StopReason.END_TURN,
+        usage=Usage(input_tokens=9_000, output_tokens=1_000),
+    )
+    earlier = [asking("What is the forecast in Oslo?"), oslo]
+
+    run = await forecaster.run("What is the forecast in Paris?", history=earlier)
+
+    summaries = [message for message in run.added if message.summary]
+    assert len(summaries) == 1 and run.added[1] is summaries[0]
+    assert "18" in run.text

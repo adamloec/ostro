@@ -117,3 +117,18 @@ def test_usage_adds_field_by_field():
     total = Usage(input_tokens=10, output_tokens=2) + Usage(input_tokens=5, cache_write_tokens=7)
 
     assert total == Usage(input_tokens=15, output_tokens=2, cache_write_tokens=7)
+
+
+def test_usage_totals_every_token_counted():
+    usage = Usage(input_tokens=10, output_tokens=5, cache_read_tokens=100, cache_write_tokens=20)
+
+    assert usage.total == 135
+
+
+def test_a_messages_text_joins_its_text_parts_only():
+    message = Message(
+        role=Role.ASSISTANT,
+        parts=[Thinking(text="hmm"), Text(text="It is "), Text(text="sunny.")],
+    )
+
+    assert message.text == "It is sunny."
