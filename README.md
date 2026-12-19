@@ -80,21 +80,25 @@ lookups for its name, so `anthropic:claude-opus-5-5` reaches the plugin named `a
   LM Studio. Load it once per server, each under its own name.
 
 
-## Tools and the loop
+## Agents and tools
+
+An `Agent` is a pydantic model holding a model name, instructions, effort, a turn limit and the
+tools it may use. `agent.run(ctx, messages)` asks the model, runs the tools it calls (several at
+once when one reply asks for several), and repeats until the model answers. Replies stream as
+`Streamed` signals to the run's own scope. For a different loop, subclass `Agent` and override
+`run`.
 
 A `Tool` pairs a pydantic parameter model with an async function. A plugin offers tools by
 wrapping `ListTools`, and every call runs through `RunTool`, which wrappers can watch, approve,
-refuse or trim. `Loop.run` asks the model, runs the tools it calls (several at once when one
-reply asks for several), and repeats until the model answers. Replies stream as `Streamed`
-signals to the run's own scope.
+refuse or trim.
 
 ```python
 async with Kernel() as kernel:
     await kernel.load(AnthropicPlugin, AnthropicProvider(api_key=SecretStr("...")))
-    await kernel.load(LoopPlugin)
     await kernel.load(WeatherTools)
+    agent = Agent(model="anthropic:claude-opus-5-5", instructions="Answer with the tools.")
     async with kernel.root.scope() as run:
-        added = await kernel.root.get(Loop).run(run, messages, model="anthropic:claude-opus-5-5")
+        added = await agent.run(run, messages)
 ```
 
 ## Development

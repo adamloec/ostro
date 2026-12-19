@@ -1,7 +1,7 @@
-"""Agent — tools a model can call, and the loop that runs them until the model answers.
+"""Agent — a model with its instructions and the loop that runs it, and the tools it calls.
 
-A plugin offers tools by wrapping ``ListTools``; the loop runs each tool call through
-``RunTool``, which wrappers can watch, approve, refuse or trim. ``Loop.run`` asks the model,
+A plugin offers tools by wrapping ``ListTools``; an agent runs each tool call through
+``RunTool``, which wrappers can watch, approve, refuse or trim. ``Agent.run`` asks the model,
 runs the tools it calls and repeats, streaming each reply as ``Streamed`` signals.
 """
 
@@ -11,9 +11,9 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from ostro.kernel import BasePlugin, Call, Context, NoConfig, Signal
+from ostro.kernel import Call, Context, Signal
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, File, Message, Role, StopReason, Text, ToolCall, ToolResult
 from ostro.providers import Effort, Prompt, ProviderFor, ToolSpec
@@ -124,34 +124,39 @@ class Streamed(Signal):
     chunk: Chunk
 
 
-class Loop:
-    """Runs an agent: asks the model, runs the tools it calls, and repeats until it answers.
+class Agent(BaseModel):
+    """An agent: a model, its instructions, and the loop that runs it.
 
-    It keeps no state. The context a run is given decides which provider, tools and listeners it
-    reaches, so a scope opened for a run keeps it apart from every other run.
+    It keeps no state between runs. The context a run is given decides which provider, tools and
+    listeners it reaches, so a scope opened for a run keeps it apart from every other run. For a
+    different loop, subclass it and override ``run``.
     """
 
-    async def run(
-        self,
-        ctx: Context,
-        messages: list[Message],
-        *,
-        model: str,
-        effort: Effort | None = None,
-        max_turns: int = 50,
-    ) -> list[Message]:
+    model: str = Field(description="The provider and the model, such as anthropic:claude-opus-5-5.")
+    instructions: str = Field(
+        default="", description="The system prompt, sent ahead of the transcript when set.",
+    )
+    effort: Effort | None = Field(default=None, description="How hard the model works.")
+    max_turns: int = Field(
+        default=50,
+        description="The most replies one run asks for. A run ends there even while the model "
+        "is still calling tools.",
+    )
+    tools: list[str] = Field(
+        default_factory=list,
+        description="The names of the offered tools it may use. Empty allows every one.",
+    )
+
+    async def run(self, ctx: Context, messages: list[Message]) -> list[Message]:
         """Run the agent from ``messages`` until the model stops calling tools.
 
         Each reply streams through ``Streamed`` signals. The tool calls of one reply run
-        together, and their results go back as one message.
+        together, and their results go back as one message. A call to a tool the agent may not
+        use comes back as an error, as for a tool nobody offers.
 
         Args:
             ctx: The run's context, usually a scope opened for it.
             messages: The transcript so far. It is not changed.
-            model: The provider and the model, such as ``anthropic:claude-opus-5-5``.
-            effort: How hard the model works.
-            max_turns: The most replies one run asks for. The run ends there even while the
-                model is still calling tools.
 
         Returns:
             The messages the run added: each reply, and after a reply that called tools, the
@@ -160,20 +165,23 @@ class Loop:
         Raises:
             ProviderError: No provider is loaded for the model, or the provider failed.
         """
-        name, _, model_id = model.partition(":")
+        name, _, model_id = self.model.partition(":")
         provider = await ctx.ask(ProviderFor(name=name)) if model_id else None
         if provider is None:
             raise ProviderError(
-                f"No provider is loaded for {model!r}; name a model as provider:model, "
+                f"No provider is loaded for {self.model!r}; name a model as provider:model, "
                 "such as anthropic:claude-opus-5-5",
-                context={"model": model},
+                context={"model": self.model},
             )
-        tools = {tool.name: tool for tool in await ctx.call(ListTools(), ListTools.nothing)}
+        offered = await ctx.call(ListTools(), ListTools.nothing)
+        tools = {tool.name: tool for tool in offered if not self.tools or tool.name in self.tools}
         specs = [tool.spec() for tool in tools.values()]
+        instructions = Message(role=Role.SYSTEM, parts=[Text(text=self.instructions)])
+        lead = [instructions] if self.instructions else []
         added: list[Message] = []
-        for _ in range(max_turns):
-            transcript = [*messages, *added]
-            prompt = Prompt(model=model_id, messages=transcript, tools=specs, effort=effort)
+        for _ in range(self.max_turns):
+            transcript = [*lead, *messages, *added]
+            prompt = Prompt(model=model_id, messages=transcript, tools=specs, effort=self.effort)
             reply = Message(role=Role.ASSISTANT)
             async for chunk in provider.stream(prompt):
                 reply.absorb(chunk)
@@ -186,13 +194,3 @@ class Loop:
             results = await asyncio.gather(*(ctx.call(run, RunTool.execute) for run in runs))
             added.append(Message(role=Role.USER, parts=list(results)))
         return added
-
-
-class LoopPlugin(BasePlugin[NoConfig]):
-    """Provides the ``Loop`` service. Swap in another loop by providing it instead."""
-
-    provides = (Loop,)
-
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
-        """Provide the loop."""
-        ctx.provide(Loop, Loop())
