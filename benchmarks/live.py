@@ -1,75 +1,212 @@
-"""Live: every framework on every task against the real API, scored and compared.
+"""Live: every framework on every case against the real API, in pairs, measured.
 
-Each round runs every framework on every task, one task at a time, and the frameworks take
-turns going first, so a change in the API's speed during the run falls on each of them alike.
+Each case's frameworks run back to back, a pair at a time, and take turns going first, so a
+change in the API's speed falls on each alike. Several pairs run at once. Every run's
+requests pass through a ``Wire``, which notes when the first byte of a reply arrives and, on a
+case's first round, keeps each reply for ``overhead`` to replay.
 """
 
-from collections.abc import Sequence
-from functools import partial
-from typing import Any
+import asyncio
+import json
+import sys
+import time
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
 
-from pydantic_evals.reporting import ReportCase
+import httpx2
 
+from benchmarks.cases import Case
 from benchmarks.frameworks import BaseFramework, Model
-from benchmarks.tasks import dataset
 
 
-def columns(cases: list[ReportCase[Any, Any, Any]]) -> str:
-    """Return the averages over ``cases``: the share that passed, then each measure.
+class Tee(httpx2.AsyncByteStream):
+    """A reply's body as it streams, noted by the ``Wire`` it came through."""
 
-    A run passes when every check on its answer passes.
+    def __init__(self, inner: httpx2.AsyncByteStream, wire: Wire, keep: bool) -> None:
+        """Wrap a reply's stream."""
+        self.inner = inner
+        self.wire = wire
+        self.keep = keep
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        """Pass each piece on, noting the first byte's arrival and keeping the body if asked."""
+        body = bytearray()
+        async for piece in self.inner:
+            if self.wire.first_byte is None:
+                self.wire.first_byte = time.perf_counter() - self.wire.started
+            if self.keep:
+                body.extend(piece)
+            yield piece
+        if self.keep:
+            self.wire.bodies.append(body.decode())
+
+    async def aclose(self) -> None:
+        """Close the reply's stream."""
+        await self.inner.aclose()
+
+
+class Wire(httpx2.AsyncBaseTransport):
+    """The network, watched: when a run's first reply byte arrives, and each reply's body.
+
+    Replies are asked for uncompressed, so a kept body is the text that arrived.
+
+    Attributes:
+        started: When the run began, by ``time.perf_counter``.
+        first_byte: Seconds from the start to the first byte of the first reply.
+        bodies: The body of each successful reply, in order, when kept.
     """
-    count = len(cases) or 1
-    passed = sum(all(check.value for check in case.assertions.values()) for case in cases)
-    measures = ["requests", "input_tokens", "output_tokens", "cost_usd"]
-    values = [
-        passed / count,
-        *(sum(case.metrics.get(measure, 0) for case in cases) / count for measure in measures),
-        sum(case.task_duration for case in cases) / count,
-    ]
-    formats = [".0%", ".1f", ".0f", ".0f", ".4f", ".2f"]
-    return "".join(f"{value:>10{spec}}" for value, spec in zip(values, formats, strict=True))
+
+    def __init__(self, keep: bool) -> None:
+        """Open the network transport."""
+        self.inner = httpx2.AsyncHTTPTransport()
+        self.keep = keep
+        self.started = time.perf_counter()
+        self.first_byte: float | None = None
+        self.bodies: list[str] = []
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        """Send the request, and return its reply, watched as it streams."""
+        request.headers["accept-encoding"] = "identity"
+        response = await self.inner.handle_async_request(request)
+        kept = self.keep and response.status_code == 200
+        assert isinstance(response.stream, httpx2.AsyncByteStream)
+        return httpx2.Response(
+            response.status_code,
+            headers=response.headers,
+            stream=Tee(response.stream, self, kept),
+            extensions=response.extensions,
+        )
+
+    async def aclose(self) -> None:
+        """Close the network transport."""
+        await self.inner.aclose()
 
 
-def compare(runs: dict[str, list[ReportCase[Any, Any, Any]]]) -> None:
-    """Print each task's averages for every framework, then every framework's over all tasks.
+@dataclass
+class Row:
+    """One run of one case by one framework on one model.
 
-    Args:
-        runs: Every run of every task, by the framework that ran it.
+    Attributes:
+        model: The model, as vendor:id.
+        suite: The case's suite.
+        case: The case's name.
+        framework: The framework's name.
+        round: Which round of the case this was, from 0.
+        passed: Whether every check passed.
+        failed: The checks that did not pass.
+        error: What ended the run, when something did.
+        answer: The start of the answer.
+        seconds: The run's time, start to answer.
+        first_byte: Seconds to the first byte of the first reply.
+        requests: Requests sent to the model.
+        tool_calls: Calls to the case's own tools.
+        input_tokens: Prompt tokens, cached ones included.
+        cache_read_tokens: Prompt tokens read from the cache.
+        output_tokens: Tokens written, thinking included.
+        cost_usd: What the run cost, priced by Ostro's table.
     """
-    headings = ["passed", "requests", "in tok", "out tok", "cost $", "seconds"]
-    print(f"{'task':<22}{'framework':<14}" + "".join(f"{heading:>10}" for heading in headings))
-    names = sorted({case.name for cases in runs.values() for case in cases})
-    for task in [*names, "all tasks"]:
-        for framework, cases in runs.items():
-            chosen = [case for case in cases if task in ("all tasks", case.name)]
-            print(f"{task:<22}{framework:<14}" + columns(chosen))
-        print()
+
+    model: str
+    suite: str
+    case: str
+    framework: str
+    round: int
+    passed: bool = False
+    failed: list[str] | None = None
+    error: str = ""
+    answer: str = ""
+    seconds: float = 0.0
+    first_byte: float | None = None
+    requests: int = 0
+    tool_calls: int = 0
+    input_tokens: int = 0
+    cache_read_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+
+
+def recording(model: Model, framework: BaseFramework, case: Case) -> Path:
+    """Return where one framework's replies to one case on one model are kept."""
+    folder = Path(__file__).parent / "recordings" / model.vendor / model.name / framework.name
+    return folder / f"{case.key}.json"
+
+
+async def attempt(framework: BaseFramework, case: Case, model: Model, round_: int) -> Row:
+    """Run the case once, check its answer, and return the run's row.
+
+    A run that raises, or takes more than five minutes, is a failed row with its error. On a
+    case's first round, a successful run's replies are kept, unless they already are.
+    """
+    path = recording(model, framework, case)
+    wire = Wire(keep=round_ == 0 and not path.exists())
+    row = Row(model.label, case.suite, case.name, framework.name, round_)
+    try:
+        async with asyncio.timeout(300):
+            outcome = await framework.solve(case, replace(model, transport=wire))
+    except Exception as error:
+        row.error = f"{type(error).__name__}: {error}"[:400]
+        row.seconds = time.perf_counter() - wire.started
+        row.first_byte = wire.first_byte
+        return row
+    row.seconds = time.perf_counter() - wire.started
+    row.first_byte = wire.first_byte
+    row.failed = [check.name for check in case.checks if not check.passes(outcome.output)]
+    row.passed = not row.failed
+    row.answer = str(outcome.output)[:300]
+    usage = outcome.usage
+    row.requests, row.tool_calls = outcome.requests, outcome.tool_calls
+    row.input_tokens = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
+    row.cache_read_tokens, row.output_tokens = usage.cache_read_tokens, usage.output_tokens
+    row.cost_usd = model.price.cost(usage) if model.price is not None else 0.0
+    if wire.keep and wire.bodies:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(wire.bodies, indent=1) + "\n")
+    return row
+
+
+async def pair(
+    frameworks: Sequence[BaseFramework],
+    case: Case,
+    model: Model,
+    round_: int,
+    flip: bool,
+    gate: asyncio.Semaphore,
+) -> list[Row]:
+    """Run every framework on the case, one after another, reversed when ``flip``."""
+    async with gate:
+        order = list(reversed(frameworks)) if flip else list(frameworks)
+        return [await attempt(framework, case, model, round_) for framework in order]
 
 
 async def run(
-    model: Model, frameworks: Sequence[BaseFramework], repeat: int, details: bool,
-) -> None:
-    """Run ``repeat`` rounds, then print the comparison.
+    models: Sequence[Model],
+    frameworks: Sequence[BaseFramework],
+    cases: Sequence[Case],
+    rounds: int,
+    concurrency: int,
+) -> list[Row]:
+    """Run every framework on every case and model, ``rounds`` times, and return every row.
 
     Args:
-        model: The model every framework runs on.
+        models: The models to run on.
         frameworks: The frameworks to compare.
-        repeat: How many rounds: runs of each task.
-        details: Whether to also print each framework's full report of each round.
+        cases: The cases to run.
+        rounds: How many times each case runs on each model.
+        concurrency: How many pairs run at once.
     """
-    tasks = dataset()
-    runs: dict[str, list[ReportCase[Any, Any, Any]]] = {f.name: [] for f in frameworks}
-    for round_ in range(repeat):
-        for framework in frameworks if round_ % 2 == 0 else reversed(frameworks):
-            report = await tasks.evaluate(
-                partial(framework.attempt, model),
-                name=framework.name,
-                max_concurrency=1,
-                progress=False,
-            )
-            if details:
-                report.print(include_output=True)
-            runs[framework.name].extend(report.cases)
-    print(f"\n{model.vendor}:{model.name}, {repeat} run(s) of each task\n")
-    compare(runs)
+    gate = asyncio.Semaphore(concurrency)
+    jobs = [
+        pair(frameworks, case, model, round_, index % 2 == 1, gate)
+        for round_ in range(rounds)
+        for model in models
+        for index, case in enumerate(cases)
+    ]
+    rows: list[Row] = []
+    done = 0
+    for finished in asyncio.as_completed(jobs):
+        rows.extend(await finished)
+        done += 1
+        if done % 10 == 0 or done == len(jobs):
+            print(f"  {done}/{len(jobs)} pairs", file=sys.stderr, flush=True)
+    return rows
