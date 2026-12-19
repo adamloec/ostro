@@ -137,7 +137,7 @@ class BaseProvider(BaseModel, ABC):
         return shared[key]
 
     def open(self, client: httpx2.AsyncClient) -> None:
-        """Give the provider its own HTTP client in place of the shared one. The caller closes it."""
+        """Give the provider its own HTTP client in place of the shared one, for you to close."""
         self._client = client
 
     @asynccontextmanager
