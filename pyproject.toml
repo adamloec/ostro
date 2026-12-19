@@ -21,6 +21,10 @@ temporal = [
 ]
 
 [dependency-groups]
+bench = [
+    "pydantic-ai-slim[anthropic,openai]>=2.83.0",
+    "pydantic-evals>=2.83.0",
+]
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
