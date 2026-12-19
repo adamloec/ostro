@@ -1,0 +1,112 @@
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from ostro.messages import (
+    Chunk,
+    File,
+    Message,
+    Role,
+    StopReason,
+    Text,
+    Thinking,
+    ToolCall,
+    ToolResult,
+    Usage,
+)
+
+TRANSCRIPT = TypeAdapter(list[Message])
+
+REPLY = Message(
+    role=Role.ASSISTANT,
+    parts=[
+        Thinking(
+            text="The user wants the weather.",
+            provider_data={"anthropic": {"signature": "sig"}},
+        ),
+        Text(text="Let me check."),
+        ToolCall(id="call_1", name="weather", arguments='{"city": "Paris"}'),
+    ],
+    usage=Usage(input_tokens=120, output_tokens=40, cache_read_tokens=100),
+    stop=StopReason.TOOL_CALLS,
+    model="claude-test",
+)
+
+STREAM = [
+    Chunk(model="claude-test", usage=Usage(input_tokens=120, cache_read_tokens=100)),
+    Chunk(index=0, part=Thinking()),
+    Chunk(index=0, text="The user wants "),
+    Chunk(index=0, text="the weather."),
+    Chunk(index=0, provider_data={"anthropic": {"signature": "sig"}}),
+    Chunk(index=1, part=Text(text="Let ")),
+    Chunk(index=1, text="me check."),
+    Chunk(index=2, part=ToolCall(id="call_1", name="weather")),
+    Chunk(index=2, text='{"city": '),
+    Chunk(index=2, text='"Paris"}'),
+    Chunk(
+        usage=Usage(input_tokens=120, output_tokens=40, cache_read_tokens=100),
+        stop=StopReason.TOOL_CALLS,
+    ),
+]
+
+
+def test_a_transcript_round_trips_through_json():
+    transcript = [
+        Message(role=Role.SYSTEM, parts=[Text(text="Be brief.")]),
+        Message(
+            role=Role.USER,
+            parts=[
+                Text(text="What is in this picture?"),
+                File(media_type="image/png", data=b"\x89PNG\x00"),
+            ],
+            cache_point=True,
+        ),
+        REPLY,
+        Message(
+            role=Role.USER,
+            parts=[ToolResult(call_id="call_1", content=[Text(text="18C and sunny")])],
+        ),
+        Message(
+            role=Role.USER,
+            parts=[File(media_type="application/pdf", url="https://example.com/a.pdf")],
+        ),
+    ]
+
+    assert TRANSCRIPT.validate_json(TRANSCRIPT.dump_json(transcript)) == transcript
+
+
+def test_a_streamed_reply_folds_into_the_same_message_as_the_complete_one():
+    message = Message(role=Role.ASSISTANT)
+
+    for chunk in STREAM:
+        message.absorb(chunk)
+
+    assert message == REPLY
+
+
+def test_folding_a_stream_leaves_its_chunks_unchanged():
+    message = Message(role=Role.ASSISTANT)
+
+    for chunk in STREAM:
+        message.absorb(chunk)
+
+    assert STREAM[1].part == Thinking()
+
+
+def test_a_file_needs_exactly_one_of_data_or_url():
+    with pytest.raises(ValidationError, match="exactly one of data or url"):
+        File(media_type="image/png")
+    with pytest.raises(ValidationError, match="exactly one of data or url"):
+        File(media_type="image/png", data=b"x", url="https://example.com/x.png")
+
+
+def test_streamed_text_cannot_join_a_file():
+    message = Message(role=Role.USER, parts=[File(media_type="image/png", data=b"x")])
+
+    with pytest.raises(ValueError, match="file part takes no streamed text"):
+        message.absorb(Chunk(index=0, text="oops"))
+
+
+def test_usage_adds_field_by_field():
+    total = Usage(input_tokens=10, output_tokens=2) + Usage(input_tokens=5, cache_write_tokens=7)
+
+    assert total == Usage(input_tokens=15, output_tokens=2, cache_write_tokens=7)

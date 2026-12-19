@@ -1,0 +1,192 @@
+"""Messages — the one format every provider adapter translates to and from.
+
+A transcript is a list of ``Message``. Each message holds typed parts; anything one provider
+needs back on a later request, such as a thinking signature, rides along on its part in
+``provider_data``, keyed by provider. A streamed reply arrives as ``Chunk`` objects that
+``Message.absorb`` folds, in order, into the same message a complete reply would be.
+"""
+
+from enum import StrEnum
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class Role(StrEnum):
+    """Who a message is from."""
+
+    SYSTEM = "system"
+    USER = "user"
+    ASSISTANT = "assistant"
+
+
+class StopReason(StrEnum):
+    """Why a model stopped writing."""
+
+    END_TURN = "end_turn"
+    TOOL_CALLS = "tool_calls"
+    MAX_TOKENS = "max_tokens"
+    STOP_SEQUENCE = "stop_sequence"
+    REFUSAL = "refusal"
+
+
+class BasePart(BaseModel):
+    """Base for every part of a message."""
+
+    provider_data: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description="Opaque data a provider needs back on a later request, such as a thinking "
+        "signature, keyed by provider name. Other providers ignore it.",
+    )
+
+
+class Text(BasePart):
+    """Plain text."""
+
+    kind: Literal["text"] = "text"
+    text: str = Field(default="", description="The text.")
+
+
+class File(BasePart):
+    """A file given inline or by URL: an image, a PDF, audio or anything else."""
+
+    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
+
+    kind: Literal["file"] = "file"
+    media_type: str = Field(description="The file's media type, such as ``image/png``.")
+    data: bytes | None = Field(
+        default=None, description="The file's bytes, base64 in JSON. Exactly one of this or url.",
+    )
+    url: str | None = Field(
+        default=None, description="Where the file is. Exactly one of this or data.",
+    )
+    name: str | None = Field(default=None, description="The file's name, when it has one.")
+
+    @model_validator(mode="after")
+    def has_one_source(self) -> Self:
+        """Refuse a file with both inline data and a URL, or with neither."""
+        if (self.data is None) == (self.url is None):
+            raise ValueError("A file needs exactly one of data or url")
+        return self
+
+
+class ToolCall(BasePart):
+    """A model asking for a tool to run."""
+
+    kind: Literal["tool_call"] = "tool_call"
+    id: str = Field(description="Identifies the call; its result answers with the same id.")
+    name: str = Field(description="The tool's name.")
+    arguments: str = Field(
+        default="",
+        description="The arguments as the JSON text the model wrote. The tool validates it "
+        "against its parameters.",
+    )
+
+
+class ToolResult(BasePart):
+    """What a tool returned for one call."""
+
+    kind: Literal["tool_result"] = "tool_result"
+    call_id: str = Field(description="The id of the call this answers.")
+    content: list[Annotated[Text | File, Field(discriminator="kind")]] = Field(
+        default_factory=list, description="What the tool returned.",
+    )
+    is_error: bool = Field(default=False, description="Whether the tool failed.")
+
+
+class Thinking(BasePart):
+    """A model's reasoning before its answer."""
+
+    kind: Literal["thinking"] = "thinking"
+    text: str = Field(
+        default="",
+        description="The reasoning, or empty when the provider returns it only in an opaque "
+        "form kept in provider_data.",
+    )
+
+
+Part = Annotated[Text | File | ToolCall | ToolResult | Thinking, Field(discriminator="kind")]
+"""Any part of a message, told apart by its ``kind``."""
+
+
+class Usage(BaseModel):
+    """Tokens one model reply used."""
+
+    input_tokens: int = Field(default=0, description="Prompt tokens read at the full rate.")
+    output_tokens: int = Field(default=0, description="Tokens written, thinking included.")
+    cache_read_tokens: int = Field(default=0, description="Prompt tokens read from the cache.")
+    cache_write_tokens: int = Field(default=0, description="Prompt tokens written to the cache.")
+
+    def __add__(self, other: Usage) -> Usage:
+        return Usage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            cache_read_tokens=self.cache_read_tokens + other.cache_read_tokens,
+            cache_write_tokens=self.cache_write_tokens + other.cache_write_tokens,
+        )
+
+
+class Chunk(BaseModel):
+    """One piece of a streamed assistant message, applied by ``Message.absorb``."""
+
+    index: int = Field(
+        default=0, description="The position of the part this chunk starts or extends.",
+    )
+    part: Part | None = Field(
+        default=None, description="A part starting at index, with whatever content it has so far.",
+    )
+    text: str = Field(
+        default="",
+        description="Appended to the part at index: a text or thinking part's text, or a tool "
+        "call's arguments.",
+    )
+    provider_data: dict[str, dict[str, Any]] = Field(
+        default_factory=dict, description="Merged into the provider data of the part at index.",
+    )
+    usage: Usage | None = Field(default=None, description="Usage so far; replaces the earlier.")
+    stop: StopReason | None = Field(default=None, description="Why the model stopped.")
+    model: str | None = Field(default=None, description="The model that wrote the message.")
+
+
+class Message(BaseModel):
+    """One message of a transcript.
+
+    The usage, stop and model fields are set on an assistant message a model wrote.
+    """
+
+    role: Role = Field(description="Who the message is from.")
+    parts: list[Part] = Field(default_factory=list, description="The content, in order.")
+    cache_point: bool = Field(
+        default=False,
+        description="Cache the prompt up to and including this message, for providers that cache.",
+    )
+    usage: Usage | None = Field(default=None, description="Tokens the reply used.")
+    stop: StopReason | None = Field(default=None, description="Why the model stopped.")
+    model: str | None = Field(default=None, description="The model that wrote the reply.")
+
+    def absorb(self, chunk: Chunk) -> None:
+        """Apply one streamed chunk to this message, in place.
+
+        A part in the chunk starts at its index; text and provider data join the part at that
+        index; usage, stop reason and model replace what was there. Folding a stream's chunks
+        in order gives the same message as the complete reply.
+
+        Raises:
+            ValueError: The chunk adds text to a part that holds none.
+        """
+        if chunk.part is not None:
+            self.parts.insert(chunk.index, chunk.part.model_copy(deep=True))
+        if chunk.text or chunk.provider_data:
+            part = self.parts[chunk.index]
+            match part:
+                case ToolCall():
+                    part.arguments += chunk.text
+                case Text() | Thinking():
+                    part.text += chunk.text
+                case _ if chunk.text:
+                    raise ValueError(f"A {part.kind} part takes no streamed text")
+            for provider, data in chunk.provider_data.items():
+                part.provider_data.setdefault(provider, {}).update(data)
+        self.usage = chunk.usage or self.usage
+        self.stop = chunk.stop or self.stop
+        self.model = chunk.model or self.model

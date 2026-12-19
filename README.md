@@ -2,7 +2,8 @@
 
 An agent framework in which everything is a plugin.
 
-In development. The plugin kernel is built; message format, providers and the agent loop are next.
+In development. The plugin kernel and the message format are built; provider adapters and the
+agent loop are next.
 
 ## The kernel
 
@@ -57,6 +58,15 @@ async def main() -> None:
   plugin must live in an importable module, not the script being run, and service classes in
   modules that are not reloaded.
 - **I/O mark:** `@io` marks methods a durable runtime must run as activities.
+
+## Messages
+
+`ostro.messages` is the one transcript format every provider adapter translates to and from. A
+transcript is a list of `Message`, each holding typed parts: `Text`, `File` (images, PDFs, audio,
+inline or by URL), `ToolCall`, `ToolResult` and `Thinking`. Data a provider needs back later, such
+as a thinking signature, rides along on its part in `provider_data`. `cache_point` marks where a
+provider that caches prompts should cache up to. A streamed reply arrives as `Chunk` objects, and
+`Message.absorb` folds them into the same message a complete reply would be.
 
 ## Development
 
