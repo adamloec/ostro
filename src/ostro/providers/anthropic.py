@@ -55,10 +55,26 @@ class Anthropic(BaseProvider):
 
     Attributes:
         version: The ``anthropic-version`` the requests are written against.
+        unenforced: Schema limits structured outputs cannot enforce, left out of the schema
+            sent; the agent still validates the answer against them.
         stop_reasons: Each Anthropic stop reason and the stop reason it means here.
     """
 
     version: ClassVar[str] = "2026-10-21"
+    unenforced: ClassVar[frozenset[str]] = frozenset(
+        {
+            "minimum",
+            "maximum",
+            "exclusiveMinimum",
+            "exclusiveMaximum",
+            "multipleOf",
+            "minLength",
+            "maxLength",
+            "minItems",
+            "maxItems",
+            "uniqueItems",
+        },
+    )
     stop_reasons: ClassVar[dict[str, StopReason]] = {
         "end_turn": StopReason.END_TURN,
         "pause_turn": StopReason.END_TURN,
@@ -130,6 +146,29 @@ class Anthropic(BaseProvider):
                             context={"provider": self.name, "error": event["error"].get("type")},
                         )
 
+    @staticmethod
+    def structured(node: Any) -> Any:
+        """Return a JSON schema as structured outputs take it.
+
+        Every object is closed with ``additionalProperties: false``, which structured outputs
+        require, and the limits in ``unenforced`` are left out.
+        """
+        if isinstance(node, list):
+            return [Anthropic.structured(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        shaped: dict[str, Any] = {}
+        for key, value in node.items():
+            if key in Anthropic.unenforced:
+                continue
+            if key in ("properties", "$defs"):
+                shaped[key] = {name: Anthropic.structured(child) for name, child in value.items()}
+            else:
+                shaped[key] = Anthropic.structured(value)
+        if shaped.get("type") == "object":
+            shaped["additionalProperties"] = False
+        return shaped
+
     def body(self, prompt: Prompt) -> dict[str, Any]:
         """Return the Messages API request body for ``prompt``."""
         system: list[dict[str, Any]] = []
@@ -160,8 +199,13 @@ class Anthropic(BaseProvider):
                 }
                 for tool in prompt.tools
             ]
+        config: dict[str, Any] = {}
         if prompt.effort is not None:
-            body["output_config"] = {"effort": prompt.effort.value}
+            config["effort"] = prompt.effort.value
+        if prompt.output is not None:
+            config["format"] = {"type": "json_schema", "schema": self.structured(prompt.output)}
+        if config:
+            body["output_config"] = config
         if prompt.show_thinking:
             body["thinking"] = {"type": "adaptive", "display": "summarized"}
         if prompt.stop_sequences:

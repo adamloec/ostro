@@ -176,6 +176,9 @@ class OpenAI(BaseProvider):
             body["max_completion_tokens"] = prompt.max_tokens
         if prompt.effort is not None:
             body["reasoning_effort"] = prompt.effort.value
+        if prompt.output is not None:
+            schema = {"name": "output", "schema": prompt.output}
+            body["response_format"] = {"type": "json_schema", "json_schema": schema}
         if prompt.stop_sequences:
             body["stop"] = prompt.stop_sequences
         return body

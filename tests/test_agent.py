@@ -11,10 +11,11 @@ from collections.abc import AsyncGenerator
 from typing import Annotated, Any
 
 import pytest
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from ostro import Agent, tool
 from ostro.kernel import BasePlugin, Context, NoConfig
+from ostro.lib.exceptions import OutputError
 from ostro.messages import (
     Chunk,
     Message,
@@ -62,6 +63,12 @@ async def forecast(city: Annotated[str, Field(description="The id city_id return
     if city != "city_042":
         raise ValueError(f"No city has the id {city}")
     return "18C and sunny"
+
+
+class Report(BaseModel):
+    city: str = Field(description="The city's name.")
+    celsius: int = Field(description="The temperature in degrees Celsius.")
+    sky: str = Field(description="The sky in a word or two, such as sunny.")
 
 
 class CityTools(BasePlugin[NoConfig]):
@@ -198,6 +205,49 @@ async def test_a_run_goes_on_from_history_and_counts_only_its_own_usage(weather)
     assert second.usage == Usage(input_tokens=14, output_tokens=3)
 
 
+async def test_without_an_output_type_the_answer_is_its_text(weather):
+    agent, provider = weather(answering("Sunny."))
+
+    run = await agent.run("Is it sunny?")
+
+    assert run.output == "Sunny."
+    assert provider.prompts[0].output is None
+
+
+async def test_an_output_type_asks_for_its_schema_and_parses_the_answer(weather):
+    agent, provider = weather(answering('{"city": "Paris", "celsius": 18, "sky": "sunny"}'))
+    reporter = agent.model_copy(update={"output": Report})
+
+    run = await reporter.run("Report on Paris.")
+
+    assert run.output == Report(city="Paris", celsius=18, sky="sunny")
+    assert provider.prompts[0].output == Report.model_json_schema()
+
+
+async def test_an_answer_that_does_not_fit_goes_back_with_the_error(weather):
+    agent, provider = weather(
+        answering('{"city": "Paris", "celsius": "warm"}'),
+        answering('{"city": "Paris", "celsius": 18, "sky": "sunny"}'),
+    )
+    reporter = agent.model_copy(update={"output": Report})
+
+    run = await reporter.run("Report on Paris.")
+
+    correction = provider.prompts[1].messages[-1]
+    assert run.output.celsius == 18
+    assert correction.role is Role.USER
+    assert "does not fit the output schema" in run.added[2].parts[0].text
+    assert "celsius" in correction.parts[0].text
+
+
+async def test_no_fitting_answer_within_max_turns_raises(weather):
+    agent, _ = weather(answering("Warm."), answering("Still warm."), max_turns=2)
+    reporter = agent.model_copy(update={"output": Report})
+
+    with pytest.raises(OutputError, match="No answer fit Report within 2 turns"):
+        await reporter.run("Report on Paris.")
+
+
 async def test_instructions_go_first_as_a_system_message(weather):
     agent, provider = weather(answering("Ok."), instructions="Be brief.")
 
@@ -266,3 +316,24 @@ async def test_an_agent_with_two_tools_finishes_a_two_step_task(recorded, name):
     assert called == ["city_id", "forecast"]
     assert run.added[-1].stop is StopReason.END_TURN
     assert "18" in run.text
+
+
+@pytest.mark.parametrize("name", ["anthropic", "openai"])
+async def test_an_agent_with_tools_gives_a_typed_answer(recorded, name):
+    if name == "anthropic":
+        key = os.environ.get("ANTHROPIC_API_KEY", "replayed")
+        provider: BaseProvider = Anthropic(model="claude-opus-5-5", api_key=key)
+    else:
+        key = os.environ.get("OPENAI_API_KEY", "replayed")
+        provider = OpenAI(model="gpt-5.4-nano", api_key=key)
+    provider.open(recorded(f"{name}_typed_output", provider.base_url))
+    reporter = Agent(
+        provider=provider,
+        instructions="Answer with the tools. Look up a city's id before its forecast.",
+        tools=[city_id, forecast],
+        output=Report,
+    )
+
+    run = await reporter.run("Report on the weather in Paris.")
+
+    assert run.output == Report(city="Paris", celsius=18, sky="sunny")

@@ -40,6 +40,11 @@ class Prompt(BaseModel):
         "Anthropic, which needs a value, then uses 64,000.",
     )
     effort: Effort | None = Field(default=None, description="How hard the model works.")
+    output: dict[str, Any] | None = Field(
+        default=None,
+        description="The JSON schema a final answer must match, for providers that constrain "
+        "it. None leaves the answer free text.",
+    )
     show_thinking: bool = Field(
         default=False, description="Ask for readable thinking where the provider hides it.",
     )

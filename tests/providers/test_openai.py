@@ -157,6 +157,20 @@ async def test_a_prompt_becomes_the_chat_completions_body():
     ]
     assert body["max_completion_tokens"] == 500
     assert body["stream_options"] == {"include_usage": True}
+    assert "response_format" not in body
+
+
+async def test_an_output_schema_becomes_the_response_format():
+    provider = OpenAI(model="gpt-5.4-nano")
+    schema = {"type": "object", "properties": {"city": {"type": "string"}}}
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+
+    body = provider.body(Prompt(messages=[hello], output=schema))
+
+    assert body["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "output", "schema": schema},
+    }
 
 
 async def test_an_error_status_raises_with_the_providers_message():

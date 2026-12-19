@@ -147,6 +147,43 @@ async def test_a_prompt_becomes_the_messages_api_body():
     assert "thinking" not in body
 
 
+async def test_an_output_schema_is_closed_and_left_without_limits_it_cannot_enforce():
+    schema = {
+        "type": "object",
+        "properties": {
+            "minimum": {"type": "integer", "minimum": 0, "description": "A field named minimum."},
+            "place": {"$ref": "#/$defs/Place"},
+        },
+        "$defs": {"Place": {"type": "object", "properties": {"name": {"maxLength": 9}}}},
+    }
+    provider = Anthropic(model="claude-opus-5-5", api_key="unused")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+
+    body = provider.body(Prompt(messages=[hello], output=schema, effort=Effort.LOW))
+
+    assert body["output_config"] == {
+        "effort": "low",
+        "format": {
+            "type": "json_schema",
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "minimum": {"type": "integer", "description": "A field named minimum."},
+                    "place": {"$ref": "#/$defs/Place"},
+                },
+                "$defs": {
+                    "Place": {
+                        "type": "object",
+                        "properties": {"name": {}},
+                        "additionalProperties": False,
+                    },
+                },
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 async def test_an_error_status_raises_with_the_providers_message():
     transport = httpx2.MockTransport(
         lambda request: httpx2.Response(400, json={"error": {"message": "bad model"}}),
