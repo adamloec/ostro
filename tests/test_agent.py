@@ -1,13 +1,11 @@
 """The agent, driven offline by a scripted provider and live by recorded runs.
 
-``Scripted`` streams prepared replies, one per turn, each text in two pieces, and keeps every
-prompt it was sent. The weather tools make a task that takes two steps: a city's id must be
+The weather tools make a task that takes two steps: a city's id must be
 looked up before its forecast can be asked for.
 """
 
 import asyncio
 import os
-from collections.abc import AsyncGenerator
 from typing import Annotated, Any
 
 import pytest
@@ -17,7 +15,6 @@ from ostro import Agent, MemoryStore, Skill, tool
 from ostro.kernel import BasePlugin, Context, NoConfig
 from ostro.lib.exceptions import LimitError, OutputError
 from ostro.messages import (
-    Chunk,
     Message,
     Role,
     StopReason,
@@ -27,28 +24,9 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers import Anthropic, BaseProvider, OpenAI, Prompt
+from ostro.providers import Anthropic, BaseProvider, OpenAI
 from ostro.tools import ListTools, RunTool
-
-
-class Scripted(BaseProvider):
-    name: str = "scripted"
-    model: str = "test"
-    base_url: str = "http://scripted.test"
-    replies: list[Message] = Field(default_factory=list)
-    prompts: list[Prompt] = Field(default_factory=list)
-
-    async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
-        self.prompts.append(prompt)
-        reply = self.replies[len(self.prompts) - 1]
-        yield Chunk(model="scripted")
-        for index, part in enumerate(reply.parts):
-            if isinstance(part, Text | Thinking):
-                yield Chunk(index=index, part=part.model_copy(update={"text": part.text[:1]}))
-                yield Chunk(index=index, text=part.text[1:])
-            else:
-                yield Chunk(index=index, part=part)
-        yield Chunk(stop=reply.stop, usage=reply.usage)
+from tests.scripted import Scripted
 
 
 @tool

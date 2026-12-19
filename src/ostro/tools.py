@@ -7,12 +7,13 @@ trim.
 
 import asyncio
 import inspect
+import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any, overload
 
-from pydantic import BaseModel, ValidationError, create_model
+from pydantic import BaseModel, create_model
 
 from ostro.kernel import Call
 from ostro.messages import File, Text, ToolCall, ToolResult
@@ -29,7 +30,9 @@ class Tool:
     Attributes:
         name: The name the model calls it by.
         description: What it does, for the model.
-        parameters: The pydantic model its arguments validate against.
+        parameters: The pydantic model its arguments validate against, or the JSON schema of
+            arguments passed on unchecked, for a tool another process checks, such as an MCP
+            server's.
         function: Called with the validated arguments as keywords.
         takes_deps: Whether ``function`` also takes the run's dependencies, as ``deps``.
         timeout_seconds: How long one call may run before it is stopped. None lets it run.
@@ -37,18 +40,30 @@ class Tool:
 
     name: str
     description: str
-    parameters: type[BaseModel]
+    parameters: type[BaseModel] | dict[str, Any]
     function: ToolFunction
     takes_deps: bool = False
     timeout_seconds: float | None = None
 
     def spec(self) -> ToolSpec:
         """Return the tool as a model sees it."""
-        return ToolSpec(
-            name=self.name,
-            description=self.description,
-            parameters=self.parameters.model_json_schema(),
-        )
+        schema = self.parameters
+        if not isinstance(schema, dict):
+            schema = schema.model_json_schema()
+        return ToolSpec(name=self.name, description=self.description, parameters=schema)
+
+    def arguments(self, raw: str) -> dict[str, Any]:
+        """Return a call's JSON arguments as keywords for the function.
+
+        Raises:
+            ValueError: The arguments are not a JSON object, or do not validate.
+        """
+        if not isinstance(self.parameters, dict):
+            return dict(self.parameters.model_validate_json(raw or "{}"))
+        given = json.loads(raw or "{}")
+        if not isinstance(given, dict):
+            raise ValueError("The arguments are not a JSON object")
+        return given
 
     async def run(self, call: ToolCall, deps: Any = None) -> ToolResult:
         """Run the tool for one call.
@@ -62,11 +77,11 @@ class Tool:
             deps: The run's dependencies, passed on when the function takes them.
         """
         try:
-            arguments = self.parameters.model_validate_json(call.arguments or "{}")
-        except ValidationError as error:
+            arguments = self.arguments(call.arguments)
+        except ValueError as error:
             failure = Text(text=f"The arguments are invalid: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
-        keywords = {**dict(arguments), **({"deps": deps} if self.takes_deps else {})}
+        keywords = {**arguments, **({"deps": deps} if self.takes_deps else {})}
         try:
             async with asyncio.timeout(self.timeout_seconds):
                 output = await self.function(**keywords)

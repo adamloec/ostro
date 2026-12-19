@@ -11,12 +11,14 @@ from ostro.lib.exceptions.kernel import (
     ServiceUnavailableError,
     UndeclaredServiceError,
 )
+from ostro.lib.exceptions.mcp import MCPError
 from ostro.lib.exceptions.providers import ProviderError
 
 __all__ = [
     "ContextDisposedError",
     "DependencyCycleError",
     "LimitError",
+    "MCPError",
     "OstroException",
     "OutputError",
     "PluginLoadError",
