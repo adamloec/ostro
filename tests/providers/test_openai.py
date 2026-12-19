@@ -16,7 +16,7 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers import OpenAI, Prompt, ToolSpec
+from ostro.providers import Effort, OpenAI, Prompt, ToolSpec
 
 
 @pytest.fixture
@@ -209,3 +209,15 @@ def test_tools_off_keeps_them_and_asks_for_no_call():
 
     assert [tool["function"]["name"] for tool in body["tools"]] == ["look"]
     assert body["tool_choice"] == "none"
+
+
+def test_effort_is_left_out_of_a_request_with_tools():
+    provider = OpenAI(model="gpt-5.4-nano")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+    look = ToolSpec(name="look", description="Look.")
+
+    alone = provider.body(Prompt(messages=[hello], effort=Effort.LOW))
+    tooled = provider.body(Prompt(messages=[hello], tools=[look], effort=Effort.LOW))
+
+    assert alone["reasoning_effort"] == "low"
+    assert "reasoning_effort" not in tooled

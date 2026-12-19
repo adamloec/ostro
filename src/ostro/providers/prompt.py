@@ -37,7 +37,11 @@ class Settings(BaseModel):
         description="The most tokens a reply may use. None lets the provider decide; "
         "Anthropic, which needs a value, then uses 64,000.",
     )
-    effort: Effort | None = Field(default=None, description="How hard the model works.")
+    effort: Effort | None = Field(
+        default=None,
+        description="How hard the model works. OpenAI's Chat Completions refuses it in a request "
+        "with tools, and its provider leaves it out there.",
+    )
     temperature: float | None = Field(
         default=None,
         description="How freely the model samples: lower is more predictable. Anthropic's API "

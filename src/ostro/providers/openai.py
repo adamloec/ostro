@@ -83,7 +83,9 @@ class OpenAI(BaseProvider):
     That is OpenAI itself, or a local server such as Ollama, vLLM, llama.cpp or LM Studio.
     Reasoning a server streams as ``reasoning_content`` or ``reasoning`` arrives as a thinking
     part; thinking parts are not sent back, since Chat Completions takes none. Tool results
-    become ``tool`` messages. Cache points are ignored: these servers cache on their own.
+    become ``tool`` messages. Cache points are ignored: these servers cache on their own. An
+    effort goes only with a request that has no tools, since OpenAI's Chat Completions refuses
+    the two together.
 
     Attributes:
         stop_reasons: Each Chat Completions finish reason and the stop reason it means here.
@@ -172,7 +174,7 @@ class OpenAI(BaseProvider):
             body["tool_choice"] = "none"
         if prompt.max_tokens is not None:
             body["max_completion_tokens"] = prompt.max_tokens
-        if prompt.effort is not None:
+        if prompt.effort is not None and not prompt.tools:
             body["reasoning_effort"] = prompt.effort.value
         if prompt.output is not None:
             schema = {"name": "output", "schema": prompt.output}
