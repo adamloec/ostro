@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
-from contextlib import nullcontext
+from contextlib import AsyncExitStack, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, cast
 
@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from ostro.kernel import Kernel
 from ostro.lib.exceptions import LimitError, OutputError
+from ostro.mcp import BaseServer
 from ostro.messages import Message, Part, Role, StopReason, Text, Thinking, ToolCall, Usage
 from ostro.providers import BaseProvider, Effort, Prompt
 from ostro.skills import Skill
@@ -114,9 +115,11 @@ class Agent[T = str](BaseModel):
         description="The most replies one run asks for. A run ends there even while the model "
         "is still calling tools.",
     )
-    tools: list[Tool] = Field(
+    tools: list[Tool | BaseServer] = Field(
         default_factory=list,
-        description="Tools for this agent's runs, offered alongside any a kernel's plugins offer.",
+        description="Tools for this agent's runs, offered alongside any a kernel's plugins offer: "
+        "a tool, or an MCP server, whose tools each run lists. A run opens a server that is not "
+        "open and closes it when the run ends.",
     )
     skills: list[Skill] = Field(
         default_factory=list,
@@ -207,7 +210,8 @@ class Agent[T = str](BaseModel):
         tool nobody offers comes back as an error the model reads. A reply without calls is the
         answer, validated as ``output``; one that does not fit goes back with the error. Before
         each request, a conversation past ``compact_at_tokens`` is summed up first, and after
-        each reply a run past ``token_budget`` stops.
+        each reply a run past ``token_budget`` stops. The MCP servers among the tools stay open
+        until the run ends.
 
         Args:
             run: The run to drive. A session's history is loaded into it first. The prompt,
@@ -220,9 +224,20 @@ class Agent[T = str](BaseModel):
             OutputError: No answer fit the output type within ``max_turns``.
             LimitError: The run used more tokens than ``token_budget``.
         """
-        async with nullcontext(kernel) if kernel else Kernel() as host, host.root.scope() as ctx:
+        async with (
+            nullcontext(kernel) if kernel else Kernel() as host,
+            host.root.scope() as ctx,
+            AsyncExitStack() as servers,
+        ):
+            offered: list[Tool] = []
+            for entry in self.tools:
+                if isinstance(entry, BaseServer):
+                    await servers.enter_async_context(entry)
+                    offered.extend(await entry.tools())
+                else:
+                    offered.append(entry)
             reader = [Skill.tool(self.skills)] if self.skills else []
-            ctx.on(ListTools, ListTools.offering(*self.tools, *reader))
+            ctx.on(ListTools, ListTools.offering(*offered, *reader))
             tools = {tool.name: tool for tool in await ctx.call(ListTools(), ListTools.nothing)}
             specs = [tool.spec() for tool in tools.values()]
             briefing = "\n\n".join(filter(None, [self.instructions, Skill.catalog(self.skills)]))

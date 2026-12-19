@@ -1,7 +1,7 @@
 """MCP — tools from Model Context Protocol servers, over stdio or HTTP.
 
-    async with StdioServer(command=["my-mcp-server"]) as server:
-        agent = Agent(provider=claude, tools=await server.tools())
+    github = StdioServer(command=["github-mcp-server", "stdio"])
+    agent = Agent(provider=claude, tools=[search, github])
 
 A server speaking the current protocol, which carries its metadata on every request, is used as
 it is. One from before it gets the ``initialize`` handshake first. Only tools are taken from a
@@ -31,8 +31,10 @@ from ostro.tools import Tool
 class BaseServer(BaseModel, ABC):
     """Base for a connection to an MCP server: the protocol, over the transport a subclass adds.
 
-    Use it as ``async with``, which connects, learns the server's protocol version, and closes
-    the connection at the end.
+    In an agent's tools, each run opens the server and closes it when the run ends. Open it with
+    ``async with`` to keep one connection across runs: entering it while it is open uses that
+    connection, which closes when the outermost ``async with`` ends. Opening connects and learns
+    the server's protocol version.
 
     Attributes:
         modern: The protocol version that carries its metadata on every request.
@@ -52,6 +54,8 @@ class BaseServer(BaseModel, ABC):
     )
     _version: str | None = PrivateAttr(default=None)
     _ids: itertools.count[int] = PrivateAttr(default_factory=itertools.count)
+    _opened: int = PrivateAttr(default=0)
+    _opening: asyncio.Lock = PrivateAttr(default_factory=asyncio.Lock)
 
     @abstractmethod
     async def connect(self) -> None:
@@ -170,12 +174,15 @@ class BaseServer(BaseModel, ABC):
                 return Text(text=json.dumps(item))
 
     async def __aenter__(self) -> Self:
-        await self.connect()
-        try:
-            await self.negotiate()
-        except BaseException:
-            await self.close()
-            raise
+        async with self._opening:
+            if not self._opened:
+                await self.connect()
+                try:
+                    await self.negotiate()
+                except BaseException:
+                    await self.close()
+                    raise
+            self._opened += 1
         return self
 
     async def __aexit__(
@@ -184,7 +191,10 @@ class BaseServer(BaseModel, ABC):
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        await self.close()
+        async with self._opening:
+            self._opened -= 1
+            if not self._opened:
+                await self.close()
 
 
 class StdioServer(BaseServer):
@@ -286,21 +296,24 @@ class HttpServer(BaseServer):
         description="Sent with every request, such as an authorization header. They never show "
         "in repr or a dump.",
     )
+    _given: httpx2.AsyncClient | None = PrivateAttr(default=None)
     _client: httpx2.AsyncClient | None = PrivateAttr(default=None)
     _session: str | None = PrivateAttr(default=None)
 
     async def connect(self) -> None:
-        """Open the HTTP client, unless ``open`` already gave it one."""
-        self._client = self._client or httpx2.AsyncClient(timeout=self.timeout_seconds)
+        """Take the HTTP client ``open`` gave it, or open its own."""
+        self._client = self._given or httpx2.AsyncClient(timeout=self.timeout_seconds)
 
     def open(self, client: httpx2.AsyncClient) -> None:
-        """Give it the HTTP client to send with, in place of its own."""
-        self._client = client
+        """Give it the HTTP client to send with, in place of its own, for the caller to close."""
+        self._given = client
 
     async def close(self) -> None:
-        """Close the HTTP client."""
-        if self._client is not None:
+        """Close its own HTTP client, and end the session an older server gave it."""
+        if self._client is not None and self._client is not self._given:
             await self._client.aclose()
+        self._client = None
+        self._session = None
 
     async def exchange(self, message: dict[str, Any]) -> dict[str, Any] | None:
         """POST ``message``, and read the response to it from a JSON body or an event stream.

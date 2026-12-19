@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx2
 import pytest
 
-from ostro import Agent
+from ostro import Agent, tool
 from ostro.lib.exceptions import MCPError
 from ostro.mcp import HttpServer, StdioServer
 from ostro.messages import File, Message, Role, StopReason, Text, ToolCall, ToolResult
@@ -19,12 +19,31 @@ from tests.scripted import Scripted
 
 
 @pytest.fixture(params=["modern", "legacy"])
-async def server(request):
-    """An open stdio server of each protocol era."""
+def command(request) -> list[str]:
+    """The command that runs the stdio test server, in each protocol era."""
     script = str(Path(__file__).parent / "mcp_server.py")
-    flags = ["--modern"] if request.param == "modern" else []
-    async with StdioServer(command=[sys.executable, script, *flags], probe_seconds=2) as opened:
+    return [sys.executable, script, *(["--modern"] if request.param == "modern" else [])]
+
+
+@pytest.fixture
+async def server(command):
+    """An open stdio server of each protocol era."""
+    async with StdioServer(command=command, probe_seconds=2) as opened:
         yield opened
+
+
+@tool
+async def double(n: int) -> str:
+    """Double a number."""
+    return str(n * 2)
+
+
+def adding() -> Scripted:
+    """Return a provider that has the agent add 2 and 3 over MCP, then answer, run after run."""
+    call = ToolCall(id="1", name="add", arguments='{"a": 2, "b": 3}')
+    asking = Message(role=Role.ASSISTANT, parts=[call], stop=StopReason.TOOL_CALLS)
+    answer = Message(role=Role.ASSISTANT, parts=[Text(text="5.")], stop=StopReason.END_TURN)
+    return Scripted(replies=[asking, answer] * 2)
 
 
 def http_server(modern: bool, streaming: bool, seen: list[httpx2.Request]):
@@ -99,11 +118,12 @@ async def test_an_http_server_of_either_era_answers_in_json_or_a_stream(modern, 
     seen: list[httpx2.Request] = []
     transport = httpx2.MockTransport(http_server(modern, streaming, seen))
     server = HttpServer(url="http://mcp.test/mcp", headers={"authorization": "Bearer t"})
-    server.open(httpx2.AsyncClient(transport=transport))
 
-    async with server:
-        (echo,) = await server.tools()
-        result = await echo.run(ToolCall(id="1", name="echo", arguments='{"words": "hi"}'))
+    async with httpx2.AsyncClient(transport=transport) as client:
+        server.open(client)
+        async with server:
+            (echo,) = await server.tools()
+            result = await echo.run(ToolCall(id="1", name="echo", arguments='{"words": "hi"}'))
 
     call = seen[-1]
     assert result.content == [Text(text="hi")]
@@ -119,17 +139,44 @@ async def test_an_http_server_of_either_era_answers_in_json_or_a_stream(modern, 
         assert "_meta" not in json.loads(call.content)["params"]
 
 
-async def test_an_agent_uses_an_mcp_servers_tools(server):
-    adding = ToolCall(id="1", name="add", arguments='{"a": 2, "b": 3}')
-    provider = Scripted(
-        replies=[
-            Message(role=Role.ASSISTANT, parts=[adding], stop=StopReason.TOOL_CALLS),
-            Message(role=Role.ASSISTANT, parts=[Text(text="5.")], stop=StopReason.END_TURN),
-        ],
-    )
-    agent = Agent(provider=provider, tools=await server.tools())
+async def test_an_http_server_opens_again_after_it_closes():
+    seen: list[httpx2.Request] = []
+    transport = httpx2.MockTransport(http_server(False, False, seen))
+    server = HttpServer(url="http://mcp.test/mcp")
+
+    async with httpx2.AsyncClient(transport=transport) as client:
+        server.open(client)
+        async with server:
+            await server.tools()
+        async with server:
+            await server.tools()
+
+    reopening = [request for request in seen if b'"initialize"' in request.content][1]
+    assert "mcp-session-id" not in reopening.headers
+
+
+async def test_an_agent_opens_a_server_in_its_tools_for_each_run(command):
+    provider = adding()
+    server = StdioServer(command=command, probe_seconds=2)
+    agent = Agent(provider=provider, tools=[double, server])
 
     run = await agent.run("What is 2 + 3?")
 
+    assert agent.tools[1] is server
+    offered = provider.prompts[0].tools
+    assert [spec.name for spec in offered] == ["double", "add", "fail", "picture"]
     assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="5")])]
     assert run.text == "5."
+    assert server._process is not None and server._process.returncode is not None
+
+
+async def test_a_server_opened_by_the_caller_stays_open_across_runs(server):
+    agent = Agent(provider=adding(), tools=[server])
+    process = server._process
+
+    first = await agent.run("What is 2 + 3?")
+    second = await agent.run("And again?")
+
+    assert first.text == second.text == "5."
+    assert server._process is process
+    assert process is not None and process.returncode is None
