@@ -4,6 +4,7 @@ import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from enum import StrEnum
 from importlib.resources import files
 from typing import Any, ClassVar, Self
 from weakref import WeakKeyDictionary
@@ -14,6 +15,28 @@ from pydantic import BaseModel, Field, PrivateAttr, TypeAdapter, model_validator
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, Usage
 from ostro.providers.prompt import Prompt
+
+
+class Capability(StrEnum):
+    """Something a provider's API does natively, beyond streaming text and calling tools.
+
+    A provider lists its own in ``capabilities``, as they hold with the reference model its
+    docstring names. A setting for one it lacks is left out of the request, and Ostro's own
+    fallback, where it has one, does the work.
+    """
+
+    STRUCTURED_OUTPUT = "structured_output"
+    """The answer is held to the output schema. Without it, Ostro validates and asks again."""
+    EFFORT = "effort"
+    """It takes an effort, with or without tools."""
+    READABLE_THINKING = "readable_thinking"
+    """It shows its thinking, or a summary of it, when asked."""
+    SAMPLING = "sampling"
+    """It takes a temperature and top_p."""
+    STOP_SEQUENCES = "stop_sequences"
+    """It ends a reply at a stop sequence."""
+    PROMPT_CACHE = "prompt_cache"
+    """A prompt's repeated start is read from a cache, at a lower price, once caching is on."""
 
 
 class Price(BaseModel):
@@ -78,12 +101,14 @@ class BaseProvider(BaseModel, ABC):
             failing server.
         clients: The shared HTTP clients, by event loop, then by address and timeout. A loop's
             go when the loop does.
+        capabilities: What its API does natively. None here; each provider names its own.
         prices: The price of each model the provider knows, by id: none here, and each
             provider's from ``Price.table``.
     """
 
     retryable: ClassVar[frozenset[int]] = frozenset({408, 429, 500, 502, 503, 504, 529})
     prices: ClassVar[dict[str, Price]] = {}
+    capabilities: ClassVar[frozenset[Capability]] = frozenset()
     clients: ClassVar[
         WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, float], httpx2.AsyncClient]]
     ] = WeakKeyDictionary()

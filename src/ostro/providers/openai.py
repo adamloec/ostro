@@ -1,4 +1,4 @@
-"""OpenAI-compatible — the Chat Completions adapter over raw HTTP, and OpenAI's known models."""
+"""OpenAI — the Responses API adapter over raw HTTP, and OpenAI's known models."""
 
 import base64
 import json
@@ -23,7 +23,7 @@ from ostro.messages import (
     Usage,
 )
 from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, Price
+from ostro.providers.provider import BaseProvider, Capability, Price
 
 type OpenAIModel = Literal[
     "chat-latest",
@@ -78,202 +78,251 @@ type OpenAIModel = Literal[
 
 
 class OpenAI(BaseProvider):
-    """Streams replies from an OpenAI-compatible Chat Completions API.
+    """Streams replies from OpenAI's Responses API, statelessly.
 
-    That is OpenAI itself, or a local server such as Ollama, vLLM, llama.cpp or LM Studio.
-    Reasoning a server streams as ``reasoning_content`` or ``reasoning`` arrives as a thinking
-    part; thinking parts are not sent back, since Chat Completions takes none. Tool results
-    become ``tool`` messages. Cache points are ignored: these servers cache on their own. An
-    effort goes only with a request that has no tools, since OpenAI's Chat Completions refuses
-    the two together.
+    Nothing is stored on OpenAI's side: every request carries the whole conversation. Each
+    output item a reply streams is kept whole in its part's ``provider_data["openai"]["item"]``
+    and goes back unchanged, so encrypted reasoning carries over between turns. A reasoning item
+    becomes a thinking part, holding its summary when ``show_thinking`` asks for one. System
+    messages at the start become the ``instructions``, later ones ``developer`` messages. An
+    output schema is held to strictly when every object in it is closed and requires all its
+    fields; otherwise it guides the answer, and the agent validates it. Sampling goes only
+    with a request that names no effort, since a reasoning model refuses the two together.
 
     Attributes:
-        stop_reasons: Each Chat Completions finish reason and the stop reason it means here.
-        prices: Each OpenAI model's price, as ``scripts/model_lists.py`` last wrote it. Another
-            server's models are not listed: give such a provider a ``price`` to count costs.
+        capabilities: What it supports, with its reference model, gpt-5.4-nano. Stop sequences
+            are not among them: the Responses API takes none.
+        prices: Each OpenAI model's price, as ``scripts/model_lists.py`` last wrote it.
     """
 
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {
+            Capability.STRUCTURED_OUTPUT,
+            Capability.EFFORT,
+            Capability.READABLE_THINKING,
+            Capability.SAMPLING,
+            Capability.PROMPT_CACHE,
+        },
+    )
     prices: ClassVar[dict[str, Price]] = Price.table("openai")
-    stop_reasons: ClassVar[dict[str, StopReason]] = {
-        "stop": StopReason.END_TURN,
-        "tool_calls": StopReason.TOOL_CALLS,
-        "function_call": StopReason.TOOL_CALLS,
-        "length": StopReason.MAX_TOKENS,
-        "content_filter": StopReason.REFUSAL,
-    }
 
-    name: str = Field(
-        default="openai",
-        description="The provider's name, as its errors report it, such as ollama for a local "
-        "server.",
-    )
+    name: str = Field(default="openai", description="The provider's name, as its errors report it.")
     model: OpenAIModel | str = Field(
-        description="The model it asks for, such as gpt-5.4-nano, or a local server's own model "
-        "id. The known OpenAI ones are offered as completions.",
+        description="The model it asks for, such as gpt-5.4-nano. The known ones are offered as "
+        "completions.",
     )
-    base_url: str = Field(
-        default="https://api.openai.com/v1",
-        description="The API's address, such as http://localhost:11434/v1 for Ollama. Local "
-        "servers need no api_key.",
+    api_key: str = Field(
+        repr=False,
+        exclude=True,
+        description="The API key. Required, so a missing key fails. It never shows in repr or "
+        "a dump.",
     )
+    base_url: str = Field(default="https://api.openai.com/v1", description="The API's address.")
 
     @io
     async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
-        """Send ``prompt`` to ``/chat/completions`` and yield the reply as it streams.
-
-        Parts are numbered in the order they first appear: reasoning, text, then each tool call.
+        """Send ``prompt`` to ``/responses`` and yield the reply as it streams.
 
         Raises:
-            ProviderError: The API answered with an error status after any retries, or sent an
-                error in the stream.
+            ProviderError: The API answered with an error status after any retries, or the
+                reply failed or broke off.
         """
-        headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        body = self.body(prompt)
-        async with self.send("/chat/completions", body, headers) as response:
-            positions: dict[object, int] = {}
-            named = False
+        headers = {"authorization": f"Bearer {self.api_key}"}
+        async with self.send("/responses", self.body(prompt), headers) as response:
+            positions: dict[str, int] = {}
             async for _, data in server_events(response.aiter_lines()):
-                if data == "[DONE]":
-                    break
                 event = json.loads(data)
-                if "error" in event:
-                    raise ProviderError(
-                        f"{self.name} broke off the reply: {event['error'].get('message')}",
-                        context={"provider": self.name},
-                    )
-                if not named and event.get("model"):
-                    named = True
-                    yield Chunk(model=event["model"])
-                if event.get("usage"):
-                    yield Chunk(usage=self.usage(event["usage"]))
-                for choice in event.get("choices") or []:
-                    for chunk in self.deltas(choice, positions):
-                        yield chunk
+                for chunk in self.chunks(event, positions):
+                    yield chunk
+
+    def chunks(self, event: dict[str, Any], positions: dict[str, int]) -> list[Chunk]:
+        """Return the chunks one streamed event adds, numbering new items in ``positions``.
+
+        Raises:
+            ProviderError: The event reports that the reply failed.
+        """
+        kind = event["type"]
+        if kind == "response.created":
+            return [Chunk(model=event["response"]["model"])]
+        if kind == "response.output_item.added":
+            item = event["item"]
+            starts: dict[str, Text | Thinking | ToolCall] = {
+                "message": Text(),
+                "reasoning": Thinking(),
+                "function_call": ToolCall(id=item.get("call_id", ""), name=item.get("name", "")),
+            }
+            if item["type"] not in starts:
+                return []
+            positions[item["id"]] = len(positions)
+            return [Chunk(index=positions[item["id"]], part=starts[item["type"]])]
+        if kind in (
+            "response.output_text.delta",
+            "response.refusal.delta",
+            "response.function_call_arguments.delta",
+            "response.reasoning_summary_text.delta",
+        ) and event["item_id"] in positions:
+            return [Chunk(index=positions[event["item_id"]], text=event["delta"])]
+        if kind == "response.reasoning_summary_part.added" and event["summary_index"] > 0:
+            return [Chunk(index=positions[event["item_id"]], text="\n\n")]
+        if kind == "response.output_item.done" and event["item"]["id"] in positions:
+            kept = {"openai": {"item": event["item"]}}
+            return [Chunk(index=positions[event["item"]["id"]], provider_data=kept)]
+        if kind in ("response.completed", "response.incomplete"):
+            reply = event["response"]
+            return [Chunk(usage=self.usage(reply["usage"]), stop=self.stop(reply))]
+        if kind in ("response.failed", "error"):
+            failure = event.get("response", {}).get("error") or event
+            raise ProviderError(
+                f"OpenAI broke off the reply: {failure.get('message')}",
+                context={"provider": self.name, "error": failure.get("code")},
+            )
+        return []
 
     def body(self, prompt: Prompt) -> dict[str, Any]:
-        """Return the Chat Completions request body for ``prompt``."""
-        body: dict[str, Any] = {
-            "model": self.model,
-            "messages": [entry for message in prompt.messages for entry in self.entries(message)],
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
+        """Return the Responses API request body for ``prompt``."""
+        instructions: list[str] = []
+        items: list[dict[str, Any]] = []
+        for message in prompt.messages:
+            if message.role is Role.SYSTEM and not items:
+                instructions.append(message.text)
+            else:
+                items.extend(self.items(message))
+        body: dict[str, Any] = {"model": self.model, "input": items, "stream": True, "store": False}
+        if instructions:
+            body["instructions"] = "\n\n".join(instructions)
         if prompt.tools:
             body["tools"] = [
                 {
                     "type": "function",
-                    "function": {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "parameters": tool.parameters,
-                    },
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.parameters,
+                    "strict": False,
                 }
                 for tool in prompt.tools
             ]
         if prompt.tools and not prompt.use_tools:
             body["tool_choice"] = "none"
         if prompt.max_tokens is not None:
-            body["max_completion_tokens"] = prompt.max_tokens
-        if prompt.effort is not None and not prompt.tools:
-            body["reasoning_effort"] = prompt.effort.value
+            body["max_output_tokens"] = prompt.max_tokens
+        reasoning: dict[str, Any] = {}
+        if prompt.effort is not None:
+            reasoning["effort"] = prompt.effort.value
+        if prompt.show_thinking:
+            reasoning["summary"] = "auto"
+        if reasoning:
+            body["reasoning"] = reasoning
         if prompt.output is not None:
-            schema = {"name": "output", "schema": prompt.output}
-            body["response_format"] = {"type": "json_schema", "json_schema": schema}
-        if prompt.stop_sequences:
-            body["stop"] = prompt.stop_sequences
-        if prompt.temperature is not None:
+            schema, strict = OpenAI.structured(prompt.output)
+            shape = {"type": "json_schema", "name": "output", "schema": schema, "strict": strict}
+            body["text"] = {"format": shape}
+        if prompt.effort is None and prompt.temperature is not None:
             body["temperature"] = prompt.temperature
-        if prompt.top_p is not None:
+        if prompt.effort is None and prompt.top_p is not None:
             body["top_p"] = prompt.top_p
         return body
 
-    def entries(self, message: Message) -> list[dict[str, Any]]:
-        """Return the Chat Completions messages one transcript message becomes.
+    def items(self, message: Message) -> list[dict[str, Any]]:
+        """Return the input items one transcript message becomes.
 
-        An assistant message is one entry with its text and tool calls. Any other message
-        becomes one ``tool`` entry per tool result, then one entry for its text and files.
+        An assistant message sends back each item OpenAI streamed whole; text and tool calls from
+        another provider become new items, and its thinking is left out. Any other message
+        becomes one ``function_call_output`` per tool result, then one message of its text and
+        files.
         """
         if message.role is Role.ASSISTANT:
-            text = "".join(part.text for part in message.parts if isinstance(part, Text))
-            entry: dict[str, Any] = {"role": "assistant", "content": text or None}
-            calls = [part for part in message.parts if isinstance(part, ToolCall)]
-            if calls:
-                entry["tool_calls"] = [
-                    {
-                        "id": call.id,
-                        "type": "function",
-                        "function": {"name": call.name, "arguments": call.arguments or "{}"},
-                    }
-                    for call in calls
-                ]
-            return [entry]
-        entries: list[dict[str, Any]] = [
+            items: list[dict[str, Any]] = []
+            for part in message.parts:
+                kept = part.provider_data.get("openai", {}).get("item")
+                if kept is not None:
+                    items.append(kept)
+                elif isinstance(part, Text):
+                    said = [{"type": "output_text", "text": part.text}]
+                    items.append({"type": "message", "role": "assistant", "content": said})
+                elif isinstance(part, ToolCall):
+                    items.append(
+                        {
+                            "type": "function_call",
+                            "call_id": part.id,
+                            "name": part.name,
+                            "arguments": part.arguments or "{}",
+                        },
+                    )
+            return items
+        items = [
             {
-                "role": "tool",
-                "tool_call_id": part.call_id,
-                "content": "".join(item.text for item in part.content if isinstance(item, Text)),
+                "type": "function_call_output",
+                "call_id": part.call_id,
+                "output": "".join(item.text for item in part.content if isinstance(item, Text)),
             }
             for part in message.parts
             if isinstance(part, ToolResult)
         ]
-        content = [part for part in message.parts if isinstance(part, Text | File)]
-        if all(isinstance(part, Text) for part in content):
-            text = "".join(part.text for part in content if isinstance(part, Text))
-            if text:
-                entries.append({"role": message.role.value, "content": text})
-        else:
-            items = [self.content(part) for part in content]
-            entries.append({"role": message.role.value, "content": items})
-        return entries
+        content = [
+            OpenAI.content(part) for part in message.parts if isinstance(part, Text | File)
+        ]
+        if content:
+            role = "developer" if message.role is Role.SYSTEM else "user"
+            items.append({"role": role, "content": content})
+        return items
 
-    def content(self, part: Text | File) -> dict[str, Any]:
-        """Return the content item for a text or file part of a user or system message."""
+    @staticmethod
+    def content(part: Text | File) -> dict[str, Any]:
+        """Return the input content for a text or file part."""
         if isinstance(part, Text):
-            return {"type": "text", "text": part.text}
+            return {"type": "input_text", "text": part.text}
         inline = base64.b64encode(part.data or b"").decode()
         address = part.url or f"data:{part.media_type};base64,{inline}"
         if part.media_type.startswith("image/"):
-            return {"type": "image_url", "image_url": {"url": address}}
-        return {"type": "file", "file": {"filename": part.name or "file", "file_data": address}}
+            return {"type": "input_image", "image_url": address}
+        return {"type": "input_file", "filename": part.name or "file", "file_data": address}
 
-    def deltas(self, choice: dict[str, Any], positions: dict[object, int]) -> list[Chunk]:
-        """Return the chunks one streamed choice adds, numbering new parts in ``positions``."""
-        delta = choice.get("delta") or {}
-        chunks: list[Chunk] = []
-        reasoning = delta.get("reasoning_content") or delta.get("reasoning")
-        streamed = (("thinking", Thinking(), reasoning), ("text", Text(), delta.get("content")))
-        for key, part, text in streamed:
-            if not text:
-                continue
-            new = key not in positions
-            positions.setdefault(key, len(positions))
-            chunks.append(Chunk(index=positions[key], part=part if new else None, text=text))
-        for call in delta.get("tool_calls") or []:
-            function = call.get("function") or {}
-            key = ("tool", call.get("index", 0))
-            if key not in positions:
-                positions[key] = len(positions)
-                started = ToolCall(id=call.get("id") or "", name=function.get("name") or "")
-                chunks.append(Chunk(index=positions[key], part=started))
-            if function.get("arguments"):
-                chunks.append(Chunk(index=positions[key], text=function["arguments"]))
-        if choice.get("finish_reason"):
-            reason = choice["finish_reason"]
-            chunks.append(Chunk(stop=self.stop_reasons.get(reason, StopReason.END_TURN)))
-        return chunks
+    @staticmethod
+    def structured(node: Any) -> tuple[Any, bool]:
+        """Return ``node`` with every object closed, and whether OpenAI can hold to it strictly.
+
+        Strict mode needs every object in the schema to require all of its properties.
+        """
+        if isinstance(node, list):
+            pairs = [OpenAI.structured(item) for item in node]
+            return [item for item, _ in pairs], all(strict for _, strict in pairs)
+        if not isinstance(node, dict):
+            return node, True
+        pairs = {key: OpenAI.structured(value) for key, value in node.items()}
+        closed = {key: pair[0] for key, pair in pairs.items()}
+        strict = all(pair[1] for pair in pairs.values())
+        if closed.get("type") == "object":
+            closed.setdefault("additionalProperties", False)
+            named = set(closed.get("properties", {}))
+            strict = strict and set(closed.get("required", [])) == named
+        return closed, strict
+
+    @staticmethod
+    def stop(reply: dict[str, Any]) -> StopReason:
+        """Return why a finished reply stopped, from its status and output."""
+        if reply.get("status") == "incomplete":
+            reason = (reply.get("incomplete_details") or {}).get("reason")
+            return StopReason.REFUSAL if reason == "content_filter" else StopReason.MAX_TOKENS
+        output = reply.get("output") or []
+        if any(item.get("type") == "function_call" for item in output):
+            return StopReason.TOOL_CALLS
+        parts = [part for item in output for part in item.get("content") or []]
+        if any(part.get("type") == "refusal" for part in parts):
+            return StopReason.REFUSAL
+        return StopReason.END_TURN
 
     @staticmethod
     def usage(raw: dict[str, Any]) -> Usage:
-        """Return the usage a Chat Completions usage object reports.
+        """Return the usage a Responses usage object reports.
 
-        Prompt tokens include cached ones, so cache reads and writes are taken out of the input.
+        Input tokens include cached ones, so cache reads and writes are taken out of the input.
         """
-        details = raw.get("prompt_tokens_details") or {}
+        details = raw.get("input_tokens_details") or {}
         cached = details.get("cached_tokens") or 0
         written = details.get("cache_write_tokens") or 0
         return Usage(
-            input_tokens=(raw.get("prompt_tokens") or 0) - cached - written,
-            output_tokens=raw.get("completion_tokens") or 0,
+            input_tokens=(raw.get("input_tokens") or 0) - cached - written,
+            output_tokens=raw.get("output_tokens") or 0,
             cache_read_tokens=cached,
             cache_write_tokens=written,
         )

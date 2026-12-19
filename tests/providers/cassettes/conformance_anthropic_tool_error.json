@@ -1,0 +1,233 @@
+[
+  {
+    "request": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Where is my order 12?"
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Use the tools to answer, and never ask the user for anything."
+        }
+      ],
+      "tools": [
+        {
+          "name": "order_status",
+          "description": "Look up where an order is.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "order_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "order_id"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        }
+      ]
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiBoDfeCkTsKMzoGXFaFZ\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":405,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":16,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}             }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01XLiTbqWZ7gx21Bh77T6Kov\",\"name\":\"order_status\",\"input\":{},\"caller\":{\"type\":\"direct\"}}       }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"order_id\\\": \\\"12\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0     }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":405,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":49,\"output_tokens_details\":{\"thinking_tokens\":0}}             }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"     }\n\n"
+  },
+  {
+    "request": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Where is my order 12?"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_01XLiTbqWZ7gx21Bh77T6Kov",
+              "name": "order_status",
+              "input": {
+                "order_id": "12"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01XLiTbqWZ7gx21Bh77T6Kov",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "ValueError: No order has the id '12'. An order's id is ORD- and its number in four digits: order 42 is ORD-0042."
+                }
+              ],
+              "is_error": true
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Use the tools to answer, and never ask the user for anything."
+        }
+      ],
+      "tools": [
+        {
+          "name": "order_status",
+          "description": "Look up where an order is.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "order_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "order_id"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        }
+      ]
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiBoDhsA4bhSDuWGgHbcn\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":508,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":2,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}      }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}       }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSrwYKEAgkGAI4AUIIdGhpbmtpbmcSDO6eL/gKfERttpDngRoMr+oLnth2qyJnV9TaIjDLtTBZFPnK7LSROL7z5xZcDcyGyd+1RPjwHIut2LBPfqtKtpvejsNIravBlKiMERMqzAXcw4w1EnuHBuOx2yHTZNvzDEj/bIqr6f/3rrJmb+K5kbNnFTAYyNZ4nQsWZvKObdqw8AmbwOU3nLTtStCZfh7pjGqc/XgTY9dDaWpSbo2fl2Or9b6YOkWdqf9UbvcwxLY5UDELZUEs/EL619pM82CcV3lVB8Ld+FGBz0TDDsRCXubRYwMYhx8XMETpvjiUEm3F1PV87t3QHPQJDWy2X6pOxNsV3AaYcoV9V38eu7laKE2rG0tvSVMqEHsoZYdvAuNgjF/32EIxN8CzMRE1+VzIHLVn5CW9b5LyGkWHPuApdi23i64gYGjWQ20zlLlGWTkjbwMuY8lg5sbDMXj+VZOjKdB0/6Qy3/VFiSUgBM19Z5ATg0NiBc9QP2t3ytiveRfdEM5QjeyQ7aOmu6nVP1/1EEdX6dA/jKGaP96N60lOAh8tSlKde3CSqaiUeeaIs+qybdgr8RM4j1dymrrLCMq85MY2WkJ7U6uBPd+zMhzm5DO2s9698VItEIxs/bNbau1LybpqyC7rRW6ndSQqVcsau96uWr47TVgnrn/ZZnxcAmjRM8k5kLCpAxF8D9H0xSIvecw7E878AOk0kmfte5+4YEbvp5nrLzagdm1RoJDiIUd3urEEB96K3JNAMFvsCfAGwP6pG0gva1xKpgDwXxWzLjtbM3b4G97NxO+DJHJRaVbAdBuS6nqCzxH08UzpAZ58gRqfb7ANCyAfxOzX74bpFtLFIq2c7qJWr/fk/zEbRjWLjutLGlZBP78V8uD25V8MB43tZP8OadAoyE7ytX+cOEKrsyk68owdA+KUYHavT5OC76jX/s6nUJ98JZT1evF55kJ6T++pLiI5uHSMCt2YTh3JmspKfW7E4dS/4GNejjCLXvkQikfMJZ/YupBSfhBfPkrmvbYczgToDNTln/mzbxbxOTXclyKGlT8bwHoCyqwrWU5gne37hzQt9RgB\"}  }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0            }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"The\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" system\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" u\"}               }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ses I\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Ds in the\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" form ORD-\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" plus a four-digit number\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\", so I\"}          }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"'ll look up \"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ORD-0012.\"}        }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01XEJ72ULsLjmgoKcq1BC4FA\",\"name\":\"order_status\",\"input\":{},\"caller\":{\"type\":\"direct\"}}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"order_id\\\": \\\"ORD-\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"0012\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}             }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2       }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":508,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":162,\"output_tokens_details\":{\"thinking_tokens\":71}}        }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"  }\n\n"
+  },
+  {
+    "request": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Where is my order 12?"
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_01XLiTbqWZ7gx21Bh77T6Kov",
+              "name": "order_status",
+              "input": {
+                "order_id": "12"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01XLiTbqWZ7gx21Bh77T6Kov",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "ValueError: No order has the id '12'. An order's id is ORD- and its number in four digits: order 42 is ORD-0042."
+                }
+              ],
+              "is_error": true
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQSrwYKEAgkGAI4AUIIdGhpbmtpbmcSDO6eL/gKfERttpDngRoMr+oLnth2qyJnV9TaIjDLtTBZFPnK7LSROL7z5xZcDcyGyd+1RPjwHIut2LBPfqtKtpvejsNIravBlKiMERMqzAXcw4w1EnuHBuOx2yHTZNvzDEj/bIqr6f/3rrJmb+K5kbNnFTAYyNZ4nQsWZvKObdqw8AmbwOU3nLTtStCZfh7pjGqc/XgTY9dDaWpSbo2fl2Or9b6YOkWdqf9UbvcwxLY5UDELZUEs/EL619pM82CcV3lVB8Ld+FGBz0TDDsRCXubRYwMYhx8XMETpvjiUEm3F1PV87t3QHPQJDWy2X6pOxNsV3AaYcoV9V38eu7laKE2rG0tvSVMqEHsoZYdvAuNgjF/32EIxN8CzMRE1+VzIHLVn5CW9b5LyGkWHPuApdi23i64gYGjWQ20zlLlGWTkjbwMuY8lg5sbDMXj+VZOjKdB0/6Qy3/VFiSUgBM19Z5ATg0NiBc9QP2t3ytiveRfdEM5QjeyQ7aOmu6nVP1/1EEdX6dA/jKGaP96N60lOAh8tSlKde3CSqaiUeeaIs+qybdgr8RM4j1dymrrLCMq85MY2WkJ7U6uBPd+zMhzm5DO2s9698VItEIxs/bNbau1LybpqyC7rRW6ndSQqVcsau96uWr47TVgnrn/ZZnxcAmjRM8k5kLCpAxF8D9H0xSIvecw7E878AOk0kmfte5+4YEbvp5nrLzagdm1RoJDiIUd3urEEB96K3JNAMFvsCfAGwP6pG0gva1xKpgDwXxWzLjtbM3b4G97NxO+DJHJRaVbAdBuS6nqCzxH08UzpAZ58gRqfb7ANCyAfxOzX74bpFtLFIq2c7qJWr/fk/zEbRjWLjutLGlZBP78V8uD25V8MB43tZP8OadAoyE7ytX+cOEKrsyk68owdA+KUYHavT5OC76jX/s6nUJ98JZT1evF55kJ6T++pLiI5uHSMCt2YTh3JmspKfW7E4dS/4GNejjCLXvkQikfMJZ/YupBSfhBfPkrmvbYczgToDNTln/mzbxbxOTXclyKGlT8bwHoCyqwrWU5gne37hzQt9RgB"
+            },
+            {
+              "type": "text",
+              "text": "The system uses IDs in the form ORD- plus a four-digit number, so I'll look up ORD-0012."
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01XEJ72ULsLjmgoKcq1BC4FA",
+              "name": "order_status",
+              "input": {
+                "order_id": "ORD-0012"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01XEJ72ULsLjmgoKcq1BC4FA",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Shipped on December 18, arriving December 22."
+                }
+              ],
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Use the tools to answer, and never ask the user for anything."
+        }
+      ],
+      "tools": [
+        {
+          "name": "order_status",
+          "description": "Look up where an order is.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "order_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "order_id"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        }
+      ]
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiBoDnFpq9ugvmEYHFQQf\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":691,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":7,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}    }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}           }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Your order 12 (\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ORD-0012) has\"}             }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" shipped.\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" It was\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" shipped on December 18 \"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"and is expected to arrive\"}        }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" December\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\" 22.\"}            }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0         }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":691,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":43,\"output_tokens_details\":{\"thinking_tokens\":0}}    }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"   }\n\n"
+  }
+]

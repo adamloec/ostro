@@ -1,27 +1,25 @@
-import json
+"""OpenAI's Responses API: the request body, the stream, and items that go back whole."""
+
 import os
 
-import httpx2
 import pytest
 
-from ostro.lib.exceptions import ProviderError
 from ostro.messages import (
-    File,
     Message,
+    Part,
     Role,
     StopReason,
     Text,
     Thinking,
     ToolCall,
     ToolResult,
-    Usage,
 )
 from ostro.providers import Effort, OpenAI, Prompt, ToolSpec
 
 
 @pytest.fixture
 def openai(recorded):
-    """Return a function giving an OpenAI provider that replays, or records, one cassette."""
+    """Return a function giving a Responses provider that replays, or records, one cassette."""
 
     def make(cassette: str) -> OpenAI:
         key = os.environ.get("OPENAI_API_KEY", "replayed")
@@ -33,191 +31,113 @@ def openai(recorded):
 
 
 @pytest.fixture
-def weather() -> ToolSpec:
+def city_id() -> ToolSpec:
     return ToolSpec(
-        name="weather",
-        description="Get the current weather in a city.",
+        name="city_id",
+        description="Find a city's id by its name.",
         parameters={
             "type": "object",
-            "properties": {"city": {"type": "string", "description": "The city's name."}},
-            "required": ["city"],
+            "properties": {"name": {"type": "string"}},
+            "required": ["name"],
+            "additionalProperties": False,
         },
     )
 
 
-async def test_a_text_reply_streams_into_a_text_part(openai, fold):
-    prompt = Prompt(
-        messages=[
-            Message(role=Role.SYSTEM, parts=[Text(text="Answer with one word.")]),
-            Message(role=Role.USER, parts=[Text(text="What is the capital of France?")]),
-        ],
-    )
-
-    reply = await fold(openai("text"), prompt)
-
-    assert "Paris" in "".join(part.text for part in reply.parts if isinstance(part, Text))
-    assert reply.stop is StopReason.END_TURN
-    assert reply.model is not None and reply.model.startswith("gpt-5.4-nano")
-    assert reply.usage is not None and reply.usage.output_tokens > 0
-
-
-async def test_a_tool_result_goes_back_and_the_model_answers_with_it(openai, fold, weather):
+def test_a_prompt_becomes_the_responses_body(city_id):
+    provider = OpenAI(model="gpt-5.4-nano", api_key="unused")
+    calling = ToolCall(id="call_1", name="city_id", arguments='{"name": "Paris"}')
     messages = [
-        Message(role=Role.SYSTEM, parts=[Text(text="Use tools when they help.")]),
-        Message(role=Role.USER, parts=[Text(text="What is the weather in Paris right now?")]),
+        Message(role=Role.SYSTEM, parts=[Text(text="Be brief.")]),
+        Message(role=Role.USER, parts=[Text(text="Find Paris.")]),
+        Message(role=Role.ASSISTANT, parts=[Thinking(text="Hmm."), calling]),
+        Message(role=Role.USER, parts=[ToolResult(call_id="call_1", content=[Text(text="42")])]),
+        Message(role=Role.SYSTEM, parts=[Text(text="Answer now.")]),
     ]
-    first = await fold(
-        openai("tool_call"), Prompt(messages=messages, tools=[weather]),
-    )
-    call = next(part for part in first.parts if isinstance(part, ToolCall))
-
-    assert first.stop is StopReason.TOOL_CALLS
-    assert call.name == "weather"
-    assert json.loads(call.arguments)["city"] == "Paris"
-
-    result = ToolResult(call_id=call.id, content=[Text(text="18C and sunny")])
-    messages += [first, Message(role=Role.USER, parts=[result])]
-    second = await fold(
-        openai("tool_result"), Prompt(messages=messages, tools=[weather]),
-    )
-
-    assert second.stop is StopReason.END_TURN
-    assert "18" in "".join(part.text for part in second.parts if isinstance(part, Text))
-
-
-async def test_reasoning_a_local_server_streams_arrives_as_thinking(fold):
-    stream = "".join(
-        f"data: {json.dumps(event)}\n\n"
-        for event in [
-            {"model": "qwen3", "choices": [{"delta": {"reasoning_content": "Two plus "}}]},
-            {"choices": [{"delta": {"reasoning_content": "two is four."}}]},
-            {"choices": [{"delta": {"content": "4"}, "finish_reason": "stop"}]},
-            {"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 7}},
-        ]
-    ) + "data: [DONE]\n\n"
-    transport = httpx2.MockTransport(lambda request: httpx2.Response(200, text=stream))
-    ollama = OpenAI(name="ollama", model="qwen3", base_url="http://localhost:11434/v1")
-    ollama.open(httpx2.AsyncClient(base_url=ollama.base_url, transport=transport))
-    prompt = Prompt(messages=[Message(role=Role.USER, parts=[Text(text="2+2?")])])
-
-    reply = await fold(ollama, prompt)
-
-    assert reply.parts == [Thinking(text="Two plus two is four."), Text(text="4")]
-    assert reply.usage == Usage(input_tokens=9, output_tokens=7)
-    assert reply.model == "qwen3"
-
-
-async def test_a_prompt_becomes_the_chat_completions_body():
-    provider = OpenAI(model="gpt-5.4-nano")
     prompt = Prompt(
-        messages=[
-            Message(role=Role.SYSTEM, parts=[Text(text="Be brief.")]),
-            Message(
-                role=Role.ASSISTANT,
-                parts=[
-                    Thinking(text="dropped"),
-                    ToolCall(id="call_1", name="weather", arguments='{"city": "Paris"}'),
-                ],
-            ),
-            Message(
-                role=Role.USER,
-                parts=[
-                    ToolResult(call_id="call_1", content=[Text(text="18C")]),
-                    Text(text="And this?"),
-                    File(media_type="image/png", data=b"\x89PNG"),
-                ],
-            ),
-        ],
+        messages=messages,
+        tools=[city_id],
+        use_tools=False,
         max_tokens=500,
+        effort=Effort.LOW,
+        show_thinking=True,
+        temperature=0.5,
+        stop_sequences=["END"],
     )
 
     body = provider.body(prompt)
 
-    assert body["messages"] == [
-        {"role": "system", "content": "Be brief."},
+    assert body["instructions"] == "Be brief."
+    assert body["input"] == [
+        {"role": "user", "content": [{"type": "input_text", "text": "Find Paris."}]},
         {
-            "role": "assistant",
-            "content": None,
-            "tool_calls": [
-                {
-                    "id": "call_1",
-                    "type": "function",
-                    "function": {"name": "weather", "arguments": '{"city": "Paris"}'},
-                },
-            ],
+            "type": "function_call",
+            "call_id": "call_1",
+            "name": "city_id",
+            "arguments": '{"name": "Paris"}',
         },
-        {"role": "tool", "tool_call_id": "call_1", "content": "18C"},
-        {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": "And this?"},
-                {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw=="}},
-            ],
-        },
+        {"type": "function_call_output", "call_id": "call_1", "output": "42"},
+        {"role": "developer", "content": [{"type": "input_text", "text": "Answer now."}]},
     ]
-    assert body["max_completion_tokens"] == 500
-    assert body["stream_options"] == {"include_usage": True}
-    assert "response_format" not in body
+    assert body["tools"][0]["strict"] is False and body["tool_choice"] == "none"
+    assert body["reasoning"] == {"effort": "low", "summary": "auto"}
+    assert (body["max_output_tokens"], body["store"]) == (500, False)
+    assert "stop" not in body and "temperature" not in body
 
 
-async def test_an_output_schema_becomes_the_response_format():
-    provider = OpenAI(model="gpt-5.4-nano")
-    schema = {"type": "object", "properties": {"city": {"type": "string"}}}
+def test_sampling_goes_only_without_an_effort():
+    provider = OpenAI(model="gpt-4.1-mini", api_key="unused")
     hello = Message(role=Role.USER, parts=[Text(text="hi")])
 
-    body = provider.body(Prompt(messages=[hello], output=schema))
+    body = provider.body(Prompt(messages=[hello], temperature=0.5, top_p=0.9))
 
-    assert body["response_format"] == {
-        "type": "json_schema",
-        "json_schema": {"name": "output", "schema": schema},
+    assert (body["temperature"], body["top_p"]) == (0.5, 0.9)
+
+
+def test_an_item_openai_streamed_goes_back_whole():
+    provider = OpenAI(model="gpt-5.4-nano", api_key="unused")
+    item = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "sealed"}
+    thinking = Thinking(text="", provider_data={"openai": {"item": item}})
+    reply = Message(role=Role.ASSISTANT, parts=[thinking, Text(text="Hi.")])
+
+    said = [{"type": "output_text", "text": "Hi."}]
+    assert provider.items(reply) == [
+        item,
+        {"type": "message", "role": "assistant", "content": said},
+    ]
+
+
+def test_a_schema_is_closed_and_strict_only_when_every_field_is_required():
+    required = {
+        "type": "object",
+        "properties": {"city": {"type": "string"}},
+        "required": ["city"],
     }
+    optional = {"type": "object", "properties": {"city": {"type": "string"}}}
+
+    closed, strict = OpenAI.structured(required)
+    _, loose = OpenAI.structured(optional)
+
+    assert closed["additionalProperties"] is False and strict
+    assert not loose
 
 
-async def test_an_error_status_raises_with_the_providers_message():
-    transport = httpx2.MockTransport(
-        lambda request: httpx2.Response(401, json={"error": {"message": "bad key"}}),
+async def test_a_reasoning_tool_call_streams_in_and_goes_back_whole(openai, fold, city_id):
+    provider = openai("reasoning_tool")
+    asking = Message(role=Role.USER, parts=[Text(text="Find the id of Paris with the tool.")])
+    prompt = Prompt(messages=[asking], tools=[city_id], effort=Effort.LOW)
+
+    reply = await fold(provider, prompt)
+    calls = [part for part in reply.parts if isinstance(part, ToolCall)]
+    results: list[Part] = [
+        ToolResult(call_id=call.id, content=[Text(text="city_042")]) for call in calls
+    ]
+    answer = await fold(
+        provider,
+        Prompt(messages=[asking, reply, Message(role=Role.USER, parts=results)], tools=[city_id]),
     )
-    provider = OpenAI(model="gpt-5.4-nano")
-    provider.open(httpx2.AsyncClient(base_url=provider.base_url, transport=transport))
-    hello = Message(role=Role.USER, parts=[Text(text="hi")])
-    prompt = Prompt(messages=[hello])
 
-    with pytest.raises(ProviderError, match="bad key") as raised:
-        async for _ in provider.stream(prompt):
-            pass
-
-    assert raised.value.context["status"] == 401
-
-
-
-def test_sampling_is_sent_and_caching_needs_nothing():
-    provider = OpenAI(model="gpt-5.4-nano")
-    hello = Message(role=Role.USER, parts=[Text(text="hi")])
-
-    body = provider.body(Prompt(messages=[hello], cache=True, temperature=0.2, top_p=0.9))
-
-    assert (body["temperature"], body["top_p"]) == (0.2, 0.9)
-    assert "cache_control" not in body
-
-
-def test_tools_off_keeps_them_and_asks_for_no_call():
-    provider = OpenAI(model="gpt-5.4-nano")
-    hello = Message(role=Role.USER, parts=[Text(text="hi")])
-    look = ToolSpec(name="look", description="Look.")
-
-    body = provider.body(Prompt(messages=[hello], tools=[look], use_tools=False))
-
-    assert [tool["function"]["name"] for tool in body["tools"]] == ["look"]
-    assert body["tool_choice"] == "none"
-
-
-def test_effort_is_left_out_of_a_request_with_tools():
-    provider = OpenAI(model="gpt-5.4-nano")
-    hello = Message(role=Role.USER, parts=[Text(text="hi")])
-    look = ToolSpec(name="look", description="Look.")
-
-    alone = provider.body(Prompt(messages=[hello], effort=Effort.LOW))
-    tooled = provider.body(Prompt(messages=[hello], tools=[look], effort=Effort.LOW))
-
-    assert alone["reasoning_effort"] == "low"
-    assert "reasoning_effort" not in tooled
+    assert reply.stop is StopReason.TOOL_CALLS and calls[0].arguments == '{"name":"Paris"}'
+    assert all("item" in part.provider_data["openai"] for part in reply.parts)
+    assert answer.stop is StopReason.END_TURN and "city_042" in answer.text
+    assert answer.usage is not None and answer.usage.output_tokens > 0

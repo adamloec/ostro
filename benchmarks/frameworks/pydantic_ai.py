@@ -9,7 +9,7 @@ from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models import Model as PydanticModel
 from pydantic_ai.models.anthropic import AnthropicModel
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
@@ -36,7 +36,7 @@ class PydanticAI(BaseFramework):
                     provider=AnthropicProvider(api_key=model.api_key, http_client=client),
                 )
                 if model.vendor == "anthropic"
-                else OpenAIChatModel(
+                else OpenAIResponsesModel(
                     model.name, provider=OpenAIProvider(api_key=model.api_key, http_client=client),
                 )
             )

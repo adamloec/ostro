@@ -23,7 +23,7 @@ from ostro.messages import (
     Usage,
 )
 from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, Price
+from ostro.providers.provider import BaseProvider, Capability, Price
 
 type AnthropicModel = Literal[
     "claude-fable-5",
@@ -59,7 +59,19 @@ class Anthropic(BaseProvider):
             sent; the agent still validates the answer against them.
         stop_reasons: Each Anthropic stop reason and the stop reason it means here.
         prices: Each Claude model's price, as ``scripts/model_lists.py`` last wrote it.
+        capabilities: What it supports, with its reference model, claude-haiku-5-5. Sampling is
+            not among them: the API version it writes against refuses it.
     """
+
+    capabilities: ClassVar[frozenset[Capability]] = frozenset(
+        {
+            Capability.STRUCTURED_OUTPUT,
+            Capability.EFFORT,
+            Capability.READABLE_THINKING,
+            Capability.STOP_SEQUENCES,
+            Capability.PROMPT_CACHE,
+        },
+    )
 
     version: ClassVar[str] = "2026-10-21"
     unenforced: ClassVar[frozenset[str]] = frozenset(

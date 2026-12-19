@@ -7,7 +7,7 @@ import pytest
 
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import Usage
-from ostro.providers import Anthropic, OpenAI, Price
+from ostro.providers import Anthropic, OpenAI, OpenAIChat, Price
 
 
 def answers(
@@ -115,7 +115,7 @@ def test_a_provider_takes_its_models_listed_price_unless_given_one():
 
     listed = Anthropic(model="claude-opus-5-5", api_key="k")
     chosen = Anthropic(model="claude-opus-5-5", api_key="k", price=given)
-    local = OpenAI(model="llama3", base_url="http://localhost:11434/v1")
+    local = OpenAIChat(model="llama3", base_url="http://localhost:11434/v1")
 
     assert listed.price == Anthropic.prices["claude-opus-5-5"]
     assert chosen.price == given

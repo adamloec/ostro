@@ -2,15 +2,18 @@
 
 from ostro.providers.anthropic import Anthropic, AnthropicModel
 from ostro.providers.openai import OpenAI, OpenAIModel
+from ostro.providers.openai_chat import OpenAIChat
 from ostro.providers.prompt import Effort, Prompt, Settings, ToolSpec
-from ostro.providers.provider import BaseProvider, Price
+from ostro.providers.provider import BaseProvider, Capability, Price
 
 __all__ = [
     "Anthropic",
     "AnthropicModel",
     "BaseProvider",
+    "Capability",
     "Effort",
     "OpenAI",
+    "OpenAIChat",
     "OpenAIModel",
     "Price",
     "Prompt",

@@ -1,0 +1,223 @@
+"""Conformance: every provider passes the same tests, each with its reference model.
+
+A provider lists what its API does natively in ``capabilities``. The offline tests check that
+a setting changes the request only where the provider lists it, and is left out where it does
+not. The recorded tests check, against each provider's real API, that every capability it lists
+works, and that a run of each kind finishes. A test of a capability a provider does not list is
+skipped for it. A new provider is ready when it passes all of them.
+"""
+
+import os
+from collections.abc import Callable
+from typing import ClassVar
+
+import pytest
+from pydantic import BaseModel
+
+from ostro import Agent, tool
+from ostro.messages import Message, Role, StopReason, Text, Thinking, ToolResult
+from ostro.providers import (
+    Anthropic,
+    BaseProvider,
+    Capability,
+    Effort,
+    OpenAI,
+    OpenAIChat,
+    Prompt,
+    Settings,
+    ToolSpec,
+)
+
+type Kind = type[Anthropic] | type[OpenAI] | type[OpenAIChat]
+"""A provider class under test."""
+
+
+class Report(BaseModel):
+    """A city's weather."""
+
+    city: str
+    celsius: int
+
+
+class Reference:
+    """The providers under test.
+
+    Attributes:
+        models: Each provider, its reference model, and the environment variable of its key.
+    """
+
+    models: ClassVar[dict[str, tuple[Kind, str, str]]] = {
+        "anthropic": (Anthropic, "claude-haiku-5-5", "ANTHROPIC_API_KEY"),
+        "openai": (OpenAI, "gpt-5.4-nano", "OPENAI_API_KEY"),
+        "openai_chat": (OpenAIChat, "gpt-4.1-mini", "OPENAI_API_KEY"),
+    }
+
+
+@tool
+async def city_id(name: str) -> str:
+    """Find a city's id by its name. A forecast takes the id, not the name."""
+    ids = {"paris": "city_042", "oslo": "city_007"}
+    if name.lower() not in ids:
+        raise ValueError(f"No city is named {name}")
+    return ids[name.lower()]
+
+
+@tool
+async def forecast(city: str) -> str:
+    """Get today's forecast for a city, by the id city_id returns."""
+    forecasts = {"city_042": "18C and sunny", "city_007": "-4C and snowing"}
+    if city not in forecasts:
+        raise ValueError(f"No city has the id {city}. Find it with city_id first.")
+    return forecasts[city]
+
+
+@tool
+async def order_status(order_id: str) -> str:
+    """Look up where an order is."""
+    if order_id != "ORD-0012":
+        raise ValueError(
+            f"No order has the id {order_id!r}. An order's id is ORD- and its number in four "
+            "digits: order 42 is ORD-0042.",
+        )
+    return "Shipped on December 18, arriving December 22."
+
+
+@pytest.fixture(params=list(Reference.models))
+def make(request, recorded) -> Callable[..., BaseProvider]:
+    """Return a function giving each provider, with its reference model, on one cassette.
+
+    Given a capability the provider does not list, it skips the test instead.
+    """
+    kind, model, variable = Reference.models[request.param]
+
+    def provider(test: str, needs: Capability | None = None) -> BaseProvider:
+        if needs is not None and needs not in kind.capabilities:
+            pytest.skip(f"{kind.__name__} does not list {needs}")
+        made = kind(model=model, api_key=os.environ.get(variable, "replayed"))
+        made.open(recorded(f"conformance_{request.param}_{test}", made.base_url))
+        return made
+
+    return provider
+
+
+@pytest.mark.parametrize(
+    ("capability", "settings"),
+    [
+        (Capability.EFFORT, {"effort": Effort.LOW}),
+        (Capability.READABLE_THINKING, {"show_thinking": True}),
+        (Capability.SAMPLING, {"temperature": 0.5, "top_p": 0.9}),
+        (Capability.STOP_SEQUENCES, {"stop_sequences": ["END"]}),
+        (Capability.STRUCTURED_OUTPUT, {"output": Report.model_json_schema()}),
+    ],
+)
+@pytest.mark.parametrize("name", list(Reference.models))
+def test_a_setting_changes_the_request_only_where_the_provider_lists_it(
+    name, capability, settings,
+):
+    kind, model, _ = Reference.models[name]
+    provider = kind(model=model, api_key="unused")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+    tools = [ToolSpec(name="look", description="Look.")]
+
+    plain = provider.body(Prompt(messages=[hello], tools=tools))
+    asked = provider.body(Prompt(messages=[hello], tools=tools, **settings))
+
+    assert (plain != asked) == (capability in provider.capabilities)
+
+
+async def test_a_reply_streams_text(make):
+    agent = Agent(provider=make("text"))
+
+    run = agent.stream("Reply with the single word: ready")
+    pieces = [piece async for piece in run]
+
+    assert any(isinstance(piece, Text) for piece in pieces)
+    assert "ready" in run.text.lower()
+
+
+async def test_tools_run_in_turn_until_the_answer(make):
+    agent = Agent(provider=make("tools"), tools=[city_id, forecast])
+
+    run = await agent.run("What is the weather in Paris today?")
+
+    assert "18" in run.text
+
+
+async def test_a_tool_error_reaches_the_model_and_it_replies(make):
+    agent = Agent(
+        provider=make("tool_error"),
+        instructions="Use the tools to answer, and never ask the user for anything.",
+        tools=[order_status],
+    )
+
+    run = await agent.run("Where is my order 12?")
+
+    failed = [
+        index
+        for index, message in enumerate(run.added)
+        for part in message.parts
+        if isinstance(part, ToolResult) and part.is_error
+    ]
+    assert failed and any(message.role is Role.ASSISTANT for message in run.added[failed[0]:])
+
+
+async def test_the_answer_fits_the_output_type(make):
+    agent = Agent(provider=make("output"), tools=[city_id, forecast], output=Report)
+
+    run = await agent.run("Report the weather in Oslo, by the city's name.")
+
+    assert run.output == Report(city="Oslo", celsius=-4)
+
+
+async def test_every_listed_setting_is_accepted_beside_tools(make):
+    provider = make("settings")
+    listed = provider.capabilities
+    settings = Settings(
+        max_tokens=4000,
+        effort=Effort.LOW if Capability.EFFORT in listed else None,
+        show_thinking=Capability.READABLE_THINKING in listed,
+        temperature=0.5 if Capability.SAMPLING in listed else None,
+        stop_sequences=["ZZZZ"] if Capability.STOP_SEQUENCES in listed else [],
+        cache=Capability.PROMPT_CACHE in listed,
+    )
+    agent = Agent(provider=provider, tools=[city_id, forecast], settings=settings)
+
+    run = await agent.run("What is the weather in Paris today?")
+
+    assert "18" in run.text
+
+
+async def test_thinking_shows_when_asked(make):
+    provider = make("thinking", Capability.READABLE_THINKING)
+    settings = Settings(effort=Effort.HIGH, show_thinking=True)
+    agent = Agent(provider=provider, settings=settings)
+
+    run = await agent.run(
+        "Three friends split a bill. Ana pays twice what Ben pays, Ben pays $6 more than Cal, "
+        "and together they pay $54. How much does each pay? Work it out step by step.",
+    )
+
+    thoughts = [part for part in run.added[-1].parts if isinstance(part, Thinking)]
+    assert any(thought.text for thought in thoughts)
+    assert "30" in run.text and "15" in run.text and "9" in run.text
+
+
+async def test_a_repeated_prompt_is_read_from_the_cache(make):
+    provider = make("cache", Capability.PROMPT_CACHE)
+    rules = " ".join(f"Rule {number}: answer plainly and briefly." for number in range(400))
+    agent = Agent(provider=provider, instructions=rules, settings=Settings(cache=True))
+
+    await agent.run("Reply with the single word: one")
+    again = await agent.run("Reply with the single word: one")
+
+    assert again.usage.cache_read_tokens > 0
+
+
+async def test_a_stop_sequence_ends_the_reply(make):
+    provider = make("stop", Capability.STOP_SEQUENCES)
+    agent = Agent(provider=provider, settings=Settings(stop_sequences=["7"]))
+
+    run = await agent.run("Count from 1 to 12, one number a line, and nothing else.")
+
+    assert "6" in run.text and "8" not in run.text
+    assert run.added[-1].stop in (StopReason.STOP_SEQUENCE, StopReason.END_TURN)

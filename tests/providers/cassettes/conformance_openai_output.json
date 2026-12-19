@@ -1,0 +1,287 @@
+[
+  {
+    "request": {
+      "model": "gpt-5.4-nano",
+      "input": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Report the weather in Oslo, by the city's name."
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "store": false,
+      "tools": [
+        {
+          "type": "function",
+          "name": "city_id",
+          "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "strict": false
+        },
+        {
+          "type": "function",
+          "name": "forecast",
+          "description": "Get today's forecast for a city, by the id city_id returns.",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "strict": false
+        }
+      ],
+      "text": {
+        "format": {
+          "type": "json_schema",
+          "name": "output",
+          "schema": {
+            "description": "A city's weather.",
+            "properties": {
+              "city": {
+                "type": "string"
+              },
+              "celsius": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "city",
+              "celsius"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "strict": true
+        }
+      }
+    },
+    "status": 200,
+    "body": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f7947dac87d1a29b4239de5d83db\",\"object\":\"response\",\"created_at\":1797715860,\"completed_at\":null,\"status\":\"in_progress\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":null,\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"auto\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f7947dac87d1a29b4239de5d83db\",\"object\":\"response\",\"created_at\":1797715860,\"completed_at\":null,\"status\":\"in_progress\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":null,\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"auto\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":2,\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"call_id\":\"call_ffbecf0028ba47c1b9bd232eee71147a\",\"name\":\"city_id\",\"arguments\":\"\",\"status\":\"in_progress\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":3,\"item_id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"output_index\":0,\"delta\":\"{\\\"\",\"obfuscation\":\"oLhoN2O8F0bpX8\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":4,\"item_id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"output_index\":0,\"delta\":\"name\",\"obfuscation\":\"9XlEO5jvhdNj\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":5,\"item_id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"output_index\":0,\"delta\":\"\\\":\\\"\",\"obfuscation\":\"Y3kE73v0jUznT\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":6,\"item_id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"output_index\":0,\"delta\":\"Os\",\"obfuscation\":\"12Ed8agCZHa1mF\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":7,\"item_id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"output_index\":0,\"delta\":\"lo\",\"obfuscation\":\"gNw6IcohIVqvfQ\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":8,\"item_id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"output_index\":0,\"delta\":\"\\\"}\",\"obfuscation\":\"lSC3c9d8F6ZNjd\"}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"sequence_number\":9,\"item_id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"output_index\":0,\"arguments\":\"{\\\"name\\\":\\\"Oslo\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":10,\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"call_id\":\"call_ffbecf0028ba47c1b9bd232eee71147a\",\"name\":\"city_id\",\"arguments\":\"{\\\"name\\\":\\\"Oslo\\\"}\",\"status\":\"completed\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":11,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f7947dac87d1a29b4239de5d83db\",\"object\":\"response\",\"created_at\":1797715860,\"completed_at\":1797715860,\"status\":\"completed\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[{\"type\":\"function_call\",\"id\":\"fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f\",\"call_id\":\"call_ffbecf0028ba47c1b9bd232eee71147a\",\"name\":\"city_id\",\"arguments\":\"{\\\"name\\\":\\\"Oslo\\\"}\",\"status\":\"completed\"}],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":{\"input_tokens\":127,\"input_tokens_details\":{\"cached_tokens\":0,\"cache_write_tokens\":0,\"cache_write_tokens_details\":{\"ttl_30m_tokens\":0,\"ttl_12h_tokens\":0}},\"output_tokens\":19,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":146},\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\n"
+  },
+  {
+    "request": {
+      "model": "gpt-5.4-nano",
+      "input": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Report the weather in Oslo, by the city's name."
+            }
+          ]
+        },
+        {
+          "type": "function_call",
+          "id": "fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f",
+          "call_id": "call_ffbecf0028ba47c1b9bd232eee71147a",
+          "name": "city_id",
+          "arguments": "{\"name\":\"Oslo\"}",
+          "status": "completed"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_ffbecf0028ba47c1b9bd232eee71147a",
+          "output": "city_007"
+        }
+      ],
+      "stream": true,
+      "store": false,
+      "tools": [
+        {
+          "type": "function",
+          "name": "city_id",
+          "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "strict": false
+        },
+        {
+          "type": "function",
+          "name": "forecast",
+          "description": "Get today's forecast for a city, by the id city_id returns.",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "strict": false
+        }
+      ],
+      "text": {
+        "format": {
+          "type": "json_schema",
+          "name": "output",
+          "schema": {
+            "description": "A city's weather.",
+            "properties": {
+              "city": {
+                "type": "string"
+              },
+              "celsius": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "city",
+              "celsius"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "strict": true
+        }
+      }
+    },
+    "status": 200,
+    "body": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f794de7087d19c262ce3f1d59a56\",\"object\":\"response\",\"created_at\":1797715861,\"completed_at\":null,\"status\":\"in_progress\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":null,\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"auto\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f794de7087d19c262ce3f1d59a56\",\"object\":\"response\",\"created_at\":1797715861,\"completed_at\":null,\"status\":\"in_progress\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":null,\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"auto\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":2,\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"call_id\":\"call_4a128ce5129446a4ae222ab1c0a0e80e\",\"name\":\"forecast\",\"arguments\":\"\",\"status\":\"in_progress\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":3,\"item_id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"output_index\":0,\"delta\":\"{\\\"\",\"obfuscation\":\"fEXYqusFY3hChS\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":4,\"item_id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"output_index\":0,\"delta\":\"city\",\"obfuscation\":\"auvafgRLkar6\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":5,\"item_id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"output_index\":0,\"delta\":\"\\\":\\\"\",\"obfuscation\":\"wZqdYpP04yblC\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":6,\"item_id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"output_index\":0,\"delta\":\"city\",\"obfuscation\":\"qa0Rzk9QB4Sx\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":7,\"item_id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"output_index\":0,\"delta\":\"_\",\"obfuscation\":\"lK6FNs4Zc2G9qzF\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":8,\"item_id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"output_index\":0,\"delta\":\"007\",\"obfuscation\":\"cQRqTcL9k1QHw\"}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"sequence_number\":9,\"item_id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"output_index\":0,\"delta\":\"\\\"}\",\"obfuscation\":\"tadh2skqpjd2V4\"}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"sequence_number\":10,\"item_id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"output_index\":0,\"arguments\":\"{\\\"city\\\":\\\"city_007\\\"}\"}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":11,\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"call_id\":\"call_4a128ce5129446a4ae222ab1c0a0e80e\",\"name\":\"forecast\",\"arguments\":\"{\\\"city\\\":\\\"city_007\\\"}\",\"status\":\"completed\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":12,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f794de7087d19c262ce3f1d59a56\",\"object\":\"response\",\"created_at\":1797715861,\"completed_at\":1797715861,\"status\":\"completed\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[{\"type\":\"function_call\",\"id\":\"fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678\",\"call_id\":\"call_4a128ce5129446a4ae222ab1c0a0e80e\",\"name\":\"forecast\",\"arguments\":\"{\\\"city\\\":\\\"city_007\\\"}\",\"status\":\"completed\"}],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":{\"input_tokens\":160,\"input_tokens_details\":{\"cached_tokens\":0,\"cache_write_tokens\":0,\"cache_write_tokens_details\":{\"ttl_30m_tokens\":0,\"ttl_12h_tokens\":0}},\"output_tokens\":20,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":180},\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\n"
+  },
+  {
+    "request": {
+      "model": "gpt-5.4-nano",
+      "input": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "input_text",
+              "text": "Report the weather in Oslo, by the city's name."
+            }
+          ]
+        },
+        {
+          "type": "function_call",
+          "id": "fc_0d9d12474e27ec40016b26f794ad3087d1adbc38a30446546f",
+          "call_id": "call_ffbecf0028ba47c1b9bd232eee71147a",
+          "name": "city_id",
+          "arguments": "{\"name\":\"Oslo\"}",
+          "status": "completed"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_ffbecf0028ba47c1b9bd232eee71147a",
+          "output": "city_007"
+        },
+        {
+          "type": "function_call",
+          "id": "fc_0d9d12474e27ec40016b26f795288487d1ae6ec480e9c01678",
+          "call_id": "call_4a128ce5129446a4ae222ab1c0a0e80e",
+          "name": "forecast",
+          "arguments": "{\"city\":\"city_007\"}",
+          "status": "completed"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_4a128ce5129446a4ae222ab1c0a0e80e",
+          "output": "-4C and snowing"
+        }
+      ],
+      "stream": true,
+      "store": false,
+      "tools": [
+        {
+          "type": "function",
+          "name": "city_id",
+          "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "strict": false
+        },
+        {
+          "type": "function",
+          "name": "forecast",
+          "description": "Get today's forecast for a city, by the id city_id returns.",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "strict": false
+        }
+      ],
+      "text": {
+        "format": {
+          "type": "json_schema",
+          "name": "output",
+          "schema": {
+            "description": "A city's weather.",
+            "properties": {
+              "city": {
+                "type": "string"
+              },
+              "celsius": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "city",
+              "celsius"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          },
+          "strict": true
+        }
+      }
+    },
+    "status": 200,
+    "body": "event: response.created\ndata: {\"type\":\"response.created\",\"sequence_number\":0,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f795578487d19e8aba7757701ada\",\"object\":\"response\",\"created_at\":1797715861,\"completed_at\":null,\"status\":\"in_progress\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":null,\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"auto\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\nevent: response.in_progress\ndata: {\"type\":\"response.in_progress\",\"sequence_number\":1,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f795578487d19e8aba7757701ada\",\"object\":\"response\",\"created_at\":1797715861,\"completed_at\":null,\"status\":\"in_progress\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":null,\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"auto\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"sequence_number\":2,\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"role\":\"assistant\",\"status\":\"in_progress\",\"content\":[],\"phase\":\"final_answer\"}}\n\nevent: response.content_part.added\ndata: {\"type\":\"response.content_part.added\",\"sequence_number\":3,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"\",\"annotations\":[],\"logprobs\":[]}}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":4,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"{\\\"\",\"logprobs\":[],\"obfuscation\":\"yz5oKZXOhTekL7\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":5,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"city\",\"logprobs\":[],\"obfuscation\":\"9VGoqRn63JTq\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":6,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"\\\":\\\"\",\"logprobs\":[],\"obfuscation\":\"LJ6iogMASiqEs\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":7,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"Os\",\"logprobs\":[],\"obfuscation\":\"C6ey1vQ7s6EWNL\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":8,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"lo\",\"logprobs\":[],\"obfuscation\":\"WO4jfeWbq3jezO\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":9,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"\\\",\\\"\",\"logprobs\":[],\"obfuscation\":\"YLgyOpMlj5cBr\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":10,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"c\",\"logprobs\":[],\"obfuscation\":\"MtkOUG72ZIRQ2EA\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":11,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"elsius\",\"logprobs\":[],\"obfuscation\":\"0CLzjlAtSJ\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":12,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"\\\":\",\"logprobs\":[],\"obfuscation\":\"0Vx6Z4XwwISPCO\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":13,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"-\",\"logprobs\":[],\"obfuscation\":\"CPTHysdOoIbrLo6\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":14,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"4\",\"logprobs\":[],\"obfuscation\":\"zEqOxlXnKkMz71Z\"}\n\nevent: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":15,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"delta\":\"}\",\"logprobs\":[],\"obfuscation\":\"NBbrjwVliQ27eOp\"}\n\nevent: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"sequence_number\":16,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"text\":\"{\\\"city\\\":\\\"Oslo\\\",\\\"celsius\\\":-4}\",\"logprobs\":[]}\n\nevent: response.content_part.done\ndata: {\"type\":\"response.content_part.done\",\"sequence_number\":17,\"item_id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"output_index\":0,\"content_index\":0,\"part\":{\"type\":\"output_text\",\"text\":\"{\\\"city\\\":\\\"Oslo\\\",\\\"celsius\\\":-4}\",\"annotations\":[],\"logprobs\":[]}}\n\nevent: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"sequence_number\":18,\"output_index\":0,\"item\":{\"type\":\"message\",\"id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"city\\\":\\\"Oslo\\\",\\\"celsius\\\":-4}\",\"annotations\":[],\"logprobs\":[]}],\"phase\":\"final_answer\"}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":19,\"response\":{\"input_transformations\":[],\"id\":\"resp_0d9d12474e27ec40016b26f795578487d19e8aba7757701ada\",\"object\":\"response\",\"created_at\":1797715861,\"completed_at\":1797715861,\"status\":\"completed\",\"background\":false,\"frequency_penalty\":0.0,\"presence_penalty\":0.0,\"moderation\":null,\"model\":\"gpt-5.4-nano-2026-03-17\",\"access_programs\":null,\"previous_response_id\":null,\"instructions\":null,\"output\":[{\"type\":\"message\",\"id\":\"msg_0d9d12474e27ec40016b26f795a21887d1bd82d445a0a0e4b4\",\"role\":\"assistant\",\"status\":\"completed\",\"content\":[{\"type\":\"output_text\",\"text\":\"{\\\"city\\\":\\\"Oslo\\\",\\\"celsius\\\":-4}\",\"annotations\":[],\"logprobs\":[]}],\"phase\":\"final_answer\"}],\"error\":null,\"incomplete_details\":null,\"tools\":[{\"type\":\"function\",\"name\":\"city_id\",\"description\":\"Find a city's id by its name. A forecast takes the id, not the name.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false},{\"type\":\"function\",\"name\":\"forecast\",\"description\":\"Get today's forecast for a city, by the id city_id returns.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"city\":{\"type\":\"string\"}},\"required\":[\"city\"],\"type\":\"object\"},\"output_schema\":null,\"strict\":false}],\"tool_choice\":\"auto\",\"parallel_tool_calls\":true,\"prompt_cache_key\":null,\"prompt_cache_retention\":\"24h\",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"output\",\"description\":null,\"schema\":{\"description\":\"A city's weather.\",\"properties\":{\"city\":{\"type\":\"string\"},\"celsius\":{\"type\":\"integer\"}},\"required\":[\"city\",\"celsius\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true},\"verbosity\":\"medium\"},\"top_p\":0.98,\"top_logprobs\":0,\"temperature\":1.0,\"reasoning\":{\"context\":\"current_turn\",\"effort\":\"none\",\"summary\":null,\"mode\":\"standard\"},\"user\":null,\"usage\":{\"input_tokens\":197,\"input_tokens_details\":{\"cached_tokens\":0,\"cache_write_tokens\":0,\"cache_write_tokens_details\":{\"ttl_30m_tokens\":0,\"ttl_12h_tokens\":0}},\"output_tokens\":19,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":216},\"tool_usage\":{\"image_gen\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0,\"input_tokens_details\":{\"text_tokens\":0,\"image_tokens\":0},\"output_tokens_details\":{\"image_tokens\":0,\"text_tokens\":0}},\"web_search\":{\"num_requests\":0}},\"safety_identifier\":null,\"store\":false,\"metadata\":{},\"max_output_tokens\":null,\"max_tool_calls\":null,\"service_tier\":\"default\",\"truncation\":\"disabled\",\"image\":{\"context_compression\":\"disabled\"}}}\n\n"
+  }
+]
