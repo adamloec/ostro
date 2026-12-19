@@ -119,19 +119,12 @@ class OpenAI(BaseProvider):
         Parts are numbered in the order they first appear: reasoning, text, then each tool call.
 
         Raises:
-            ProviderError: The API answered with an error status, or sent an error in the stream.
+            ProviderError: The API answered with an error status after any retries, or sent an
+                error in the stream.
         """
         headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         body = self.body(prompt)
-        async with self.client.stream(
-            "POST", "/chat/completions", json=body, headers=headers,
-        ) as response:
-            if response.status_code != 200:
-                await response.aread()
-                raise ProviderError(
-                    f"{self.name} answered {response.status_code}: {response.text}",
-                    context={"provider": self.name, "status": response.status_code},
-                )
+        async with self.send("/chat/completions", body, headers) as response:
             positions: dict[object, int] = {}
             named = False
             async for _, data in server_events(response.aiter_lines()):

@@ -5,17 +5,21 @@ an agent runs each tool call through ``RunTool``, which wrappers can watch, appr
 trim.
 """
 
+import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, overload
 
 from pydantic import BaseModel, ValidationError, create_model
 
 from ostro.kernel import Call
 from ostro.messages import File, Text, ToolCall, ToolResult
 from ostro.providers import ToolSpec
+
+type ToolFunction = Callable[..., Awaitable[str | list[Text | File]]]
+"""An async function a tool calls: it returns text, or text and file parts."""
 
 
 @dataclass(frozen=True)
@@ -26,16 +30,17 @@ class Tool:
         name: The name the model calls it by.
         description: What it does, for the model.
         parameters: The pydantic model its arguments validate against.
-        function: Called with the validated arguments as keywords; returns text, or text and
-            file parts.
+        function: Called with the validated arguments as keywords.
         takes_deps: Whether ``function`` also takes the run's dependencies, as ``deps``.
+        timeout_seconds: How long one call may run before it is stopped. None lets it run.
     """
 
     name: str
     description: str
     parameters: type[BaseModel]
-    function: Callable[..., Awaitable[str | list[Text | File]]]
+    function: ToolFunction
     takes_deps: bool = False
+    timeout_seconds: float | None = None
 
     def spec(self) -> ToolSpec:
         """Return the tool as a model sees it."""
@@ -48,8 +53,9 @@ class Tool:
     async def run(self, call: ToolCall, deps: Any = None) -> ToolResult:
         """Run the tool for one call.
 
-        Arguments that do not validate, and an exception the function raises, come back as an
-        error result the model can read, rather than raising.
+        Arguments that do not validate, a call that runs past ``timeout_seconds``, and an
+        exception the function raises come back as an error result the model can read, rather
+        than raising.
 
         Args:
             call: The model's call.
@@ -60,9 +66,13 @@ class Tool:
         except ValidationError as error:
             failure = Text(text=f"The arguments are invalid: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
+        keywords = {**dict(arguments), **({"deps": deps} if self.takes_deps else {})}
         try:
-            keywords = {**dict(arguments), **({"deps": deps} if self.takes_deps else {})}
-            output = await self.function(**keywords)
+            async with asyncio.timeout(self.timeout_seconds):
+                output = await self.function(**keywords)
+        except TimeoutError:
+            failure = Text(text=f"The tool ran past {self.timeout_seconds} seconds and was stopped")
+            return ToolResult(call_id=call.id, content=[failure], is_error=True)
         except Exception as error:
             failure = Text(text=f"{type(error).__name__}: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
@@ -70,14 +80,30 @@ class Tool:
         return ToolResult(call_id=call.id, content=content)
 
 
-def tool(function: Callable[..., Awaitable[str | list[Text | File]]]) -> Tool:
-    """Make a tool of an async function, used as a decorator: ``@tool``.
+@overload
+def tool(function: ToolFunction, /, *, timeout_seconds: float | None = None) -> Tool: ...
+
+
+@overload
+def tool(*, timeout_seconds: float | None = None) -> Callable[[ToolFunction], Tool]: ...
+
+
+def tool(
+    function: ToolFunction | None = None, /, *, timeout_seconds: float | None = None,
+) -> Tool | Callable[[ToolFunction], Tool]:
+    """Make a tool of an async function, used as ``@tool`` or ``@tool(timeout_seconds=30)``.
 
     The function's name names the tool and its docstring describes it to the model. Its
     parameters are the tool's arguments, validated by their annotations, with their defaults. To
     describe one, annotate it as ``Annotated[str, Field(description=...)]``. A parameter named
     ``deps`` is not an argument: it receives the dependencies the run was given.
+
+    Args:
+        function: The function, when used bare as ``@tool``.
+        timeout_seconds: How long one call may run before it is stopped. None lets it run.
     """
+    if function is None:
+        return lambda decorated: tool(decorated, timeout_seconds=timeout_seconds)
     signature = inspect.signature(function).parameters
     fields: dict[str, Any] = {
         name: (
@@ -89,7 +115,8 @@ def tool(function: Callable[..., Awaitable[str | list[Text | File]]]) -> Tool:
     }
     parameters = create_model(function.__name__, **fields)
     description = inspect.getdoc(function) or ""
-    return Tool(function.__name__, description, parameters, function, "deps" in signature)
+    takes_deps = "deps" in signature
+    return Tool(function.__name__, description, parameters, function, takes_deps, timeout_seconds)
 
 
 @dataclass(frozen=True)

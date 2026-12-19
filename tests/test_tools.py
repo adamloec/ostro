@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import replace
 from typing import Annotated
 
@@ -20,6 +21,13 @@ async def echo(
 async def greet(deps: dict[str, str], greeting: str) -> str:
     """Greet the user the run is for."""
     return f"{greeting}, {deps['user']}"
+
+
+@tool(timeout_seconds=0.01)
+async def stall(words: str) -> str:
+    """Take too long."""
+    await asyncio.sleep(5)
+    return words
 
 
 @tool
@@ -68,6 +76,14 @@ async def test_a_failing_function_comes_back_as_an_error_the_model_can_read():
     assert result == ToolResult(
         call_id="1", content=[Text(text="ValueError: the echo broke")], is_error=True,
     )
+
+
+async def test_a_call_past_its_timeout_is_stopped_and_comes_back_as_an_error():
+    result = await stall.run(ToolCall(id="1", name="stall", arguments='{"words": "hi"}'))
+
+    stopped = Text(text="The tool ran past 0.01 seconds and was stopped")
+    assert result == ToolResult(call_id="1", content=[stopped], is_error=True)
+    assert stall.timeout_seconds == 0.01 and echo.timeout_seconds is None
 
 
 async def test_tools_offered_in_a_scope_are_listed_for_that_run_alone(kernel):

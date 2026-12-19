@@ -107,19 +107,12 @@ class Anthropic(BaseProvider):
         Blocks this adapter does not model, such as server tool results, are skipped.
 
         Raises:
-            ProviderError: The API answered with an error status, or sent an error event.
+            ProviderError: The API answered with an error status after any retries, or sent
+                an error event.
         """
         headers = {"x-api-key": self.api_key, "anthropic-version": self.version}
         body = self.body(prompt)
-        async with self.client.stream(
-            "POST", "/v1/messages", json=body, headers=headers,
-        ) as response:
-            if response.status_code != 200:
-                await response.aread()
-                raise ProviderError(
-                    f"Anthropic answered {response.status_code}: {response.text}",
-                    context={"provider": self.name, "status": response.status_code},
-                )
+        async with self.send("/v1/messages", body, headers) as response:
             positions: dict[int, int] = {}
             usage = Usage()
             async for _, data in server_events(response.aiter_lines()):
