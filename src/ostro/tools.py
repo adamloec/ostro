@@ -10,7 +10,7 @@ import inspect
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from functools import partial
+from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import BaseModel, ConfigDict, create_model
@@ -53,11 +53,41 @@ class Tool:
     timeout_seconds: float | None = None
 
     def spec(self) -> ToolSpec:
-        """Return the tool as a model sees it."""
-        schema = self.parameters
-        if not isinstance(schema, dict):
-            schema = schema.model_json_schema(schema_generator=PromptSchema)
+        """Return the tool as a model sees it, its schema written once per parameters model."""
+        parameters = self.parameters
+        schema = parameters if isinstance(parameters, dict) else PromptSchema.of(parameters)
         return ToolSpec(name=self.name, description=self.description, parameters=schema)
+
+    @staticmethod
+    @lru_cache(maxsize=1024)
+    def of(function: ToolFunction | BlockingFunction, timeout_seconds: float | None) -> Tool:
+        """Return the tool of ``function``, made the first time it is asked for, as ``tool`` says.
+
+        A tool follows from its function's signature and docstring alone, and making one builds
+        a pydantic model for its parameters, so the same function and timeout give the same
+        tool. The 1,024 asked for most recently are kept.
+        """
+        signature = inspect.signature(function).parameters
+        fields: dict[str, Any] = {
+            name: (
+                Any if parameter.annotation is parameter.empty else parameter.annotation,
+                ... if parameter.default is parameter.empty else parameter.default,
+            )
+            for name, parameter in signature.items()
+            if name != "deps"
+        }
+        parameters = create_model(
+            function.__name__, __config__=ConfigDict(extra="forbid"), **fields,
+        )
+        description = inspect.getdoc(function) or ""
+        calls = (
+            function
+            if inspect.iscoroutinefunction(function)
+            else partial(asyncio.to_thread, function)
+        )
+        return Tool(
+            function.__name__, description, parameters, calls, "deps" in signature, timeout_seconds,
+        )
 
     def arguments(self, raw: str) -> dict[str, Any]:
         """Return a call's JSON arguments as keywords for the function.
@@ -130,6 +160,7 @@ def tool(
     An async function runs on the event loop. A plain one runs in a thread, so a call that
     blocks, such as a database driver's, holds up nothing else. A thread cannot be stopped: a
     plain function past its timeout runs on until it returns, and what it returns is dropped.
+    A function is made into a tool once: asking again gives the same tool.
 
     Args:
         function: The function, when used bare as ``@tool``.
@@ -137,26 +168,7 @@ def tool(
     """
     if function is None:
         return lambda decorated: tool(decorated, timeout_seconds=timeout_seconds)
-    signature = inspect.signature(function).parameters
-    fields: dict[str, Any] = {
-        name: (
-            Any if parameter.annotation is parameter.empty else parameter.annotation,
-            ... if parameter.default is parameter.empty else parameter.default,
-        )
-        for name, parameter in signature.items()
-        if name != "deps"
-    }
-    parameters = create_model(
-        function.__name__, __config__=ConfigDict(extra="forbid"), **fields,
-    )
-    description = inspect.getdoc(function) or ""
-    takes_deps = "deps" in signature
-    calls = (
-        function
-        if inspect.iscoroutinefunction(function)
-        else partial(asyncio.to_thread, function)
-    )
-    return Tool(function.__name__, description, parameters, calls, takes_deps, timeout_seconds)
+    return Tool.of(function, timeout_seconds)
 
 
 @dataclass(frozen=True)

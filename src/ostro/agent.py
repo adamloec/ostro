@@ -341,7 +341,7 @@ class Agent[T = str](BaseModel):
             lead = [Message(role=Role.SYSTEM, parts=[Text(text=briefing)])] if briefing else []
             adapter = TypeAdapter(self.output)
             typed = self.output is not str
-            schema = adapter.json_schema(schema_generator=PromptSchema) if typed else None
+            schema = PromptSchema.of(self.output) if typed else None
             validate = adapter.validate_python if schema is None else adapter.validate_json
             if self.store is not None and run.session is not None:
                 loading = durability.load(run) if durability else self.store.load(run.session)

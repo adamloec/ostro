@@ -18,9 +18,21 @@ from functools import partial
 from pathlib import Path
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import BaseModel, ConfigDict, Field
 
 from ostro.tools import Tool
+
+
+class SkillFile(BaseModel):
+    """What the ``skill`` tool is asked for: a skill, and one file in its folder."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(description="The skill's name.")
+    file: str = Field(
+        default="SKILL.md",
+        description="A file in the skill's folder, which its SKILL.md may point to.",
+    )
 
 
 class Skill(BaseModel):
@@ -64,20 +76,8 @@ class Skill(BaseModel):
     @staticmethod
     def tool(skills: Sequence[Skill]) -> Tool:
         """Return the ``skill`` tool, which reads ``skills`` and the files in their folders."""
-        parameters = create_model(
-            "skill",
-            __config__=ConfigDict(extra="forbid"),
-            name=(str, Field(description="The skill's name.")),
-            file=(
-                str,
-                Field(
-                    default="SKILL.md",
-                    description="A file in the skill's folder, which its SKILL.md may point to.",
-                ),
-            ),
-        )
         description = "Read a skill's instructions, or another file in its folder."
-        return Tool("skill", description, parameters, partial(Skill.read, skills))
+        return Tool("skill", description, SkillFile, partial(Skill.read, skills))
 
     @staticmethod
     async def read(skills: Sequence[Skill], name: str, file: str = "SKILL.md") -> str:

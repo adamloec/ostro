@@ -80,6 +80,15 @@ async def test_a_tools_schema_is_closed_and_has_no_titles():
     assert refused.is_error
 
 
+def test_a_function_is_made_into_a_tool_once():
+    async def look(city: str) -> str:
+        """Look at a city."""
+        return city
+
+    assert tool(look) is tool(look)
+    assert tool(look) is not tool(look, timeout_seconds=5)
+
+
 async def test_a_tool_takes_the_runs_deps_which_the_model_never_sees():
     call = ToolCall(id="1", name="greet", arguments='{"greeting": "Hello"}')
 

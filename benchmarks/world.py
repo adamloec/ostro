@@ -9,6 +9,7 @@ handful are decoys no task needs, so a model has to pick among many.
 import itertools
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import cache
 from typing import ClassVar
 
 
@@ -257,8 +258,12 @@ class World:
         ]
 
     @staticmethod
+    @cache
     def document(size: int, code: str) -> str:
-        """Return a document of about ``size`` characters, with the reset code near its end."""
+        """Return a document of about ``size`` characters, with the reset code near its end.
+
+        Each is written once: a tool reading it costs what reading a stored document would.
+        """
         sentences = itertools.cycle(
             [
                 "The router keeps its settings when the power fails.",
@@ -269,12 +274,14 @@ class World:
                 "Logs are kept for thirty days, then deleted.",
             ],
         )
+        fact = f"The reset code for the X200 router is {code}."
         text: list[str] = []
-        while sum(len(line) + 1 for line in text) < size * 0.9:
-            text.append(next(sentences))
-        text.append(f"The reset code for the X200 router is {code}.")
-        while sum(len(line) + 1 for line in text) < size:
-            text.append(next(sentences))
+        length, told = 0, False
+        while length < size:
+            line = next(sentences) if told or length < size * 0.9 else fact
+            told = told or line == fact
+            text.append(line)
+            length += len(line) + 1
         return " ".join(text)
 
     @staticmethod
