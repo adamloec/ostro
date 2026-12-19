@@ -1,15 +1,17 @@
 """Tools — functions a model can call, and the calls that list and run them.
 
-A plugin offers tools by wrapping ``ListTools``; an agent runs each tool call through
-``RunTool``, which wrappers can watch, approve, refuse or trim.
+``@tool`` makes a tool of an async function. A plugin offers tools by wrapping ``ListTools``;
+an agent runs each tool call through ``RunTool``, which wrappers can watch, approve, refuse or
+trim.
 """
 
+import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, create_model
 
 from ostro.kernel import Call
 from ostro.messages import File, Text, ToolCall, ToolResult
@@ -24,13 +26,14 @@ class Tool:
         name: The name the model calls it by.
         description: What it does, for the model.
         parameters: The pydantic model its arguments validate against.
-        function: Called with the validated arguments; returns text, or text and file parts.
+        function: Called with the validated arguments as keywords; returns text, or text and
+            file parts.
     """
 
     name: str
     description: str
     parameters: type[BaseModel]
-    function: Callable[[Any], Awaitable[str | list[Text | File]]]
+    function: Callable[..., Awaitable[str | list[Text | File]]]
 
     def spec(self) -> ToolSpec:
         """Return the tool as a model sees it."""
@@ -52,12 +55,30 @@ class Tool:
             failure = Text(text=f"The arguments are invalid: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
         try:
-            output = await self.function(arguments)
+            output = await self.function(**dict(arguments))
         except Exception as error:
             failure = Text(text=f"{type(error).__name__}: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
         content: list[Text | File] = [Text(text=output)] if isinstance(output, str) else output
         return ToolResult(call_id=call.id, content=content)
+
+
+def tool(function: Callable[..., Awaitable[str | list[Text | File]]]) -> Tool:
+    """Make a tool of an async function, used as a decorator: ``@tool``.
+
+    The function's name names the tool and its docstring describes it to the model. Its
+    parameters are the tool's arguments, validated by their annotations, with their defaults. To
+    describe one, annotate it as ``Annotated[str, Field(description=...)]``.
+    """
+    fields: dict[str, Any] = {
+        name: (
+            Any if parameter.annotation is parameter.empty else parameter.annotation,
+            ... if parameter.default is parameter.empty else parameter.default,
+        )
+        for name, parameter in inspect.signature(function).parameters.items()
+    }
+    parameters = create_model(function.__name__, **fields)
+    return Tool(function.__name__, inspect.getdoc(function) or "", parameters, function)
 
 
 @dataclass(frozen=True)

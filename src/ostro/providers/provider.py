@@ -16,10 +16,11 @@ from ostro.providers.prompt import Prompt
 class BaseProvider(BaseModel, ABC):
     """Base for a model provider adapter: its settings, and how it talks to its API.
 
-    A provider is configured like any pydantic model, and ``open`` gives it the HTTP client it
-    sends with. It translates a ``Prompt`` into its API's request and the streamed reply into
-    ``Chunk`` objects, which ``Message.absorb`` folds. Its plugin opens it and registers
-    ``answer`` for ``ProviderFor``, so the agent loop finds it by name.
+    A provider is configured like any pydantic model. ``open`` gives it the HTTP client it sends
+    with; one never opened opens its own on first use and keeps it. It translates a ``Prompt``
+    into its API's request and the streamed reply into ``Chunk`` objects, which
+    ``Message.absorb`` folds. Its plugin opens it and registers ``answer`` for ``ProviderFor``,
+    so an agent finds it by name.
     """
 
     name: str = Field(
@@ -32,14 +33,8 @@ class BaseProvider(BaseModel, ABC):
 
     @property
     def client(self) -> httpx2.AsyncClient:
-        """The HTTP client ``open`` gave it.
-
-        Raises:
-            RuntimeError: The provider has not been opened.
-        """
-        if self._client is None:
-            raise RuntimeError(f"Open the {self.name} provider before streaming from it")
-        return self._client
+        """The HTTP client it sends with: the one ``open`` gave it, or one opened on first use."""
+        return self._client or self.open()
 
     def open(self, client: httpx2.AsyncClient | None = None) -> httpx2.AsyncClient:
         """Give the provider the HTTP client it sends with, and return it for the caller to close.
