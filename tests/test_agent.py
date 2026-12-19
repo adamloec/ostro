@@ -13,7 +13,7 @@ from typing import Annotated, Any
 import pytest
 from pydantic import BaseModel, Field
 
-from ostro import Agent, tool
+from ostro import Agent, MemoryStore, tool
 from ostro.kernel import BasePlugin, Context, NoConfig
 from ostro.lib.exceptions import OutputError
 from ostro.messages import (
@@ -280,6 +280,43 @@ async def test_no_fitting_answer_within_max_turns_raises(weather):
 
     with pytest.raises(OutputError, match="No answer fit Report within 2 turns"):
         await reporter.run("Report on Paris.")
+
+
+async def test_a_session_goes_on_from_what_its_store_holds(weather):
+    agent, provider = weather(answering("Hello."), answering("Hello again."))
+    keeper = agent.model_copy(update={"store": MemoryStore()})
+
+    first = await keeper.run("Hi.", session="ada")
+    second = await keeper.run("Hi again.", session="ada")
+
+    assert second.history == first.added
+    assert provider.prompts[1].messages == [*first.added, asking("Hi again.")]
+    assert await keeper.store.load("ada") == second.messages
+
+
+async def test_each_message_is_kept_as_soon_as_it_completes(weather):
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    agent, _ = weather(calling(looking), answering("Ok."))
+    store = MemoryStore()
+    keeper = agent.model_copy(update={"store": store})
+    kept_when_called: list[Message] = []
+
+    async for piece in keeper.stream("Find Paris.", session="ada"):
+        if isinstance(piece, ToolCall):
+            kept_when_called = await store.load("ada")
+
+    assert [message.role for message in kept_when_called] == [Role.USER, Role.ASSISTANT]
+    assert len(await store.load("ada")) == 4
+
+
+async def test_a_session_needs_a_store_and_takes_no_history(weather):
+    agent, _ = weather(answering("Ok."))
+    keeper = agent.model_copy(update={"store": MemoryStore()})
+
+    with pytest.raises(ValueError, match="needs an agent with a store"):
+        agent.stream("Hi.", session="ada")
+    with pytest.raises(ValueError, match="takes no history"):
+        keeper.stream("Hi.", session="ada", history=[asking("Before.")])
 
 
 async def test_instructions_go_first_as_a_system_message(weather):

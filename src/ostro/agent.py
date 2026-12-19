@@ -12,12 +12,13 @@ from ostro.kernel import Kernel
 from ostro.lib.exceptions import OutputError
 from ostro.messages import Message, Part, Role, StopReason, Text, Thinking, ToolCall, Usage
 from ostro.providers import BaseProvider, Effort, Prompt
+from ostro.stores import BaseStore
 from ostro.tools import ListTools, RunTool, Tool
 
 
 @dataclass
 class Run[T]:
-    """One run of an agent: the conversation it went on from, what it added, and its answer.
+    """One run of an agent: what it was asked and given, what it added, and its answer.
 
     A run from ``Agent.stream`` goes as you iterate it. It yields each piece of text and
     reasoning as the model writes it, each tool call as the model makes it, and each tool result
@@ -25,19 +26,33 @@ class Run[T]:
     ``Agent.run`` returns a run that is done.
 
     Attributes:
-        history: The messages the run went on from.
+        prompt: What the user asked.
+        history: The messages the run went on from: those given, or the session's.
+        deps: What the tools were given, such as a database or the user.
+        session: The session the run belongs to, whose store keeps what it adds.
+        store: The store of the session.
         added: The prompt, each reply, and after a reply that called tools, their results.
         parts: What the run yields as it goes.
         output: The final answer as the agent's output type, set when the run is done.
     """
 
-    history: list[Message]
-    added: list[Message]
+    prompt: str
+    history: list[Message] = field(default_factory=list)
+    deps: Any = None
+    session: str | None = None
+    store: BaseStore | None = field(default=None, repr=False)
+    added: list[Message] = field(default_factory=list)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
 
     def __aiter__(self) -> AsyncIterator[Part]:
         return self.parts
+
+    async def add(self, message: Message) -> None:
+        """Add a message the run produced, and keep it in the session's store at once."""
+        self.added.append(message)
+        if self.store is not None and self.session is not None:
+            await self.store.append(self.session, [message])
 
     @property
     def messages(self) -> list[Message]:
@@ -59,8 +74,9 @@ class Agent[T = str](BaseModel):
     """An agent: a provider and the model it asks for, instructions, tools, and the run loop.
 
     ``T`` is the type of its final answer: ``str`` unless ``output`` names another. It keeps no
-    state between runs: pass one run's ``messages`` as the next one's ``history`` to go on with
-    a conversation. Each run happens in its own scope of a kernel. Given none, a run
+    state between runs. To go on with a conversation, pass one run's ``messages`` as the next
+    one's ``history``, or give the agent a ``store`` and each run the same ``session``. Each run
+    happens in its own scope of a kernel. Given none, a run
     makes a private kernel, so an agent needs nothing but its provider. Given a host's kernel, it
     also reaches the tools and wrappers the plugins offer. For a different loop, subclass it and
     override ``loop``.
@@ -90,12 +106,18 @@ class Agent[T = str](BaseModel):
         "constrain output to a schema is asked to; an answer that does not fit goes back to the "
         "model with the validation error, within max_turns.",
     )
+    store: BaseStore | None = Field(
+        default=None,
+        description="Where sessions are kept. A run given a session goes on from what the store "
+        "holds for it, and adds each message to it as the message completes.",
+    )
 
     def stream(
         self,
         prompt: str,
         *,
         history: Sequence[Message] = (),
+        session: str | None = None,
         deps: Any = None,
         kernel: Kernel | None = None,
     ) -> Run[T]:
@@ -104,13 +126,19 @@ class Agent[T = str](BaseModel):
         Args:
             prompt: What the user asks.
             history: The conversation to go on from, such as an earlier run's ``messages``.
+            session: The session to go on with, kept in the agent's ``store``, in place of a
+                history.
             deps: What the tools need from the caller, such as a database or the user, given to
                 each tool that takes ``deps`` and to ``RunTool`` wrappers.
             kernel: The kernel to run in, for what its plugins offer. None runs in a private one.
+
+        Raises:
+            ValueError: A session was given to an agent with no store, or with a history.
         """
-        added = [Message(role=Role.USER, parts=[Text(text=prompt)])]
-        run: Run[T] = Run(history=list(history), added=added)
-        run.parts = self.loop(run, deps, kernel)
+        if session is not None and (self.store is None or history):
+            raise ValueError("A session needs an agent with a store, and takes no history")
+        run: Run[T] = Run(prompt, list(history), deps, session, self.store)
+        run.parts = self.loop(run, kernel)
         return run
 
     async def run(
@@ -118,6 +146,7 @@ class Agent[T = str](BaseModel):
         prompt: str,
         *,
         history: Sequence[Message] = (),
+        session: str | None = None,
         deps: Any = None,
         kernel: Kernel | None = None,
     ) -> Run[T]:
@@ -126,15 +155,16 @@ class Agent[T = str](BaseModel):
         It takes the same arguments as ``stream``.
 
         Raises:
+            ValueError: A session was given to an agent with no store, or with a history.
             ProviderError: The provider refused the request or broke off a reply.
             OutputError: No answer fit the output type within ``max_turns``.
         """
-        run = self.stream(prompt, history=history, deps=deps, kernel=kernel)
+        run = self.stream(prompt, history=history, session=session, deps=deps, kernel=kernel)
         async for _ in run:
             pass
         return run
 
-    async def loop(self, run: Run[T], deps: Any, kernel: Kernel | None) -> AsyncGenerator[Part]:
+    async def loop(self, run: Run[T], kernel: Kernel | None) -> AsyncGenerator[Part]:
         """Run the model until it answers, yielding what happens as it happens.
 
         Each reply streams as text and thinking parts holding just what each chunk added. A
@@ -144,9 +174,9 @@ class Agent[T = str](BaseModel):
         answer, validated as ``output``; one that does not fit goes back with the error.
 
         Args:
-            run: The run to drive. Each reply and each message of tool results joins its
-                ``added`` as it completes, and its ``output`` is set at the end.
-            deps: The dependencies each tool call is run with.
+            run: The run to drive. A session's history is loaded into it first. The prompt,
+                each reply and each message of tool results are added as they complete, and its
+                ``output`` is set at the end.
             kernel: The kernel to run in. None runs in a private one, closed when the run ends.
 
         Raises:
@@ -162,6 +192,9 @@ class Agent[T = str](BaseModel):
             adapter = TypeAdapter(self.output)
             schema = None if self.output is str else adapter.json_schema()
             validate = adapter.validate_python if schema is None else adapter.validate_json
+            if run.store is not None and run.session is not None:
+                run.history = await run.store.load(run.session)
+            await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
             for _ in range(self.max_turns):
                 transcript = [*lead, *run.history, *run.added]
                 prompt = Prompt(messages=transcript, tools=specs, effort=self.effort, output=schema)
@@ -172,21 +205,23 @@ class Agent[T = str](BaseModel):
                     piece = reply.parts[chunk.index] if opened or chunk.text else None
                     if isinstance(piece, Text | Thinking):
                         yield type(piece)(text=opened + chunk.text)
-                run.added.append(reply)
+                await run.add(reply)
                 calls = [part for part in reply.parts if isinstance(part, ToolCall)]
                 if reply.stop is not StopReason.TOOL_CALLS or not calls:
                     try:
                         run.output = validate(run.text)
                     except ValidationError as error:
                         retry = Text(text=f"The answer does not fit the output schema. {error}")
-                        run.added.append(Message(role=Role.USER, parts=[retry]))
+                        await run.add(Message(role=Role.USER, parts=[retry]))
                         continue
                     return
                 for call in calls:
                     yield call
-                runs = [RunTool(call, tools.get(call.name), deps) for call in calls]
-                results = await asyncio.gather(*(ctx.call(run, RunTool.execute) for run in runs))
-                run.added.append(Message(role=Role.USER, parts=list(results)))
+                requests = [RunTool(call, tools.get(call.name), run.deps) for call in calls]
+                results = await asyncio.gather(
+                    *(ctx.call(request, RunTool.execute) for request in requests),
+                )
+                await run.add(Message(role=Role.USER, parts=list(results)))
                 for result in results:
                     yield result
             if schema is not None:
