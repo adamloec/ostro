@@ -9,8 +9,7 @@ stay in place until it ends.
 """
 
 import inspect
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager
+from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, Self, cast, overload
 
@@ -123,7 +122,7 @@ class Context:
         if self._disposed:
             raise ContextDisposedError()
         owner = self._owner
-        if owner is not None and service not in owner.provides:
+        if self._parent is None and owner is not None and service not in owner.provides:
             plugin = type(owner).__qualname__
             raise UndeclaredServiceError(
                 f"{plugin} provided {service.__name__} without listing it in provides",
@@ -265,47 +264,20 @@ class Context:
                 return cast(R, answer)
         return None
 
-    def scope(self, owner: BasePlugin | None = None) -> Context:
+    def scope(self) -> Context:
         """Open a child scope, disposed on its own or with this context.
 
         The outermost scope of a run holds the kernel's current generation until it is
         disposed. Use it as ``async with ctx.scope() as run:`` so it ends with the block.
-
-        Args:
-            owner: The plugin applied in the scope, held to what it declares as a kernel
-                plugin is. None for a run's own scope.
 
         Raises:
             ContextDisposedError: The context is already disposed.
         """
         if self._disposed:
             raise ContextDisposedError()
-        child = Context(self._kernel, owner=owner, parent=self)
+        child = Context(self._kernel, owner=self._owner, parent=self)
         self._children.append(child)
         return child
-
-    @asynccontextmanager
-    async def applying(self, plugins: Sequence[BasePlugin]) -> AsyncGenerator[Context]:
-        """Open a scope with a copy of each plugin applied, and a run's scope inside them all.
-
-        Each plugin gets a scope of its own inside the last one's, so their handlers wrap in
-        list order, a later plugin finds what an earlier one provides, and runs never share a
-        plugin's state. Everything closes, innermost first, when the block ends.
-
-        Yields:
-            The run's scope, innermost.
-
-        Raises:
-            ServiceUnavailableError: A plugin did not provide a service it lists in provides.
-            UndeclaredServiceError: A plugin provided or asked for a service it does not list.
-        """
-        async with AsyncExitStack() as stack:
-            outer = self
-            for plugin in plugins:
-                copy = plugin.model_copy()
-                outer = await stack.enter_async_context(outer.scope(copy))
-                await copy.activate(outer)
-            yield await stack.enter_async_context(outer.scope())
 
     async def dispose(self) -> None:
         """Dispose the child scopes, run every recorded undo, newest first, and end the run.

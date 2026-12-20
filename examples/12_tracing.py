@@ -2,15 +2,15 @@
 
     ANTHROPIC_API_KEY=... uv run examples/12_tracing.py
 
-Load ``Tracing`` into a kernel the application keeps, and each run in it is an ``invoke_agent`` span
-holding a ``chat`` span per reply and an ``execute_tool`` span per tool call, described as
-OpenTelemetry's GenAI conventions say: models, settings, tokens, cost, finish reasons, errors, and
-how long each reply took to its first chunk. Each reply is also counted in the conventions' metrics:
-its duration, time to first chunk and tokens, and its cost in ``ostro.client.inference.cost``. Ostro
-uses only the OpenTelemetry API (``ostro[opentelemetry]``); the application sets up the SDK and its
-exporters. This one prints a line per span as it ends, and the metrics' totals at the end; a real
-setup sends both to a backend with ``OTLPSpanExporter`` and ``OTLPMetricExporter`` instead.
-``Tracing(content=True)`` also records what was said.
+Load ``Tracing`` into the kernel, and each run is an ``invoke_agent`` span holding a ``chat``
+span per reply and an ``execute_tool`` span per tool call, described as OpenTelemetry's GenAI
+conventions say: models, settings, tokens, cost, finish reasons, errors, and how long each reply
+took to its first chunk. Each reply is also counted in the conventions' metrics: its duration,
+time to first chunk and tokens, and its cost in ``ostro.client.inference.cost``. Ostro uses only
+the OpenTelemetry API (``ostro[opentelemetry]``); the application sets up the SDK and its
+exporters. This one prints a line per span as it ends, and the metrics' totals at the end; a
+real setup sends both to a backend with ``OTLPSpanExporter`` and ``OTLPMetricExporter``
+instead. ``Tracing(content=True)`` also records what was said.
 """
 
 import asyncio

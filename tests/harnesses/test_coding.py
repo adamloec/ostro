@@ -45,17 +45,6 @@ async def test_every_run_gets_the_prompt_agents_md_skills_and_tools(kernel, repo
     ]
 
 
-async def test_named_after_a_workspace_on_an_agent_the_harness_needs_no_kernel(repo, tmp_path):
-    reading = ToolCall(id="1", name="read", arguments='{"path": "src/tax.py"}')
-    provider = Scripted(replies=[calling(reading), answering("RATE is 0.2.")])
-    agent = Agent(provider=provider, plugins=[LocalWorkspace(root=tmp_path), Coding()])
-
-    run = await agent.run("What is RATE?")
-
-    read = ToolResult(call_id="1", content=[Text(text="     1\tRATE = 0.2")])
-    assert run.added[2].parts == [read]
-
-
 async def test_read_mode_lets_the_harness_read_but_not_change_anything(kernel, repo, tmp_path):
     await repo()
     await kernel.load(Approvals(mode=ApprovalMode.READ))

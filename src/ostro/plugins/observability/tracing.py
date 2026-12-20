@@ -63,7 +63,7 @@ class Tracing(BasePlugin):
     a tool call's activity likewise runs under the call's span, and the run's own steps under the
     run's. A durable reply arrives whole, so it has no time to its first chunk; it is timed on
     the workflow's clock, and counted once, not again when the workflow replays. To trace a
-    durable run, name it in the run's plugins beside ``Temporal``, give the client Temporal's
+    durable run, load it in the workflow's kernel beside ``Temporal``, give the client Temporal's
     ``OpenTelemetryPlugin``, and make spans with a provider from Temporal's
     ``create_tracer_provider``, which keeps spans made in a workflow from repeating when the
     workflow replays.

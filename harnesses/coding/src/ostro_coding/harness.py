@@ -17,10 +17,10 @@ from ostro.tools import ListTools, Tool
 class Coding(BasePlugin):
     """A coding harness: tools that read, search, change and run what is in a workspace.
 
-    Applied after a workspace, it gives each run its tools, its skills, and its prompt ahead of the
-    agent's own instructions, then the workspace's ``AGENTS.md`` when there is one. Every path is
-    relative to the workspace's root, and glob and grep refuse one that leads outside it. read, glob
-    and grep only read, so ``Approvals`` runs them in every mode.
+    Loaded beside a workspace, it gives every run in the kernel its tools, its skills, and its
+    prompt ahead of the agent's own instructions, then the workspace's ``AGENTS.md`` when there is
+    one. Every path is relative to the workspace's root, and glob and grep refuse one that leads
+    outside it. read, glob and grep only read, so ``Approvals`` runs them in every mode.
 
     Attributes:
         requires: The workspace its tools act on.
@@ -51,7 +51,7 @@ class Coding(BasePlugin):
     _workspace: BaseWorkspace = PrivateAttr()
 
     async def apply(self, ctx: Context) -> None:
-        """Offer the tools, the skills and the instructions to the runs it is applied to."""
+        """Offer the tools, the skills and the instructions to every run in the kernel."""
         self._workspace = ctx.get(BaseWorkspace)
         reading = [Tool.of(function, None, True) for function in (self.read, self.glob, self.grep)]
         changing = [Tool.of(function, None) for function in (self.write, self.edit, self.run)]

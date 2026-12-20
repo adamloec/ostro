@@ -3,7 +3,7 @@
     temporal server start-dev
     ANTHROPIC_API_KEY=... uv run --extra temporal examples/11_durable.py
 
-Run the agent inside a workflow, with ``Temporal`` among the run's plugins, as
+Run the agent inside a workflow, in a kernel with the ``Temporal`` plugin, as
 ``forecast_workflow.py`` does: each model reply and each tool call becomes an activity, retried
 on failure and never run twice once it finishes. A worker restarted halfway through a run picks
 it up where it stopped. The agent is the same one you run anywhere else. ``OstroPlugin`` on the

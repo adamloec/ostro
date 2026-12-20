@@ -9,6 +9,7 @@ from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
     from ostro import Agent, tool
+    from ostro.kernel import Kernel
     from ostro.plugins.durability.temporal import Temporal
     from ostro.providers import Anthropic
 
@@ -35,5 +36,7 @@ class Forecast:
     @workflow.run
     async def run(self, prompt: str) -> str:
         """Return the agent's answer."""
-        run = await forecaster().run(prompt, plugins=[Temporal()])
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            run = await forecaster().run(prompt, kernel=kernel)
         return run.text

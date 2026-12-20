@@ -1,13 +1,13 @@
-"""Plugins: everything around the loop is a plugin, yours included.
+"""Plugins: everything around the loop is a plugin in a kernel, yours included.
 
     ANTHROPIC_API_KEY=... uv run examples/10_plugins.py
 
-A plugin registers handlers on the events a run emits, such as ``RunTool`` for each tool call
-and ``StreamReply`` for each model reply, and wraps them the way middleware does. Its fields are
-its settings. Name plugins on the agent and each run applies them, in order. Ostro's own live
-under ``ostro.plugins``: approvals, result limits, tool search, loop and injection guards,
-adaptive effort, inherited history and durability. Writing one is a class with an ``apply``
-method.
+A kernel holds plugins. Each one registers handlers on the events a run emits, such as
+``RunTool`` for each tool call and ``StreamReply`` for each model reply, and wraps them the way
+middleware does, and its fields are its settings. Pass the kernel to a run and every plugin in
+it applies. Ostro's own live under
+``ostro.plugins``: approvals, result limits, tool search, loop and injection guards, adaptive
+effort, inherited history and durability. Writing one is a class with an ``apply`` method.
 """
 
 import asyncio
@@ -16,7 +16,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 from ostro import Agent, tool
-from ostro.kernel import BasePlugin, Context
+from ostro.kernel import BasePlugin, Context, Kernel
 from ostro.messages import ToolResult
 from ostro.plugins.guards import LoopGuard
 from ostro.plugins.tools import Approvals, ResultLimits
@@ -65,12 +65,16 @@ async def main() -> None:
     agent = Agent(
         provider=Anthropic(model="claude-opus-5-5", api_key=os.environ["ANTHROPIC_API_KEY"]),
         tools=[read_log, restart],
-        plugins=[
-            Approvals(review=on_call_only), ResultLimits(max_chars=2_000), LoopGuard(), Timing(),
-        ],
     )
+    async with Kernel() as kernel:
+        await kernel.load(Approvals(review=on_call_only))
+        await kernel.load(ResultLimits(max_chars=2_000))
+        await kernel.load(LoopGuard())
+        await kernel.load(Timing())
 
-    run = await agent.run("Check the billing service's log, then restart it.", deps="intern")
+        run = await agent.run(
+            "Check the billing service's log, then restart it.", deps="intern", kernel=kernel,
+        )
 
     print(run.text)
 

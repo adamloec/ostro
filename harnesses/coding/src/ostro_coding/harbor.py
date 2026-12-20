@@ -23,7 +23,7 @@ from harbor.models.agent.context import AgentContext
 from pydantic import Field, PrivateAttr, SkipValidation, TypeAdapter
 
 from ostro import Agent
-from ostro.kernel import Context
+from ostro.kernel import Context, Kernel
 from ostro.messages import Message, Usage
 from ostro.plugins.workspaces import BaseWorkspace, Execution
 from ostro.providers import Anthropic, OpenAI
@@ -163,16 +163,18 @@ class OstroCoding(BaseAgent):
             provider=provider,
             max_turns=options.max_turns,
             compact_at_tokens=options.compact_at_tokens,
-            plugins=[HarborWorkspace(environment=environment, root=root), Coding()],
         )
-        run = agent.stream(instruction)
-        try:
-            async for _ in run:
+        async with Kernel() as kernel:
+            await kernel.load(HarborWorkspace(environment=environment, root=root))
+            await kernel.load(Coding())
+            run = agent.stream(instruction, kernel=kernel)
+            try:
+                async for _ in run:
+                    OstroCoding.count(context, run.usage)
+            finally:
                 OstroCoding.count(context, run.usage)
-        finally:
-            OstroCoding.count(context, run.usage)
-            kept = TypeAdapter(list[Message]).dump_json(run.messages, indent=2)
-            await asyncio.to_thread((self.logs_dir / "ostro-messages.json").write_bytes, kept)
+                kept = TypeAdapter(list[Message]).dump_json(run.messages, indent=2)
+                await asyncio.to_thread((self.logs_dir / "ostro-messages.json").write_bytes, kept)
 
     @staticmethod
     def count(context: AgentContext, usage: Usage) -> None:

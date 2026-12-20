@@ -1,12 +1,14 @@
 """Temporal — durable runs: each model reply and tool call is an activity of the run's workflow.
 
-In the workflow, give the run ``Temporal`` among its plugins:
+In the workflow, load ``Temporal`` into the kernel the run runs in:
 
     @workflow.defn
     class Forecast:
         @workflow.run
         async def run(self, prompt: str) -> str:
-            run = await weather.run(prompt, plugins=[Temporal()])
+            async with Kernel() as kernel:
+                await kernel.load(Temporal())
+                run = await weather.run(prompt, kernel=kernel)
             return run.text
 
 Give the client ``OstroPlugin``, which registers the activities on every worker made from it,

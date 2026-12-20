@@ -30,6 +30,7 @@ from ostro.lib.exceptions import (
     PluginLoadError,
     PluginReloadError,
     ServiceConflictError,
+    ServiceUnavailableError,
 )
 
 if TYPE_CHECKING:
@@ -318,15 +319,22 @@ class Kernel:
         await self.publish()
 
     async def start(self, plugin: BasePlugin) -> None:
-        """Activate ``plugin`` in a new context.
+        """Apply ``plugin`` in a new context.
 
         A raise, or a declared service it did not provide, undoes what it registered and leaves
         it ``FAILED`` with the exception in ``_error``.
         """
         context = Context(self, owner=plugin)
         plugin._context = context
+        name = type(plugin).__qualname__
         try:
-            await plugin.activate(context)
+            await plugin.apply(context)
+            absent = [s.__name__ for s in plugin.provides if s not in context._services]
+            if absent:
+                raise ServiceUnavailableError(
+                    f"{name} did not provide {', '.join(absent)}",
+                    context={"plugin": name, "services": absent},
+                )
         except Exception as error:
             plugin._state, plugin._error, plugin._context = PluginState.FAILED, error, None
             await context.dispose()

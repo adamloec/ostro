@@ -28,13 +28,12 @@ class ApprovalMode(StrEnum):
 
 
 class Approvals(BasePlugin):
-    """Lets each tool call run only as the mode allows.
+    """Lets each tool call of a kernel's runs run only as the mode allows.
 
-    Loaded into a kernel, its ``mode`` can be set at any moment: the next call uses it, even in
-    the middle of a run. Named on an agent, each run takes a copy, so a change reaches the next
-    run. Tools stay listed in every mode, so the prompt never changes and stays cached; the
-    model learns of a refusal from the refused call's result. A call to a tool nobody offers
-    goes on, and fails on its own.
+    ``mode`` can be set at any moment: the next call uses it, even in the middle of a run. Tools
+    stay listed in every mode, so the prompt never changes and stays cached; the model learns of
+    a refusal from the refused call's result. A call to a tool nobody offers goes on, and fails
+    on its own.
 
     Attributes:
         refused: What the model reads when changes are off.

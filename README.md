@@ -9,8 +9,8 @@ plugin-based throughout.
   error and how a reply goes back.
 - **Any provider.** Anthropic, OpenAI and any OpenAI-compatible server, over raw HTTP with no vendor
   SDK. Each provider declares what it does natively, and Ostro fills the gaps.
-- **Plugins.** Approvals, guards, tool search, effort tuning and durability are all plugins you
-  name on an agent, and your own work the same way.
+- **Plugins.** Approvals, guards, tool search, effort tuning and durability are all plugins in a
+  kernel, and your own work the same way.
 
 ```python
 import asyncio, os
@@ -93,7 +93,7 @@ async for piece in stream:
             print(f"[{piece.name}({piece.arguments})]")
 ```
 
-Both take `history=`, `session=`, `deps=`, `plugins=` and `kernel=`, each described below. The loop runs
+Both take `history=`, `session=`, `deps=` and `kernel=`, each described below. The loop runs
 until the model answers without calling a tool. A reply's tool calls run concurrently, and their
 results go back as one message. Before the last turn `max_turns` allows, the model is told to
 finish, and it may call no tools.
@@ -103,7 +103,7 @@ without sending it: the system prompt as every plugin adds to it, the tools, and
 conversation. Nothing is kept in the store.
 
 ```python
-prompt = await agent.preview("Do I need a jacket in Paris?")
+prompt = await agent.preview("Do I need a jacket in Paris?", kernel=kernel)
 print(prompt.messages[0].text)
 print([tool.name for tool in prompt.tools])
 ```
@@ -319,8 +319,9 @@ agent = Agent(provider=provider, skills=[Skill.load("skills/release-notes")])
 
 ## Plugins
 
-A plugin registers handlers on the events a run emits. It wraps calls the way middleware does,
-and listens to signals:
+A `Kernel` holds plugins, and a run given the kernel applies every one. A plugin registers
+handlers on the events a run emits. It wraps calls the way middleware does, and listens to
+signals:
 
 | Event | When | A handler can |
 |---|---|---|
@@ -333,12 +334,10 @@ and listens to signals:
 | `KeepMessages` | each message a run keeps in its session's store | watch it, act around it |
 | `RunEnded` | a run ends | watch it; it carries what ended it |
 
-A plugin's fields are its settings, validated when it is made. Name plugins on the agent, and
-each run applies a fresh copy of each, in the order listed, and undoes them when it ends:
-
 ```python
+from ostro.kernel import Kernel
 from ostro.plugins.guards import LoopGuard
-from ostro.plugins.tools import Approvals, ResultLimits
+from ostro.plugins.tools import Approvals
 from ostro.tools import RunTool
 
 async def on_call_only(event: RunTool) -> str | None:
@@ -346,16 +345,11 @@ async def on_call_only(event: RunTool) -> str | None:
         return "Only the engineer on call may restart a service."
     return None
 
-agent = Agent(
-    provider=provider,
-    tools=[read_log, restart],
-    plugins=[Approvals(review=on_call_only), ResultLimits(max_chars=2_000), LoopGuard()],
-)
-run = await agent.run("Restart billing.", deps="intern")
+async with Kernel() as kernel:
+    await kernel.load(Approvals(review=on_call_only))
+    await kernel.load(LoopGuard())
+    run = await agent.run("Restart billing.", deps="intern", kernel=kernel)
 ```
-
-A run takes plugins of its own too, applied inside the agent's, such as `Temporal()` in a
-workflow: `await agent.run(prompt, plugins=[Temporal()])`.
 
 The built-in plugins:
 
@@ -381,8 +375,10 @@ still running after its timeout is stopped, and nothing it started in the backgr
 ```python
 from ostro.plugins.workspaces import LocalWorkspace
 
-ran = await LocalWorkspace(root=".").execute("git status --short", timeout_seconds=30)
-print(ran.exit_code, ran.output)
+async with Kernel() as kernel:
+    workspace = await kernel.load(LocalWorkspace(root="."))
+    ran = await workspace.execute("git status --short", timeout_seconds=30)
+    print(ran.exit_code, ran.output)
 ```
 
 A plugin of your own is a class with an `apply` method:
@@ -401,47 +397,30 @@ class Timing(BasePlugin):
         return result
 ```
 
-- **Settings:** a plugin is a pydantic model, and its fields are its settings. A setting needs a
-  `Field(description=...)`, and state a run keeps is a private attribute set in `apply`.
+Kernel behavior:
+- **Settings:** a plugin is a pydantic model, and its fields are its settings, validated when it
+  is made, as in `ResultLimits(max_chars=2_000)`. A setting can change while the plugin runs.
 - **Services:** plugins share services through `ctx.provide` and `ctx.get`, and declare them in
-  `requires` and `provides`. In a run, a plugin finds what an earlier one in the list provides.
-- **Order:** a kernel's plugins wrap the agent's, and the agent's wrap the run's own. Within a
-  list, the first wraps the rest.
-
-### The kernel
-
-An application can also keep a `Kernel` and load plugins into it. A run given the kernel applies
-every plugin loaded there, around the agent's own. A loaded plugin is applied once, not per run,
-so a kernel suits a plugin shared by every agent, one whose setup is heavy, such as `Tracing`,
-and one whose settings change while runs go, such as the mode of `Approvals`.
-
-```python
-from ostro.kernel import Kernel
-
-async with Kernel() as kernel:
-    approvals = await kernel.load(Approvals(review=on_call_only))
-    run = await agent.run("Restart billing.", deps="intern", kernel=kernel)
-```
-
-- **Dependencies:** the kernel starts plugins in the order their `requires` and `provides` need,
-  refuses a cycle, and starts a plugin waiting on a service once something provides it.
+  `requires` and `provides`. The kernel starts plugins in dependency order and refuses cycles.
 - **Reload:** `kernel.reload(plugin)` re-imports an edited plugin and swaps it in without a
-  restart, keeping the settings it was made with. `kernel.reload(plugin, max_chars=500)` changes
-  one as it reloads. If the edit fails to start, the previous version runs again.
+  restart, keeping its settings. `kernel.reload(plugin, max_chars=500)` changes one as it
+  reloads. If the edit fails to start, the previous version runs again.
 
 ## Coding harness
 
 A harness is a plugin that turns any agent into one for a kind of work. `Coding` is the first,
 for working in a repository. It lives in this repository as its own package, `ostro-coding`,
 which `uv sync` installs. Its prompt is `prompt.md`, its skills are folders in `skills/`, and its
-tools are in `harness.py`, each described by its docstring. Name it after a workspace:
+tools are in `harness.py`, each described by its docstring. Load it beside a workspace:
 
 ```python
 from ostro.plugins.workspaces import LocalWorkspace
 from ostro_coding import Coding
 
-agent = Agent(provider=provider, plugins=[LocalWorkspace(root="."), Coding(timeout_seconds=300)])
-run = await agent.run("The tests fail. Fix the bug.")
+async with Kernel() as kernel:
+    await kernel.load(LocalWorkspace(root="."))
+    await kernel.load(Coding(timeout_seconds=300))
+    run = await agent.run("The tests fail. Fix the bug.", kernel=kernel)
 ```
 
 | Tool | What it does |
@@ -499,8 +478,7 @@ that only reads runs in every mode.
 | `ask` | Runs once the review approves it. The default |
 | `auto` | Runs |
 
-Loaded into a kernel, the mode can change at any moment, even in the middle of a run: the next
-call uses it. Named on an agent, each run takes a copy, so a change reaches the next run. Every
+The mode can change at any moment, even in the middle of a run: the next call uses it. Every
 tool stays listed whatever the mode, so the prompt never changes and the provider's cache keeps
 it.
 
@@ -518,7 +496,7 @@ approvals.mode = ApprovalMode.READ
 
 ## Tracing
 
-With the `opentelemetry` extra, load `Tracing` into a kernel. Its spans and metrics follow
+With the `opentelemetry` extra, load `Tracing` into the kernel. Its spans and metrics follow
 OpenTelemetry's GenAI conventions, so any backend that reads `gen_ai.*` names shows them with no
 mapping: Jaeger, Honeycomb, Datadog, Grafana, Langfuse and others.
 
@@ -560,7 +538,7 @@ invoke_agent forecaster        2615.1 ms  977 in / 206 out  $0.00587
   `propagate=False`.
 - **Setup:** Ostro uses only the OpenTelemetry API. Your application sets up the SDK and the
   exporters, or passes `tracer_provider=` and `meter_provider=`.
-- **Durable runs:** name `Tracing` in the run's plugins beside `Temporal`, and give the
+- **Durable runs:** load `Tracing` in the workflow's kernel beside `Temporal`, and give the
   client Temporal's `OpenTelemetryPlugin` with a tracer provider from its
   `create_tracer_provider`. Spans made in the workflow then survive replays without repeating.
   Each reply's and tool call's activity runs under its span, and the activities that list the
@@ -580,7 +558,8 @@ spans = OpenTelemetryPlugin(add_temporal_spans=True)
 client = await Client.connect("localhost:7233", plugins=[OstroPlugin(...), spans])
 
 # in the workflow
-run = await forecaster().run(prompt, plugins=[Temporal(), Tracing()])
+await kernel.load(Temporal())
+await kernel.load(Tracing())
 ```
 
 ```
@@ -599,8 +578,8 @@ RunWorkflow:Forecast                     2353 ms
 
 ## Durable runs
 
-With the `temporal` extra, run the agent inside a Temporal workflow, with `Temporal` among the
-run's plugins. Each model reply, each tool call, the tool listing and each session write
+With the `temporal` extra, run the agent inside a Temporal workflow, in a kernel with the
+`Temporal` plugin. Each model reply, each tool call, the tool listing and each session write
 becomes an activity. Activities are retried on failure and never run twice once they finish, so
 a worker restarted mid-run picks up where it stopped.
 
@@ -609,7 +588,9 @@ a worker restarted mid-run picks up where it stopped.
 class Forecast:
     @workflow.run
     async def run(self, prompt: str) -> str:
-        run = await forecaster().run(prompt, plugins=[Temporal(attempts=5)])
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            run = await forecaster().run(prompt, kernel=kernel)
         return run.text
 
 plugin = OstroPlugin(agent=lambda name, deps: worker_agent)

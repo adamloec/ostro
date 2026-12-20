@@ -7,8 +7,6 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
-from ostro.lib.exceptions import ServiceUnavailableError
-
 if TYPE_CHECKING:
     from ostro.kernel.context import Context
 
@@ -26,15 +24,12 @@ class BasePlugin(BaseModel, ABC):
     """Base for every Ostro plugin.
 
     A plugin's fields are its settings, validated when it is made, as in
-    ``ResultLimits(max_chars=2_000)``. Name it in an agent's ``plugins``, or a run's, and each run
-    applies a copy of it in a scope of its own, undone when the run ends. Load it into a kernel
-    with ``Kernel.load``, and it applies once for every run in that kernel, and reloads live.
-
-    In a kernel, ``apply`` runs once every service in ``requires`` is provided, and again each
-    time the plugin restarts. The plugin stops when one of those services goes away, when it
-    reloads, and when it unloads; everything it registered is undone once no open run still uses
-    it. A plugin does not override ``__init__``: state an activation keeps is a private
-    attribute, set in ``apply``.
+    ``ResultLimits(max_chars=2_000)``. ``Kernel.load`` takes the plugin and keeps its lifecycle on
+    it. ``apply`` runs once every service in ``requires`` is provided, and again each time the
+    plugin restarts. The plugin stops when one of those services goes away, when it reloads, and
+    when it unloads; everything it registered is undone once no open run still uses it. A plugin
+    does not override ``__init__``: state an activation keeps is a private attribute, set in
+    ``apply``. A setting can change while the plugin runs, and the next event it handles uses it.
 
     ``requires`` and ``provides`` are the plugin's dependency graph. The kernel reads them
     before running anything, so it starts plugins in order, refuses a dependency cycle, and
@@ -73,21 +68,6 @@ class BasePlugin(BaseModel, ABC):
         Args:
             ctx: The plugin's own context.
         """
-
-    async def activate(self, ctx: Context) -> None:
-        """Apply the plugin in ``ctx``, and check that it provided every service it lists.
-
-        Raises:
-            ServiceUnavailableError: It did not provide a service in ``provides``.
-        """
-        await self.apply(ctx)
-        absent = [service.__name__ for service in self.provides if service not in ctx._services]
-        if absent:
-            name = type(self).__qualname__
-            raise ServiceUnavailableError(
-                f"{name} did not provide {', '.join(absent)}",
-                context={"plugin": name, "services": absent},
-            )
 
     def become(self, other: BasePlugin) -> None:
         """Take ``other``'s class and settings in place, keeping this plugin's lifecycle.
