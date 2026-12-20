@@ -443,14 +443,23 @@ async with Kernel() as kernel:
 ### Terminal-Bench
 
 With the `harbor` extra, `ostro-coding` is an agent for [Harbor](https://docs.harborframework.com),
-which runs [Terminal-Bench](https://github.com/harbor-framework/terminal-bench-2-1) and other
-task sets. The agent loop runs on your machine, and the harness's tools act in each task's
-container. `-m` names the provider and model, and the key comes from the environment:
+which runs [Terminal-Bench](https://github.com/harbor-framework/terminal-bench) and other task
+sets. The agent loop runs on your machine, and the harness's tools act in each task's container.
+`-m` names the provider and model, and the key comes from the environment. Terminal-Bench 4.1.1
+is Harbor's revision 6 of `terminal-bench/terminal-bench`, and `--official-config` applies the
+settings published with it: five samples of each of its 66 tasks, retried up to three times.
 
 ```bash
-ANTHROPIC_API_KEY=... uv run harbor run -d terminal-bench/terminal-bench-2-1 \
-    -a ostro_coding.harbor:OstroCoding -m anthropic/claude-haiku-5-5 --ak max_turns=100
+ANTHROPIC_API_KEY=... uv run harbor run -d terminal-bench/terminal-bench@6 --official-config \
+    -a ostro_coding.harbor:OstroCoding -m anthropic/claude-haiku-5-5
 ```
+
+Three tasks need an H100. Without one, leave them out by their full names:
+`-x terminal-bench/fp8-rmsnorm-gemm -x terminal-bench/jax-speedrun-gpu
+-x terminal-bench/math-eval-grader`.
+
+A task gives the agent up to eight hours, so a run takes up to 1,000 turns and compacts its
+conversation at 150,000 tokens. `--ak` sets either, such as `--ak max_turns=200`.
 
 Each trial reports its tokens and cost to Harbor as it goes, and keeps its conversation in the
 trial's logs as `ostro-messages.json`. In a container a path may be absolute, and a command past

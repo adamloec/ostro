@@ -1,10 +1,11 @@
 r"""Harbor: the coding harness as an agent for Terminal-Bench and Harbor's other tasks.
 
 Needs the ``ostro-coding[harbor]`` extra. The agent loop runs here, outside the task's container,
-and the harness's tools act in the container through ``HarborWorkspace``::
+and the harness's tools act in the container through ``HarborWorkspace``. Terminal-Bench 4.1.1,
+which is Harbor's revision 6, with its official samples, retries and timeouts::
 
-    harbor run -d terminal-bench@2.0 -m anthropic/claude-haiku-5-5 --agent-import-path \
-        ostro_coding.harbor:OstroCoding
+    harbor run -d terminal-bench/terminal-bench@6 --official-config \
+        -a ostro_coding.harbor:OstroCoding -m anthropic/claude-haiku-5-5
 """
 
 import asyncio
@@ -109,9 +110,18 @@ class HarborWorkspace(BaseWorkspace[HarborWorkspaceConfig]):
 
 
 class OstroOptions(AgentOptions):
-    """What a run of the coding harness on Harbor takes with ``--ak``."""
+    """What a run of the coding harness on Harbor takes with ``--ak``.
 
-    max_turns: int = Field(default=100, description="The most replies one task's run asks for.")
+    A Terminal-Bench 4 task gives the agent eight hours, so neither default ends a run before the
+    task's own timeout does: turns are many, and a long conversation is compacted.
+    """
+
+    max_turns: int = Field(default=1_000, description="The most replies one task's run asks for.")
+    compact_at_tokens: int | None = Field(
+        default=150_000,
+        description="The size, in tokens, at which the conversation is compacted. None never "
+        "compacts.",
+    )
 
 
 class OstroCoding(BaseAgent):
@@ -152,7 +162,12 @@ class OstroCoding(BaseAgent):
         provider = kind(model=model, api_key=self._get_env(variable) or "")
         options = self.options if isinstance(self.options, OstroOptions) else OstroOptions()
         root = ((await environment.exec("pwd", timeout_sec=10)).stdout or "/").strip()
-        agent = Agent(name="ostro-coding", provider=provider, max_turns=options.max_turns)
+        agent = Agent(
+            name="ostro-coding",
+            provider=provider,
+            max_turns=options.max_turns,
+            compact_at_tokens=options.compact_at_tokens,
+        )
         workspace = HarborWorkspaceConfig(environment=environment, root=root)
         async with Kernel() as kernel:
             await kernel.load(HarborWorkspace, workspace)
