@@ -3,10 +3,10 @@
 An agent framework built to get the most out of models: fast, accurate, on any provider, and
 plugin-based throughout.
 
-- **Fast.** A run spends 0.2–5 ms of its own time, about 20–30× less than pydantic-ai on the same
-  tasks. It sends its first request in under a millisecond.
-- **Accurate.** What each model is sent is tuned against measured pass rates, including the wording
-  of a tool error and how a reply goes back.
+- **Fast.** Prompt caching is on by default, and the loop adds little time of its own between
+  model calls.
+- **Accurate.** What each model is sent is chosen by measuring it, including the wording of a tool
+  error and how a reply goes back.
 - **Any provider.** Anthropic, OpenAI and any OpenAI-compatible server, over raw HTTP with no vendor
   SDK. Each provider declares what it does natively, and Ostro fills the gaps.
 - **Plugins.** Approvals, guards, tool search, effort tuning and durability are all plugins in a
@@ -46,7 +46,6 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 - [Durable runs](#durable-runs)
 - [Messages](#messages)
 - [Errors](#errors)
-- [Benchmarks](#benchmarks)
 - [Examples](#examples)
 - [Development](#development)
 
@@ -509,63 +508,6 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 | `OutputError` | no answer fit the output type within `max_turns` |
 | `LimitError` | a run went past `token_budget` or `cost_budget_usd` |
 | `MCPError` | an MCP server refused or failed |
-
-## Benchmarks
-
-`benchmarks/` compares Ostro with other frameworks on the same tasks, tools, prompts and model,
-each framework run the way its own documentation runs it:
-- **Live runs** go against the real APIs.
-- **Overhead runs** replay recorded replies with no network, to measure each framework's own time.
-
-There are 87 tasks in 9 suites: basics, tool selection, chains, parallel calls, structured
-output, error recovery, long memory, large results and long streaming replies. Measured against
-pydantic-ai 2.83, both on its defaults and tuned to match what Ostro does by default:
-
-| | Ostro | pydantic-ai tuned | pydantic-ai defaults |
-|---|---|---|---|
-| Passed, Claude Haiku 5.5 | 100% | 99.6% | 99.6% |
-| Passed, GPT-5.4 nano | 96.9% | 94.6% | 92.3% |
-| Live run time vs Ostro, nano | 1.00× | 1.04× | 1.76× |
-| Own time per run | 0.2–5 ms | 4–150 ms | 4–152 ms |
-| First request sent after | 0.6–0.8 ms | 20–23 ms | 22–25 ms |
-| Runs/s, 1,000 at once (Claude) | 335 | 26 | 26 |
-
-On a single live run, the network and the model take most of the time, so Ostro is about 3–4%
-faster than tuned pydantic-ai. The difference grows under load. Results are kept in
-`benchmarks/results/`. To run the benchmarks:
-
-```bash
-uv run --group bench python -m benchmarks live --model anthropic:claude-haiku-5-5 \
-    --model openai:gpt-5.4-nano --rounds 3
-uv run --group bench python -m benchmarks overhead --model anthropic:claude-haiku-5-5
-```
-
-To add a framework, write an adapter in `benchmarks/frameworks/`.
-
-### Levers
-
-A lever is Ostro with one thing it sends the model changed: a setting, a plugin, or the
-provider's request. It runs beside plain Ostro, named `ostro+<lever>`, and its paired row in the
-report is its measured effect on time, tokens, cost, requests and pass rate. A lever that wins
-becomes Ostro's default. On OpenAI, a lever that changes nothing there measures the noise:
-about ±2% on time and ±2 points on pass rate.
-
-```bash
-uv run --group bench python -m benchmarks live --model anthropic:claude-haiku-5-5 \
-    --framework ostro --framework ostro+effort-low --suite chains --rounds 3
-```
-
-The first batch, measured on all 87 tasks and confirmed on the multi-turn suites:
-
-| Lever | Claude Haiku 5.5 | GPT-5.4 nano | Decision |
-|---|---|---|---|
-| Prompt caching | 52–77% cheaper, same speed and accuracy | no change (caches on its own) | **Default** |
-| Low effort | 2% faster, same accuracy | **92% → 99% passed**, 22% slower | Your call: `Settings(effort=...)` |
-| Adaptive effort | no change | like low effort, but slower | Kept as a plugin |
-| No thinking | 4% faster, 91% passed | not applicable | Rejected |
-| Retry hint on tool errors | no change | within noise | Rejected |
-| Parallel-call hint | no change | no change | Rejected |
-| Tool search | 1.7× slower, 90% passed | 76% passed | Kept as a plugin for huge toolsets |
 
 ## Examples
 

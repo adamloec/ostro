@@ -24,10 +24,6 @@ opentelemetry = [
 ]
 
 [dependency-groups]
-bench = [
-    "pydantic-ai-slim[anthropic,openai]>=2.83.0",
-    "pydantic-evals>=2.83.0",
-]
 dev = [
     "opentelemetry-sdk>=1.46.2",
     "pytest>=9.2.0",
