@@ -129,7 +129,7 @@ class Anthropic(BaseProvider):
         async with self.send("/v1/messages", body, headers) as response:
             positions: dict[int, int] = {}
             usage = Usage()
-            async for _, data in server_events(response.aiter_lines()):
+            async for _, data in server_events(response.aiter_text()):
                 event = json.loads(data)
                 match event["type"]:
                     case "message_start":

@@ -6,6 +6,7 @@ needs back on a later request, such as a thinking signature, rides along on its 
 ``Message.absorb`` folds, in order, into the same message a complete reply would be.
 """
 
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
@@ -142,26 +143,31 @@ class Usage(BaseModel):
         )
 
 
-class Chunk(BaseModel):
-    """One piece of a streamed assistant message, applied by ``Message.absorb``."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Chunk:
+    """One piece of a streamed assistant message, applied by ``Message.absorb``.
 
-    index: int = Field(
-        default=0, description="The position of the part this chunk starts or extends.",
-    )
-    part: Part | None = Field(
-        default=None, description="A part starting at index, with whatever content it has so far.",
-    )
-    text: str = Field(
-        default="",
-        description="Appended to the part at index: a text or thinking part's text, or a tool "
-        "call's arguments.",
-    )
-    provider_data: dict[str, dict[str, Any]] = Field(
-        default_factory=dict, description="Merged into the provider data of the part at index.",
-    )
-    usage: Usage | None = Field(default=None, description="Usage so far; replaces the earlier.")
-    stop: StopReason | None = Field(default=None, description="Why the model stopped.")
-    model: str | None = Field(default=None, description="The model that wrote the message.")
+    A plain record rather than a validated model: a provider makes one for every streamed piece
+    from what its API sent, and nothing keeps it once it is absorbed.
+
+    Attributes:
+        index: The position of the part this chunk starts or extends.
+        part: A part starting at index, with whatever content it has so far.
+        text: Appended to the part at index: a text or thinking part's text, or a tool call's
+            arguments.
+        provider_data: Merged into the provider data of the part at index.
+        usage: Usage so far; replaces the earlier.
+        stop: Why the model stopped.
+        model: The model that wrote the message.
+    """
+
+    index: int = 0
+    part: Part | None = None
+    text: str = ""
+    provider_data: dict[str, dict[str, Any]] = field(default_factory=dict)
+    usage: Usage | None = None
+    stop: StopReason | None = None
+    model: str | None = None
 
 
 class Message(BaseModel):
@@ -219,6 +225,9 @@ class Message(BaseModel):
                     raise ValueError(f"A {part.kind} part takes no streamed text")
             for provider, data in chunk.provider_data.items():
                 part.provider_data.setdefault(provider, {}).update(data)
-        self.usage = chunk.usage or self.usage
-        self.stop = chunk.stop or self.stop
-        self.model = chunk.model or self.model
+        if chunk.usage is not None:
+            self.usage = chunk.usage
+        if chunk.stop is not None:
+            self.stop = chunk.stop
+        if chunk.model:
+            self.model = chunk.model

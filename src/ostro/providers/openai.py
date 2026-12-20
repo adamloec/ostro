@@ -130,7 +130,7 @@ class OpenAI(BaseProvider):
         headers = {"authorization": f"Bearer {self.api_key}"}
         async with self.send("/responses", self.body(prompt), headers) as response:
             positions: dict[str, int] = {}
-            async for _, data in server_events(response.aiter_lines()):
+            async for _, data in server_events(response.aiter_text()):
                 event = json.loads(data)
                 for chunk in self.chunks(event, positions):
                     yield chunk

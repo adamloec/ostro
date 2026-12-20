@@ -10,6 +10,7 @@ from benchmarks.suites import (
     parallel,
     recovery,
     selection,
+    streaming,
     structured,
     volume,
 )
@@ -17,7 +18,7 @@ from benchmarks.suites import (
 
 def cases(suites: Sequence[str] = ()) -> list[Case]:
     """Return every case of the suites named, or of every suite when none is."""
-    every = [basics, selection, chains, parallel, structured, recovery, memory, volume]
+    every = [basics, selection, chains, parallel, structured, recovery, memory, volume, streaming]
     chosen = [
         suite for suite in every if not suites or suite.__name__.rsplit(".", 1)[-1] in suites
     ]
@@ -35,4 +36,5 @@ def names() -> list[str]:
         "recovery",
         "memory",
         "volume",
+        "streaming",
     ]

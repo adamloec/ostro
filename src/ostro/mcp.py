@@ -339,7 +339,7 @@ class HttpServer(BaseServer):
                 if sent.status_code == 202:
                     return None
                 if sent.headers.get("content-type", "").startswith("text/event-stream"):
-                    async for _, data in server_events(sent.aiter_lines()):
+                    async for _, data in server_events(sent.aiter_text()):
                         reply = json.loads(data)
                         if reply.get("id") == message.get("id"):
                             return reply

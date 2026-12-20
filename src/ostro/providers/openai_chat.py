@@ -92,7 +92,7 @@ class OpenAIChat(BaseProvider):
         async with self.send("/chat/completions", body, headers) as response:
             positions: dict[object, int] = {}
             named = False
-            async for _, data in server_events(response.aiter_lines()):
+            async for _, data in server_events(response.aiter_text()):
                 if data == "[DONE]":
                     break
                 event = json.loads(data)
