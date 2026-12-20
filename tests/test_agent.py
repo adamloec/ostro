@@ -12,6 +12,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from ostro import Agent, MemoryStore, Skill, tool
+from ostro.agent import ListInstructions
 from ostro.kernel import BasePlugin, Context, NoConfig
 from ostro.lib.exceptions import LimitError, OutputError
 from ostro.lib.schema import PromptSchema
@@ -35,6 +36,7 @@ from ostro.providers import (
     Price,
     Settings,
 )
+from ostro.skills import ListSkills
 from ostro.tools import ListTools, RunTool
 from tests.scripted import Scripted, answering, calling
 
@@ -433,22 +435,47 @@ async def test_a_prompt_starts_from_the_latest_summary_in_the_history(weather):
     assert run.messages[:4] == earlier
 
 
-async def test_an_agent_lists_its_skills_and_reads_one_when_it_needs_to(weather, tmp_path):
+@pytest.fixture
+def haiku(tmp_path) -> Skill:
+    """A skill whose SKILL.md says how to answer as a haiku."""
     folder = tmp_path / "haiku"
     folder.mkdir()
-    written = "---\nname: haiku\ndescription: Answer as a haiku.\n---\nThree lines: 5, 7, 5.\n"
-    (folder / "SKILL.md").write_text(written)
+    (folder / "SKILL.md").write_text(
+        "---\nname: haiku\ndescription: Answer as a haiku.\n---\nThree lines: 5, 7, 5.\n",
+    )
+    return Skill.load(folder)
+
+
+async def test_an_agent_lists_its_skills_and_reads_one_when_it_needs_to(weather, haiku):
     reading = calling(ToolCall(id="1", name="skill", arguments='{"name": "haiku"}'))
     agent, provider = weather(
-        reading, answering("Sun on Paris"), instructions="Be kind.", skills=[Skill.load(folder)],
+        reading, answering("Sun on Paris"), instructions="Be kind.", skills=[haiku],
     )
 
     run = await agent.run("Weather as a poem?")
 
     briefing = provider.prompts[0].messages[0]
+    written = (haiku.directory / "SKILL.md").read_text()
     assert briefing.role is Role.SYSTEM and briefing.text.startswith("Be kind.\n\nYou have")
     assert "- haiku: Answer as a haiku." in briefing.text
     assert [spec.name for spec in provider.prompts[0].tools] == ["city_id", "forecast", "skill"]
+    assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text=written)])]
+
+
+async def test_plugins_add_instructions_and_skills_ahead_of_the_agents_own(
+    kernel, weather, haiku,
+):
+    kernel.root.on(ListInstructions, ListInstructions.offering("Work in the repo."))
+    kernel.root.on(ListSkills, ListSkills.offering(haiku))
+    reading = calling(ToolCall(id="1", name="skill", arguments='{"name": "haiku"}'))
+    agent, provider = weather(reading, answering("Sun on Paris"), instructions="Be kind.")
+
+    run = await agent.run("Weather as a poem?", kernel=kernel)
+
+    briefing = provider.prompts[0].messages[0]
+    written = (haiku.directory / "SKILL.md").read_text()
+    assert briefing.text.startswith("Work in the repo.\n\nBe kind.\n\nYou have")
+    assert "- haiku: Answer as a haiku." in briefing.text
     assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text=written)])]
 
 

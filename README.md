@@ -314,6 +314,8 @@ signals:
 | `StreamReply` | each model reply | change the prompt, watch or replace the reply |
 | `RunTool` | each tool call | refuse it, change it, change its result |
 | `ListTools` | once per run | offer tools, hide tools |
+| `ListInstructions` | once per run | add a part to the system prompt, ahead of the agent's instructions |
+| `ListSkills` | once per run | offer skills |
 | `StartRun` | a run starts: its tools are listed and its history loaded | act around the start |
 | `KeepMessages` | each message a run keeps in its session's store | watch it, act around it |
 | `RunEnded` | a run ends | watch it; it carries what ended it |
@@ -348,6 +350,22 @@ The built-in plugins:
 | `InheritedHistory` | `ostro.plugins.context` | Tells the model when earlier replies came from other models |
 | `Tracing` | `ostro.plugins.observability` | Makes runs, replies and tool calls OpenTelemetry spans, and counts each reply |
 | `Temporal` | `ostro.plugins.durability.temporal` | Makes each reply and tool call a durable activity |
+| `LocalWorkspace` | `ostro.plugins.workspaces` | A folder on this machine, and a shell in it, for tools to act on |
+
+A workspace gives tools a place to act: it reads and writes files and runs commands, every path
+relative to its root. A plugin whose tools need one lists `BaseWorkspace` in `requires` and finds
+it with `ctx.get(BaseWorkspace)`, so the same tools run on any workspace. `LocalWorkspace` keeps
+every path inside its folder, but its commands run as your user, with your access. A command
+still running after its timeout is stopped, and nothing it started in the background outlives it.
+
+```python
+from ostro.plugins.workspaces import LocalWorkspace, LocalWorkspaceConfig
+
+async with Kernel() as kernel:
+    workspace = await kernel.load(LocalWorkspace, LocalWorkspaceConfig(root="."))
+    ran = await workspace.execute("git status --short", timeout_seconds=30)
+    print(ran.exit_code, ran.output)
+```
 
 A plugin of your own is a class with an `apply` method:
 
@@ -545,6 +563,19 @@ request differs from the recorded one. To record again against the real APIs:
 
 ```bash
 OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/providers
+```
+
+`tests/performance/` holds 87 tasks in 9 suites: plain replies, tool selection, chains, parallel
+calls, typed output, error recovery, long memory, large tool results and long streamed replies.
+Each runs on Claude Haiku 5.5 and GPT-5.4 nano:
+- **Answers:** each case's answer must pass its checks. A case a model got wrong when recorded is
+  an expected failure.
+- **Speed:** replayed, a run must take under 25 ms of Ostro's own time.
+
+Recording them again runs every case live, which is how Ostro's accuracy on them is measured:
+
+```bash
+OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/performance
 ```
 
 ## License

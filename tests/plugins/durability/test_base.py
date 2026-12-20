@@ -37,13 +37,14 @@ class Local(BaseDurability[NoConfig]):
     async def execute(self, event: RunTool) -> ToolResult:
         self.steps.append(event.call.name)
         async with AsyncExitStack() as servers:
-            tools = {tool.name: tool for tool in await event.run.agent.toolbox(servers)}
+            agent = event.run.agent
+            tools = {tool.name: tool for tool in await agent.toolbox(servers, agent.skills)}
             return await tools[event.call.name].run(event.call, event.run.deps)
 
     async def specs(self, run: Run[Any]) -> list[ToolSpec]:
         self.steps.append("specs")
         async with AsyncExitStack() as servers:
-            return [tool.spec for tool in await run.agent.toolbox(servers)]
+            return [tool.spec for tool in await run.agent.toolbox(servers, run.agent.skills)]
 
     async def load(self, run: Run[Any]) -> list[Message]:
         self.steps.append("load")

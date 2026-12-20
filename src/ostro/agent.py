@@ -8,7 +8,7 @@ from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from ostro.kernel import Call, Context, Kernel, Signal
+from ostro.kernel import Call, Context, Kernel, Listing, Signal
 from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
 from ostro.lib.schema import PromptSchema
 from ostro.mcp import BaseServer
@@ -26,7 +26,7 @@ from ostro.messages import (
 )
 from ostro.plugins.durability.base import BaseDurability
 from ostro.providers import BaseProvider, Capability, Prompt, Settings
-from ostro.skills import Skill
+from ostro.skills import ListSkills, Skill
 from ostro.stores import BaseStore
 from ostro.tools import ListTools, RunTool, Tool
 
@@ -47,6 +47,9 @@ class Run[T]:
         deps: What the tools were given, such as a database or the user.
         session: The session the run belongs to, which the agent's store keeps.
         added: The prompt, each reply, and after a reply that called tools, their results.
+        instructions: What the run's model is told to work by, each a part of its system prompt,
+            once the run has listed them.
+        skills: The skills the run's model may read, once the run has listed them.
         tools: The tools the run offers, by name, once it has listed them.
         servers: Where the agent's MCP servers are opened, to close when the run ends.
         durability: The kernel's durability, in a durable run: it keeps the session's messages.
@@ -61,6 +64,8 @@ class Run[T]:
     deps: Any = None
     session: str | None = None
     added: list[Message] = field(default_factory=list)
+    instructions: list[str] = field(default_factory=list, repr=False)
+    skills: list[Skill] = field(default_factory=list, repr=False)
     tools: dict[str, Tool] = field(default_factory=dict, repr=False)
     servers: AsyncExitStack = field(default_factory=AsyncExitStack, repr=False)
     durability: BaseDurability | None = field(default=None, repr=False)
@@ -129,6 +134,15 @@ class Run[T]:
         return results
 
     @property
+    def briefing(self) -> list[Message]:
+        """The system message every prompt opens with: the instructions, then the skills' catalog.
+
+        Empty when the run has neither.
+        """
+        text = "\n\n".join(filter(None, [*self.instructions, Skill.catalog(self.skills)]))
+        return [Message(role=Role.SYSTEM, parts=[Text(text=text)])] if text else []
+
+    @property
     def messages(self) -> list[Message]:
         """The whole conversation, to pass as the next run's history."""
         return [*self.history, *self.added]
@@ -170,8 +184,8 @@ class Run[T]:
 class StartRun(Call[None]):
     """Starts a run, in the kernel scope its replies and tool calls happen in.
 
-    The core opens the agent's MCP servers, lists every tool the run offers, and loads the
-    session's history. A wrapper acts as the run starts, around all of it.
+    The core lists the run's instructions, skills and tools, opening the agent's MCP servers,
+    and loads the session's history. A wrapper acts as the run starts, around all of it.
 
     Attributes:
         run: The run.
@@ -181,18 +195,31 @@ class StartRun(Call[None]):
 
     @staticmethod
     async def open(event: StartRun) -> None:
-        """The core of the call: list the run's tools and load its history.
+        """The core of the call: list what the run offers, and load its history.
 
-        In a durable run, the agent's own tools and the history come from durable steps.
+        What plugins offer lists ahead of the agent's own. In a durable run, the agent's own tools
+        and the history come from durable steps.
         """
         run = event.run
-        agent, durable = run.agent, run.durability
-        own = await (durable.toolbox(run) if durable else agent.toolbox(run.servers))
-        run.context.on(ListTools, ListTools.offering(*own))
-        listed = await run.context.call(ListTools(), ListTools.nothing)
+        agent, durable, ctx = run.agent, run.durability, run.context
+        ctx.on(ListInstructions, ListInstructions.offering(*filter(None, [agent.instructions])))
+        ctx.on(ListSkills, ListSkills.offering(*agent.skills))
+        run.instructions = await ctx.call(ListInstructions(), ListInstructions.nothing)
+        run.skills = await ctx.call(ListSkills(), ListSkills.nothing)
+        own = await (durable.toolbox(run) if durable else agent.toolbox(run.servers, run.skills))
+        ctx.on(ListTools, ListTools.offering(*own))
+        listed = await ctx.call(ListTools(), ListTools.nothing)
         run.tools = {tool.name: tool for tool in listed}
         if agent.store is not None and run.session is not None:
             run.history = await (durable.load(run) if durable else agent.store.load(run.session))
+
+
+@dataclass(frozen=True)
+class ListInstructions(Listing[str]):
+    """Asks for what a run's model is told to work by, each a part of its system prompt.
+
+    A plugin adds a part by wrapping it, ahead of the agent's own instructions.
+    """
 
 
 @dataclass(frozen=True)
@@ -400,11 +427,12 @@ class Agent[T = str](BaseModel):
             pass
         return run
 
-    async def toolbox(self, servers: AsyncExitStack) -> list[Tool]:
+    async def toolbox(self, servers: AsyncExitStack, skills: Sequence[Skill]) -> list[Tool]:
         """Return the agent's own tools: each tool, each MCP server's, and the skill reader.
 
         Args:
             servers: Where each MCP server among the tools is opened, to close with it.
+            skills: The skills the skill reader reads: none leaves it out.
         """
         offered: list[Tool] = []
         for entry in self.tools:
@@ -413,16 +441,7 @@ class Agent[T = str](BaseModel):
                 offered.extend(await entry.tools())
             else:
                 offered.append(entry)
-        return [*offered, *([Skill.tool(self.skills)] if self.skills else [])]
-
-    @property
-    def briefing(self) -> list[Message]:
-        """The system message every prompt opens with: the instructions and the skills' catalog.
-
-        Empty when the agent has neither.
-        """
-        text = "\n\n".join(filter(None, [self.instructions, Skill.catalog(self.skills)]))
-        return [Message(role=Role.SYSTEM, parts=[Text(text=text)])] if text else []
+        return [*offered, *([Skill.tool(skills)] if skills else [])]
 
     @property
     def compacts_natively(self) -> bool:
@@ -441,7 +460,7 @@ class Agent[T = str](BaseModel):
         tools.
         """
         return Prompt(
-            messages=[*self.briefing, *run.window],
+            messages=[*run.briefing, *run.window],
             tools=[tool.spec for tool in run.tools.values()],
             use_tools=not last,
             output=PromptSchema.of(self.output) if self.output is not str else None,
@@ -459,7 +478,7 @@ class Agent[T = str](BaseModel):
         if threshold is None or self.compacts_natively or run.context_tokens < threshold:
             return
         asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
-        summing = Prompt(messages=[*self.briefing, *run.window, asking], **dict(self.settings))
+        summing = Prompt(messages=[*run.briefing, *run.window, asking], **dict(self.settings))
         recap = Message(role=Role.ASSISTANT)
         async for chunk in await run.reply(summing):
             recap.absorb(chunk)

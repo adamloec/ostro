@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import BaseModel, ConfigDict, create_model
 
-from ostro.kernel import Call
+from ostro.kernel import Call, Listing
 from ostro.lib.schema import PromptSchema
 from ostro.messages import File, Text, ToolCall, ToolResult
 from ostro.providers import ToolSpec
@@ -173,36 +173,8 @@ def tool(
 
 
 @dataclass(frozen=True)
-class ListTools(Call[list[Tool]]):
-    """Asks for every tool a run may use.
-
-    A plugin offers its tools by wrapping the call: ``ctx.on(ListTools, ListTools.offering(t))``.
-    A scope can offer tools to its own run alone.
-    """
-
-    @staticmethod
-    def offering(
-        *tools: Tool,
-    ) -> Callable[[ListTools, Callable[[ListTools], Awaitable[list[Tool]]]], Awaitable[list[Tool]]]:
-        """Return a wrapper that adds ``tools`` to the list."""
-        return partial(ListTools.offer, tools)
-
-    @staticmethod
-    async def offer(
-        tools: tuple[Tool, ...],
-        event: ListTools,
-        proceed: Callable[[ListTools], Awaitable[list[Tool]]],
-    ) -> list[Tool]:
-        """List ``tools`` ahead of what the rest of the chain lists.
-
-        Tools then list in the order their wrappers run: kernel-wide first, then a run's own.
-        """
-        return [*tools, *await proceed(event)]
-
-    @staticmethod
-    async def nothing(event: ListTools) -> list[Tool]:
-        """The core of the call: no tools until a plugin offers some."""
-        return []
+class ListTools(Listing[Tool]):
+    """Asks for every tool a run may use: a plugin offers its tools by wrapping it."""
 
 
 @dataclass(frozen=True)

@@ -14,12 +14,14 @@ any file in its folder, through the ``skill`` tool only when it needs to.
 
 import asyncio
 from collections.abc import Sequence
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ostro.kernel import Listing
 from ostro.tools import Tool
 
 
@@ -94,3 +96,8 @@ class Skill(BaseModel):
         if not path.is_relative_to(folder):
             raise ValueError(f"{file} is outside the {name} skill")
         return await asyncio.to_thread(path.read_text)
+
+
+@dataclass(frozen=True)
+class ListSkills(Listing[Skill]):
+    """Asks for every skill a run may read: a plugin offers its skills by wrapping it."""

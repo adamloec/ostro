@@ -233,7 +233,7 @@ class OstroPlugin(SimplePlugin):
         """List the agent's own tools, each MCP server's included, as the model sees them."""
         agent, _ = await self.found(step.agent, step.deps)
         async with AsyncExitStack() as servers:
-            return [tool.spec for tool in await agent.toolbox(servers)]
+            return [tool.spec for tool in await agent.toolbox(servers, agent.skills)]
 
     @activity.defn(name="ostro.load")
     async def load(self, step: SessionStep) -> list[Message]:
@@ -257,7 +257,7 @@ class OstroPlugin(SimplePlugin):
         """
         agent, deps = await self.found(step.agent, step.deps)
         async with AsyncExitStack() as servers:
-            tools = {tool.name: tool for tool in await agent.toolbox(servers)}
+            tools = {tool.name: tool for tool in await agent.toolbox(servers, agent.skills)}
             if step.call.name not in tools:
                 raise ApplicationError(
                     f"{agent.name} has no tool named {step.call.name} on this worker",
