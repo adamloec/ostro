@@ -15,7 +15,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models import Model as PydanticModel
-from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
 from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
@@ -58,6 +58,7 @@ class PydanticAI(BaseFramework):
                 AnthropicModel(
                     model.name,
                     provider=AnthropicProvider(api_key=model.api_key, http_client=client),
+                    settings=AnthropicModelSettings(anthropic_cache=True) if self.tuned else None,
                 )
                 if model.vendor == "anthropic"
                 else OpenAIResponsesModel(
@@ -117,11 +118,11 @@ class PydanticAI(BaseFramework):
 class TunedPydanticAI(PydanticAI):
     """pydantic-ai set up to do what Ostro does by default, so its own defaults cost it nothing.
 
-    Three settings change. On OpenAI it sends ``store: false``, as Ostro does. A tool or an
-    answer may fail as often as Ostro lets one, which is as many times as its turn limit allows,
-    where pydantic-ai's default ends the run at the second failure. A typed answer uses the
-    model's native structured output, as Ostro does, in place of pydantic-ai's default of an
-    output tool.
+    Four settings change. On OpenAI it sends ``store: false``, as Ostro does. On Anthropic it
+    caches each prompt, as Ostro does by default. A tool or an answer may fail as often as Ostro
+    lets one, which is as many times as its turn limit allows, where pydantic-ai's default ends
+    the run at the second failure. A typed answer uses the model's native structured output, as
+    Ostro does, in place of pydantic-ai's default of an output tool.
     """
 
     name: ClassVar[str] = "pydantic-ai-tuned"

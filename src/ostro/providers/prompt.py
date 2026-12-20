@@ -59,10 +59,11 @@ class Settings(BaseModel):
         default_factory=list, description="Text that ends a reply when the model writes it.",
     )
     cache: bool = Field(
-        default=False,
+        default=True,
         description="Cache each request's prompt, so the next request reads what it repeats "
-        "from the cache at a lower price. Anthropic caches only when asked; OpenAI caches "
-        "on its own.",
+        "from the cache at a lower price. On by default: measured on Claude Haiku 5.5, it cut "
+        "a tool-using run's cost by half to three quarters, at the same speed and accuracy. "
+        "Anthropic caches only when asked; OpenAI caches on its own.",
     )
 
 

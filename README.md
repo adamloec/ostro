@@ -258,7 +258,7 @@ agent = Agent(
 | `temperature`, `top_p` | Sampling | `sampling` |
 | `show_thinking` | Readable thinking, or a summary of it | `readable_thinking` |
 | `stop_sequences` | Text that ends a reply | `stop_sequences` |
-| `cache` | Cache each prompt, so the next request reads what it repeats | `prompt_cache` |
+| `cache` | Cache each prompt, so the next request reads what it repeats. On by default | `prompt_cache` |
 
 ## Limits, cost and compaction
 
@@ -522,6 +522,31 @@ uv run --group bench python -m benchmarks overhead --model anthropic:claude-haik
 ```
 
 To add a framework, write an adapter in `benchmarks/frameworks/`.
+
+### Levers
+
+A lever is Ostro with one thing it sends the model changed: a setting, a plugin, or the
+provider's request. It runs beside plain Ostro, named `ostro+<lever>`, and its paired row in the
+report is its measured effect on time, tokens, cost, requests and pass rate. A lever that wins
+becomes Ostro's default. On OpenAI, a lever that changes nothing there measures the noise:
+about ±2% on time and ±2 points on pass rate.
+
+```bash
+uv run --group bench python -m benchmarks live --model anthropic:claude-haiku-5-5 \
+    --framework ostro --framework ostro+effort-low --suite chains --rounds 3
+```
+
+The first batch, measured on all 87 tasks and confirmed on the multi-turn suites:
+
+| Lever | Claude Haiku 5.5 | GPT-5.4 nano | Decision |
+|---|---|---|---|
+| Prompt caching | 52–77% cheaper, same speed and accuracy | no change (caches on its own) | **Default** |
+| Low effort | 2% faster, same accuracy | **92% → 99% passed**, 22% slower | Your call: `Settings(effort=...)` |
+| Adaptive effort | no change | like low effort, but slower | Kept as a plugin |
+| No thinking | 4% faster, 91% passed | not applicable | Rejected |
+| Retry hint on tool errors | no change | within noise | Rejected |
+| Parallel-call hint | no change | no change | Rejected |
+| Tool search | 1.7× slower, 90% passed | 76% passed | Kept as a plugin for huge toolsets |
 
 ## Examples
 
