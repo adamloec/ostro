@@ -74,7 +74,8 @@ def paired(rows: Sequence[Row], baseline: str) -> list[list[str]]:
 
     A pair is one case, one round, one model, run by both. Each row gives the share of pairs
     the baseline finished first, the median of the other's time over the baseline's, the median
-    first byte ratio, and the median share of extra input tokens.
+    first byte ratio, the median share of extra input tokens, the other's total cost over the
+    baseline's, and how many more requests it sent per run.
     """
     runs: dict[tuple[str, str, str, int], dict[str, Row]] = {}
     for row in rows:
@@ -102,6 +103,8 @@ def paired(rows: Sequence[Row], baseline: str) -> list[list[str]]:
             for ours, theirs in both
             if ours.input_tokens
         ]
+        cost = sum(ours.cost_usd for ours, _ in both)
+        requests = sum(theirs.requests - ours.requests for ours, theirs in both) / len(both)
         body.append(
             [
                 other,
@@ -110,6 +113,8 @@ def paired(rows: Sequence[Row], baseline: str) -> list[list[str]]:
                 f"{middle([theirs.seconds / ours.seconds for ours, theirs in both]):.3f}×",
                 f"{middle(firsts):.3f}×",
                 f"{middle(tokens):+.1%}",
+                f"{sum(theirs.cost_usd for _, theirs in both) / cost:.3f}×" if cost else "–",
+                f"{requests:+.2f}",
                 f"{sum(ours.passed for ours, _ in both) / len(both):.1%} / "
                 f"{sum(theirs.passed for _, theirs in both) / len(both):.1%}",
             ],
@@ -150,12 +155,14 @@ def markdown(rows: Sequence[Row], meta: dict[str, Any]) -> str:
         "",
         "Every framework runs the same cases, tools, prompts and model, each the way its own "
         "documentation does, with its defaults, streaming; pydantic-ai-tuned is pydantic-ai set "
-        "to do what Ostro does by default: no stored responses on OpenAI, a failed tool or "
-        "answer retried within the turn limit, and native structured output. A case's "
-        "frameworks run back to back, taking turns going first. Times are medians; the pass "
-        "rate's range spans the rounds. First request is how long a run takes to send its "
-        "first request, the framework's own work before the network; first byte adds the "
-        "network and the model.",
+        "to do what Ostro does by default: no stored responses on OpenAI, cached prompts on "
+        "Anthropic, a failed tool or answer retried within the turn limit, and native "
+        "structured output. A framework "
+        "named ostro+<lever> is Ostro with one thing it sends the model changed; its paired "
+        "row is that lever's effect. A case's frameworks run back to back, taking turns going "
+        "first. Times are medians; the pass rate's range spans the rounds. First request is "
+        "how long a run takes to send its first request, the framework's own work before the "
+        "network; first byte adds the network and the model.",
     ]
     for model in meta["models"]:
         mine = [row for row in rows if row.model == model]
@@ -176,6 +183,8 @@ def markdown(rows: Sequence[Row], meta: dict[str, Any]) -> str:
                         "time vs Ostro",
                         "first byte vs Ostro",
                         "extra in tok",
+                        "cost vs Ostro",
+                        "requests vs Ostro",
                         "passed (Ostro / it)",
                     ],
                     paired(mine, "ostro"),

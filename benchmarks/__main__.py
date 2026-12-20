@@ -18,6 +18,14 @@ from typing import Literal, cast
 
 from benchmarks import live, overhead, report
 from benchmarks.frameworks import BaseFramework, Model, Ostro, PydanticAI, TunedPydanticAI
+from benchmarks.frameworks.levers import (
+    Adaptive,
+    LowEffort,
+    NoThinking,
+    Parallel,
+    Retrying,
+    Searched,
+)
 from benchmarks.suites import cases, names
 
 
@@ -36,12 +44,16 @@ async def main() -> None:
     """Parse the arguments and run the comparison asked for."""
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
     frameworks: list[BaseFramework] = [Ostro(), PydanticAI(), TunedPydanticAI()]
+    levers: list[BaseFramework] = [
+        LowEffort(), Adaptive(), NoThinking(), Retrying(), Parallel(), Searched(),
+    ]
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument(
         "--framework",
         action="append",
-        choices=[framework.name for framework in frameworks],
-        help="A framework to run, given once for each. All of them when left out.",
+        choices=[framework.name for framework in [*frameworks, *levers]],
+        help="A framework, or an Ostro lever, to run, given once for each. Every framework, and "
+        "no lever, when left out.",
     )
     shared.add_argument(
         "--suite",
@@ -67,7 +79,8 @@ async def main() -> None:
         "--delay", type=float, default=0.5, help="Seconds each reply waits, for throughput.",
     )
     arguments = parser.parse_args()
-    chosen = [f for f in frameworks if not arguments.framework or f.name in arguments.framework]
+    named = arguments.framework or [framework.name for framework in frameworks]
+    chosen = [framework for framework in [*frameworks, *levers] if framework.name in named]
     selected = cases(arguments.suite or ())
     if arguments.command == "overhead":
         model = model_of(arguments.model, parser, keyed=False)
