@@ -2,7 +2,7 @@
 
 from ostro import Agent, tool
 from ostro.messages import Text, ToolCall, ToolResult
-from ostro.plugins.guards import LoopGuard, LoopGuardConfig
+from ostro.plugins.guards import LoopGuard
 from tests.scripted import Scripted, answering, calling
 
 
@@ -13,7 +13,7 @@ async def status() -> str:
 
 
 async def test_a_call_repeated_past_the_limit_is_refused_and_others_still_run(kernel):
-    await kernel.load(LoopGuard, LoopGuardConfig(max_repeats=2))
+    await kernel.load(LoopGuard(max_repeats=2))
     checking = ToolCall(id="1", name="status", arguments="{}")
     replies = [calling(checking), calling(checking), calling(checking), answering("Not yet.")]
     agent = Agent(provider=Scripted(replies=replies), tools=[status])

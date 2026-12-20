@@ -4,11 +4,11 @@ from collections.abc import Awaitable, Callable
 from typing import ClassVar
 
 from ostro.agent import StreamReply
-from ostro.kernel import BasePlugin, Context, NoConfig
+from ostro.kernel import BasePlugin, Context
 from ostro.messages import Message, Role, Text
 
 
-class InheritedHistory(BasePlugin[NoConfig]):
+class InheritedHistory(BasePlugin):
     """Tells the model, while the transcript holds replies other models wrote, to treat them so.
 
     A conversation can change models along the way. Each request whose transcript holds a reply
@@ -26,7 +26,7 @@ class InheritedHistory(BasePlugin[NoConfig]):
         "it, and do not take on their promises as yours."
     )
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         """Note other models' replies in each request that holds any."""
         ctx.on(StreamReply, self.label)
 

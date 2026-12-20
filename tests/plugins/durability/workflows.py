@@ -7,7 +7,6 @@ from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
     from ostro import Agent, MemoryStore, tool
-    from ostro.kernel import Kernel
     from ostro.mcp import StdioServer
     from ostro.plugins.durability.temporal import Temporal
     from ostro.plugins.observability import Tracing
@@ -42,9 +41,7 @@ class Forecast:
     @workflow.run
     async def run(self, prompt: str) -> str:
         """Return the agent's answer."""
-        async with Kernel() as kernel:
-            await kernel.load(Temporal)
-            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+        run = await weather.run(prompt, deps={"user": "ada"}, session="ada", plugins=[Temporal()])
         return run.text
 
 
@@ -55,8 +52,6 @@ class TracedForecast:
     @workflow.run
     async def run(self, prompt: str) -> str:
         """Return the agent's answer."""
-        async with Kernel() as kernel:
-            await kernel.load(Temporal)
-            await kernel.load(Tracing)
-            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+        plugins = [Temporal(), Tracing()]
+        run = await weather.run(prompt, deps={"user": "ada"}, session="ada", plugins=plugins)
         return run.text

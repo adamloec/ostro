@@ -20,30 +20,17 @@ from harbor.agents.base import BaseAgent
 from harbor.agents.options import AgentOptions
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
-from pydantic import BaseModel, ConfigDict, Field, SkipValidation, TypeAdapter
+from pydantic import Field, PrivateAttr, SkipValidation, TypeAdapter
 
 from ostro import Agent
-from ostro.kernel import Context, Kernel
+from ostro.kernel import Context
 from ostro.messages import Message, Usage
 from ostro.plugins.workspaces import BaseWorkspace, Execution
 from ostro.providers import Anthropic, OpenAI
 from ostro_coding.harness import Coding
 
 
-class HarborWorkspaceConfig(BaseModel):
-    """The task's container, and the folder its paths start from."""
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    environment: SkipValidation[BaseEnvironment] = Field(
-        description="The task's environment, started by Harbor and passed on as it is.",
-    )
-    root: str = Field(
-        description="The folder relative paths start from and commands run in: the task's own.",
-    )
-
-
-class HarborWorkspace(BaseWorkspace[HarborWorkspaceConfig]):
+class HarborWorkspace(BaseWorkspace):
     """A Harbor task's container: its files, and a shell in it, reached through Harbor.
 
     The container is the sandbox, so a path may be absolute and lead anywhere in it. A command
@@ -61,45 +48,54 @@ class HarborWorkspace(BaseWorkspace[HarborWorkspaceConfig]):
     grace_seconds: ClassVar[int] = 30
     stopped_codes: ClassVar[frozenset[int]] = frozenset({124, 137})
 
-    async def apply(self, ctx: Context, config: HarborWorkspaceConfig) -> None:
+    environment: SkipValidation[BaseEnvironment] = Field(
+        description="The task's environment, started by Harbor and passed on as it is.",
+    )
+    root: str = Field(
+        description="The folder relative paths start from and commands run in: the task's own.",
+    )
+
+    _timing: bool = PrivateAttr()
+
+    async def apply(self, ctx: Context) -> None:
         """Provide this workspace, once it knows whether the container has ``timeout``."""
-        await super().apply(ctx, config)
-        found = await config.environment.exec("command -v timeout", timeout_sec=10)
-        self.timing = found.return_code == 0
+        await super().apply(ctx)
+        found = await self.environment.exec("command -v timeout", timeout_sec=10)
+        self._timing = found.return_code == 0
 
     def path(self, path: str) -> str:
         """Return where ``path`` leads in the container: from the root, unless it is absolute."""
-        return str(PurePosixPath(self.config.root) / path)
+        return str(PurePosixPath(self.root) / path)
 
     async def read(self, path: str) -> bytes:
         """Return the file at ``path``, copied out of the container."""
         found = self.path(path)
-        if not await self.config.environment.is_file(found):
+        if not await self.environment.is_file(found):
             raise FileNotFoundError(f"No file is at {path}")
         with tempfile.TemporaryDirectory() as folder:
             local = Path(folder) / "file"
-            await self.config.environment.download_file(found, local)
+            await self.environment.download_file(found, local)
             return await asyncio.to_thread(local.read_bytes)
 
     async def write(self, path: str, data: bytes) -> None:
         """Write ``data`` to the file at ``path``, copied into the container, folders made."""
         found = self.path(path)
         parent = shlex.quote(str(PurePosixPath(found).parent))
-        await self.config.environment.exec(f"mkdir -p {parent}", timeout_sec=10)
+        await self.environment.exec(f"mkdir -p {parent}", timeout_sec=10)
         with tempfile.TemporaryDirectory() as folder:
             local = Path(folder) / "file"
             await asyncio.to_thread(local.write_bytes, data)
-            await self.config.environment.upload_file(local, found)
+            await self.environment.upload_file(local, found)
 
     async def execute(self, command: str, timeout_seconds: float) -> Execution:
         """Run ``command`` in bash at the root, its standard error joined to its output."""
         seconds = max(1, round(timeout_seconds))
         shell = f"bash -c {shlex.quote(command)} 2>&1"
-        timed = f"timeout -k 5 {seconds} {shell}" if self.timing else shell
+        timed = f"timeout -k 5 {seconds} {shell}" if self._timing else shell
         started = time.monotonic()
         try:
-            ran = await self.config.environment.exec(
-                timed, cwd=self.config.root, timeout_sec=seconds + self.grace_seconds,
+            ran = await self.environment.exec(
+                timed, cwd=self.root, timeout_sec=seconds + self.grace_seconds,
             )
         except RuntimeError:
             return Execution(exit_code=None, output="")
@@ -167,19 +163,16 @@ class OstroCoding(BaseAgent):
             provider=provider,
             max_turns=options.max_turns,
             compact_at_tokens=options.compact_at_tokens,
+            plugins=[HarborWorkspace(environment=environment, root=root), Coding()],
         )
-        workspace = HarborWorkspaceConfig(environment=environment, root=root)
-        async with Kernel() as kernel:
-            await kernel.load(HarborWorkspace, workspace)
-            await kernel.load(Coding)
-            run = agent.stream(instruction, kernel=kernel)
-            try:
-                async for _ in run:
-                    OstroCoding.count(context, run.usage)
-            finally:
+        run = agent.stream(instruction)
+        try:
+            async for _ in run:
                 OstroCoding.count(context, run.usage)
-                kept = TypeAdapter(list[Message]).dump_json(run.messages, indent=2)
-                await asyncio.to_thread((self.logs_dir / "ostro-messages.json").write_bytes, kept)
+        finally:
+            OstroCoding.count(context, run.usage)
+            kept = TypeAdapter(list[Message]).dump_json(run.messages, indent=2)
+            await asyncio.to_thread((self.logs_dir / "ostro-messages.json").write_bytes, kept)
 
     @staticmethod
     def count(context: AgentContext, usage: Usage) -> None:

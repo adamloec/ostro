@@ -10,7 +10,7 @@ from harbor.environments.base import BaseEnvironment, ExecResult
 from harbor.models.agent.context import AgentContext
 
 from ostro.messages import Usage
-from ostro_coding.harbor import HarborWorkspace, HarborWorkspaceConfig, OstroCoding
+from ostro_coding.harbor import HarborWorkspace, OstroCoding
 
 
 class Container:
@@ -51,8 +51,7 @@ async def container(kernel, tmp_path):
 
     async def load(**fields) -> HarborWorkspace:
         environment = cast("BaseEnvironment", Container(**fields))
-        config = HarborWorkspaceConfig(environment=environment, root=str(tmp_path))
-        return await kernel.load(HarborWorkspace, config)
+        return await kernel.load(HarborWorkspace(environment=environment, root=str(tmp_path)))
 
     return load
 

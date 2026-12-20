@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ostro.kernel import BasePlugin, Context
 from ostro.messages import Text, ToolResult
@@ -27,12 +27,23 @@ class ApprovalMode(StrEnum):
     """Nothing: every call runs."""
 
 
-class ApprovalsConfig(BaseModel):
-    """The mode approvals start in, and what reviews a call in ask mode."""
+class Approvals(BasePlugin):
+    """Lets each tool call run only as the mode allows.
+
+    Loaded into a kernel, its ``mode`` can be set at any moment: the next call uses it, even in
+    the middle of a run. Named on an agent, each run takes a copy, so a change reaches the next
+    run. Tools stay listed in every mode, so the prompt never changes and stays cached; the
+    model learns of a refusal from the refused call's result. A call to a tool nobody offers
+    goes on, and fails on its own.
+
+    Attributes:
+        refused: What the model reads when changes are off.
+    """
+
+    refused: ClassVar[str] = "Changes are off for now: only tools that read may run."
 
     mode: ApprovalMode = Field(
-        default=ApprovalMode.ASK,
-        description="The mode the plugin starts in. Set the plugin's mode to change it later.",
+        default=ApprovalMode.ASK, description="What a call that changes things needs to run.",
     )
     review: Callable[[RunTool], Awaitable[str | None]] | None = Field(
         default=None,
@@ -42,24 +53,8 @@ class ApprovalsConfig(BaseModel):
         "refuses such calls, as read mode does.",
     )
 
-
-class Approvals(BasePlugin[ApprovalsConfig]):
-    """Lets each tool call of a kernel's runs run only as the mode allows.
-
-    ``mode`` starts as the config says and can be set at any moment: the next call uses it,
-    even in the middle of a run. Tools stay listed in every mode, so the prompt never changes
-    and stays cached; the model learns of a refusal from the refused call's result. A call to a
-    tool nobody offers goes on, and fails on its own.
-
-    Attributes:
-        refused: What the model reads when changes are off.
-    """
-
-    refused: ClassVar[str] = "Changes are off for now: only tools that read may run."
-
-    async def apply(self, ctx: Context, config: ApprovalsConfig) -> None:
-        """Start in the config's mode, in front of every tool call."""
-        self.mode = config.mode
+    async def apply(self, ctx: Context) -> None:
+        """Stand in front of every tool call."""
         ctx.on(RunTool, self.approve)
 
     async def approve(
@@ -68,7 +63,7 @@ class Approvals(BasePlugin[ApprovalsConfig]):
         """Run the call when the mode allows it, or answer it with why not."""
         if self.mode is ApprovalMode.AUTO or event.tool is None or event.tool.reads_only:
             return await proceed(event)
-        review = self.config.review
+        review = self.review
         if self.mode is ApprovalMode.ASK and review is not None:
             refusal = await review(event)
         else:

@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path, PurePosixPath
 from typing import Annotated, ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import Field, PrivateAttr
 
 from ostro.agent import ListInstructions
 from ostro.kernel import BasePlugin, Context
@@ -14,27 +14,13 @@ from ostro.skills import ListSkills, Skill
 from ostro.tools import ListTools, Tool
 
 
-class CodingConfig(BaseModel):
-    """How long a command may run, and how much of its output the model reads."""
-
-    timeout_seconds: float = Field(
-        default=300,
-        description="How long a command may run before it is stopped.",
-    )
-    output_chars: int = Field(
-        default=30_000,
-        description="The most of a command's output the model reads: its start and its end, "
-        "with how much was cut between them.",
-    )
-
-
-class Coding(BasePlugin[CodingConfig]):
+class Coding(BasePlugin):
     """A coding harness: tools that read, search, change and run what is in a workspace.
 
-    Loaded beside a workspace, it gives every run in the kernel its tools, its skills, and its
-    prompt ahead of the agent's own instructions, then the workspace's ``AGENTS.md`` when there
-    is one. Every path is relative to the workspace's root, and glob and grep refuse one that
-    leads outside it. read, glob and grep only read, so ``Approvals`` runs them in every mode.
+    Applied after a workspace, it gives each run its tools, its skills, and its prompt ahead of the
+    agent's own instructions, then the workspace's ``AGENTS.md`` when there is one. Every path is
+    relative to the workspace's root, and glob and grep refuse one that leads outside it. read, glob
+    and grep only read, so ``Approvals`` runs them in every mode.
 
     Attributes:
         requires: The workspace its tools act on.
@@ -52,9 +38,21 @@ class Coding(BasePlugin[CodingConfig]):
     ]
     found: ClassVar[int] = 200
 
-    async def apply(self, ctx: Context, config: CodingConfig) -> None:
-        """Offer the tools, the skills and the instructions to every run in the kernel."""
-        self.workspace = ctx.get(BaseWorkspace)
+    timeout_seconds: float = Field(
+        default=300,
+        description="How long a command may run before it is stopped.",
+    )
+    output_chars: int = Field(
+        default=30_000,
+        description="The most of a command's output the model reads: its start and its end, "
+        "with how much was cut between them.",
+    )
+
+    _workspace: BaseWorkspace = PrivateAttr()
+
+    async def apply(self, ctx: Context) -> None:
+        """Offer the tools, the skills and the instructions to the runs it is applied to."""
+        self._workspace = ctx.get(BaseWorkspace)
         reading = [Tool.of(function, None, True) for function in (self.read, self.glob, self.grep)]
         changing = [Tool.of(function, None) for function in (self.write, self.edit, self.run)]
         ctx.on(ListTools, ListTools.offering(*reading, *changing))
@@ -68,7 +66,7 @@ class Coding(BasePlugin[CodingConfig]):
     ) -> list[str]:
         """List the harness's prompt, then the workspace's AGENTS.md when it has one."""
         try:
-            agents = (await self.workspace.read("AGENTS.md")).decode(errors="replace").strip()
+            agents = (await self._workspace.read("AGENTS.md")).decode(errors="replace").strip()
         except FileNotFoundError:
             return [self.prompt, *await proceed(event)]
         return [self.prompt, f"{self.noting}\n\n{agents}", *await proceed(event)]
@@ -80,7 +78,7 @@ class Coding(BasePlugin[CodingConfig]):
         limit: Annotated[int, Field(description="The most lines to read.")] = 2000,
     ) -> str:
         """Read a file, each line after its number. Read a long one in parts."""
-        lines = (await self.workspace.read(path)).decode(errors="replace").splitlines()
+        lines = (await self._workspace.read(path)).decode(errors="replace").splitlines()
         if not lines:
             return f"{path} is empty"
         shown = lines[offset - 1 : offset - 1 + limit]
@@ -95,7 +93,7 @@ class Coding(BasePlugin[CodingConfig]):
         """List the files whose paths match a glob pattern, one a line."""
         Coding.inside(pattern)
         listing = "find . -name .git -prune -o -type f -print"
-        ran = await self.workspace.execute(listing, self.config.timeout_seconds)
+        ran = await self._workspace.execute(listing, self.timeout_seconds)
         paths = sorted(line.removeprefix("./") for line in ran.output.splitlines())
         matched = [path for path in paths if PurePosixPath(path).full_match(pattern)]
         return "\n".join(matched[: self.found]) or "No file matches"
@@ -114,7 +112,7 @@ class Coding(BasePlugin[CodingConfig]):
             f"grep -rnIE --exclude-dir=.git -e {shlex.quote(pattern)} -- {shlex.quote(path)} "
             f"| head -n {self.found}"
         )
-        ran = await self.workspace.execute(searching, self.config.timeout_seconds)
+        ran = await self._workspace.execute(searching, self.timeout_seconds)
         lines = sorted(ran.output.splitlines(), key=lambda line: line.split(":", 1)[0])
         return "\n".join(lines) or "No line matches"
 
@@ -124,7 +122,7 @@ class Coding(BasePlugin[CodingConfig]):
         content: Annotated[str, Field(description="All the file should hold.")],
     ) -> str:
         """Write a file whole, making it if it is new. Change part of a file with edit."""
-        await self.workspace.write(path, content.encode())
+        await self._workspace.write(path, content.encode())
         return f"Wrote {path}"
 
     async def edit(
@@ -135,7 +133,7 @@ class Coding(BasePlugin[CodingConfig]):
         every: Annotated[bool, Field(description="Replace every time old appears.")] = False,
     ) -> str:
         """Replace text in a file. old must appear in it once, unless every is set."""
-        text = (await self.workspace.read(path)).decode()
+        text = (await self._workspace.read(path)).decode()
         count = text.count(old) if old else 0
         if count == 0:
             raise ValueError(f"{path} does not hold the text to replace")
@@ -143,7 +141,7 @@ class Coding(BasePlugin[CodingConfig]):
             raise ValueError(
                 f"{path} holds the text to replace {count} times: give more of it, or set every",
             )
-        await self.workspace.write(path, text.replace(old, new).encode())
+        await self._workspace.write(path, text.replace(old, new).encode())
         return f"Edited {path}"
 
     async def run(
@@ -151,10 +149,10 @@ class Coding(BasePlugin[CodingConfig]):
         command: Annotated[str, Field(description="A shell command.")],
     ) -> str:
         """Run a shell command at the repository's root, and read its exit code and output."""
-        ran = await self.workspace.execute(command, self.config.timeout_seconds)
-        output = Coding.cut(ran.output, self.config.output_chars)
+        ran = await self._workspace.execute(command, self.timeout_seconds)
+        output = Coding.cut(ran.output, self.output_chars)
         if ran.exit_code is None:
-            return f"Stopped after {self.config.timeout_seconds:g} seconds\n{output}"
+            return f"Stopped after {self.timeout_seconds:g} seconds\n{output}"
         return f"Exit code {ran.exit_code}\n{output}"
 
     @staticmethod

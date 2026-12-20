@@ -2,7 +2,7 @@
 
 from ostro import Agent, Run, tool
 from ostro.messages import File, Text, ToolCall, ToolResult
-from ostro.plugins.tools import ResultLimits, ResultLimitsConfig
+from ostro.plugins.tools import ResultLimits
 from ostro.tools import RunTool
 from tests.scripted import Scripted
 
@@ -19,7 +19,7 @@ def dumping(size: int) -> RunTool:
 
 
 async def test_a_result_past_the_limit_keeps_its_start_and_its_files(kernel):
-    await kernel.load(ResultLimits, ResultLimitsConfig(max_chars=10))
+    await kernel.load(ResultLimits(max_chars=10))
 
     short = await kernel.root.call(dumping(10), RunTool.execute)
     long = await kernel.root.call(dumping(25), RunTool.execute)
@@ -41,7 +41,7 @@ async def test_a_cut_result_can_be_kept_whole_for_the_model_to_read_later(kernel
         kept[call.id] = text
         return f"The rest is in result {call.id}."
 
-    await kernel.load(ResultLimits, ResultLimitsConfig(max_chars=10, keep=keep))
+    await kernel.load(ResultLimits(max_chars=10, keep=keep))
 
     result = await kernel.root.call(dumping(25), RunTool.execute)
 

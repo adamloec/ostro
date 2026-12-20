@@ -8,9 +8,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from functools import partial
 
-from pydantic import BaseModel
+from pydantic import PrivateAttr
 
-from ostro.kernel import BasePlugin, Call, Context, NoConfig, Query, Signal
+from ostro.kernel import BasePlugin, Call, Context, Query, Signal
 
 
 class Journal:
@@ -73,23 +73,21 @@ class Asked(Query[str]):
     topic: str
 
 
-class GreeterConfig(BaseModel):
-    """How ``GreeterPlugin`` greets."""
-
-    greeting: str = "Hello"
-
-
-class GreeterPlugin(BasePlugin[GreeterConfig]):
+class GreeterPlugin(BasePlugin):
     """Provides ``Greeter``, listens for ``Shouted`` and records its own cleanup."""
 
     requires = (Journal,)
     provides = (Greeter,)
 
-    async def apply(self, ctx: Context, config: GreeterConfig) -> None:
+    greeting: str = "Hello"
+
+    _journal: Journal = PrivateAttr()
+
+    async def apply(self, ctx: Context) -> None:
         """Provide the greeter, listen and register a cleanup."""
         self._journal = ctx.get(Journal)
         self._journal.record("greeter applied")
-        ctx.provide(Greeter, Polite(config.greeting))
+        ctx.provide(Greeter, Polite(self.greeting))
         ctx.on(Shouted, self.heard)
         ctx.effect(partial(self._journal.record, "greeter disposed"))
 
@@ -98,12 +96,12 @@ class GreeterPlugin(BasePlugin[GreeterConfig]):
         self._journal.record(f"greeter heard {signal.word}")
 
 
-class WelcomePlugin(BasePlugin[NoConfig]):
+class WelcomePlugin(BasePlugin):
     """Uses ``Greeter``, so it waits for a plugin that provides one."""
 
     requires = (Journal, Greeter)
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         """Greet Ada with whatever greeter is provided."""
         journal = ctx.get(Journal)
         journal.record(f"welcome applied: {ctx.get(Greeter).greet('Ada')}")

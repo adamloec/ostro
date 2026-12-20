@@ -2,7 +2,7 @@
 
 from ostro import Agent, tool
 from ostro.messages import Text, ToolCall, ToolResult
-from ostro.plugins.tools import ToolSearch, ToolSearchConfig
+from ostro.plugins.tools import ToolSearch
 from tests.scripted import Scripted, answering, calling
 
 
@@ -31,7 +31,7 @@ async def clock() -> str:
 
 
 async def test_tools_come_into_view_only_once_a_search_finds_them(kernel):
-    await kernel.load(ToolSearch, ToolSearchConfig(visible=["clock"]))
+    await kernel.load(ToolSearch(visible=["clock"]))
     searching = ToolCall(id="1", name="search_tools", arguments='{"query": "weather forecast"}')
     forecasting = ToolCall(id="2", name="forecast", arguments='{"city": "city_042"}')
     replies = [calling(searching), calling(forecasting), answering("18C and sunny.")]
@@ -50,7 +50,7 @@ async def test_tools_come_into_view_only_once_a_search_finds_them(kernel):
 
 
 async def test_a_search_that_finds_nothing_says_so(kernel):
-    await kernel.load(ToolSearch)
+    await kernel.load(ToolSearch())
     searching = ToolCall(id="1", name="search_tools", arguments='{"query": "translate"}')
     provider = Scripted(replies=[calling(searching), answering("I can't.")])
     agent = Agent(provider=provider, tools=[city_id, forecast])

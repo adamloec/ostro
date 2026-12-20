@@ -2,7 +2,7 @@
 
 from ostro import Agent, tool
 from ostro.messages import ToolCall, ToolResult
-from ostro.plugins.guards import InjectionScreen, InjectionScreenConfig, Risk
+from ostro.plugins.guards import InjectionScreen, Risk
 from tests.scripted import Scripted, answering, calling
 
 
@@ -26,7 +26,7 @@ def judging(risk: str) -> Scripted:
 
 async def test_a_result_the_judge_rates_risky_is_withheld(kernel):
     judge = judging("high")
-    await kernel.load(InjectionScreen, InjectionScreenConfig(judge=judge))
+    await kernel.load(InjectionScreen(judge=judge))
     fetching = ToolCall(id="1", name="fetch", arguments='{"url": "https://example.com"}')
     agent = Agent(provider=Scripted(replies=[calling(fetching), answering("Done.")]), tools=[fetch])
 
@@ -40,8 +40,7 @@ async def test_a_result_the_judge_rates_risky_is_withheld(kernel):
 
 async def test_a_result_below_the_bar_and_an_unscreened_tool_pass_through(kernel):
     judge = judging("medium")
-    config = InjectionScreenConfig(judge=judge, tools=["fetch"], block_at=Risk.HIGH)
-    await kernel.load(InjectionScreen, config)
+    await kernel.load(InjectionScreen(judge=judge, tools=["fetch"], block_at=Risk.HIGH))
     fetching = ToolCall(id="1", name="fetch", arguments='{"url": "https://example.com"}')
     timing = ToolCall(id="2", name="clock", arguments="{}")
     replies = [calling(fetching, timing), answering("Done.")]

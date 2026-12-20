@@ -21,7 +21,7 @@ def asked(provider: Scripted) -> list[Effort | None]:
 
 
 async def test_the_first_reply_plans_hard_and_routine_steps_go_light(kernel):
-    await kernel.load(AdaptiveEffort)
+    await kernel.load(AdaptiveEffort())
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
     provider = Scripted(replies=[calling(looking), answering("city_042.")])
 
@@ -31,7 +31,7 @@ async def test_the_first_reply_plans_hard_and_routine_steps_go_light(kernel):
 
 
 async def test_a_failed_call_brings_the_effort_back_up(kernel):
-    await kernel.load(AdaptiveEffort)
+    await kernel.load(AdaptiveEffort())
     wrong = ToolCall(id="1", name="city_id", arguments='{"name": "Pariss"}')
     right = ToolCall(id="2", name="city_id", arguments='{"name": "Paris"}')
     provider = Scripted(replies=[calling(wrong), calling(right), answering("city_042.")])
@@ -42,7 +42,7 @@ async def test_a_failed_call_brings_the_effort_back_up(kernel):
 
 
 async def test_an_effort_the_agent_names_is_kept(kernel):
-    await kernel.load(AdaptiveEffort)
+    await kernel.load(AdaptiveEffort())
     provider = Scripted(replies=[answering("Hi.")])
     agent = Agent(provider=provider, settings=Settings(effort=Effort.MEDIUM))
 

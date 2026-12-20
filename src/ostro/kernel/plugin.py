@@ -1,19 +1,16 @@
-"""Plugins — the base every capability extends, its configuration and state, and the I/O mark."""
+"""Plugins — the base every capability extends, its settings and lifecycle, and the I/O mark."""
 
-import types
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, get_args, get_origin
+from typing import TYPE_CHECKING, Any, ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, PrivateAttr
+
+from ostro.lib.exceptions import ServiceUnavailableError
 
 if TYPE_CHECKING:
     from ostro.kernel.context import Context
-
-
-class NoConfig(BaseModel):
-    """The configuration of a plugin that takes none: ``BasePlugin[NoConfig]``."""
 
 
 class PluginState(StrEnum):
@@ -25,42 +22,49 @@ class PluginState(StrEnum):
     UNLOADED = "unloaded"
 
 
-class BasePlugin[C: BaseModel](ABC):
+class BasePlugin(BaseModel, ABC):
     """Base for every Ostro plugin.
 
-    ``Kernel.load`` makes the instance and hands it back, and the kernel keeps its lifecycle on
-    it. The kernel calls ``apply`` once every service in ``requires`` is provided, and again
-    each time the plugin restarts. The plugin stops when one of those services goes away, when
-    it reloads, and when it unloads; everything it registered is undone once no open run
-    still uses it. A plugin does not override ``__init__``: per-activation state is set in
-    ``apply``.
+    A plugin's fields are its settings, validated when it is made, as in
+    ``ResultLimits(max_chars=2_000)``. Name it in an agent's ``plugins``, or a run's, and each run
+    applies a copy of it in a scope of its own, undone when the run ends. Load it into a kernel
+    with ``Kernel.load``, and it applies once for every run in that kernel, and reloads live.
+
+    In a kernel, ``apply`` runs once every service in ``requires`` is provided, and again each
+    time the plugin restarts. The plugin stops when one of those services goes away, when it
+    reloads, and when it unloads; everything it registered is undone once no open run still uses
+    it. A plugin does not override ``__init__``: state an activation keeps is a private
+    attribute, set in ``apply``.
 
     ``requires`` and ``provides`` are the plugin's dependency graph. The kernel reads them
     before running anything, so it starts plugins in order, refuses a dependency cycle, and
     knows which plugins to restart around a reload.
+
+    Plugins are equal only to themselves, so two made with the same settings are two plugins.
 
     Attributes:
         requires: Service classes the plugin reads through ``ctx.get``. Asking for a kernel
             service missing from this tuple is refused.
         provides: Service classes the plugin provides in ``apply``. Providing anything else is
             refused, and so is not providing all of them.
-        config: The validated configuration.
-        state: Where the plugin is in its lifecycle.
-        error: Why the last activation failed, while ``state`` is ``FAILED``.
-        context: The plugin's context while it is running.
     """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
     requires: ClassVar[tuple[type, ...]] = ()
     provides: ClassVar[tuple[type, ...]] = ()
 
-    def __init__(self, config: C) -> None:
-        self.config = config
-        self.state = PluginState.PENDING
-        self.error: Exception | None = None
-        self.context: Context | None = None
+    _state: PluginState = PrivateAttr(default=PluginState.PENDING)
+    _error: Exception | None = PrivateAttr(default=None)
+    _context: Context | None = PrivateAttr(default=None)
+
+    @property
+    def state(self) -> PluginState:
+        """Where the plugin is in its lifecycle in the kernel it is loaded into."""
+        return self._state
 
     @abstractmethod
-    async def apply(self, ctx: Context, config: C) -> None:
+    async def apply(self, ctx: Context) -> None:
         """Register this plugin's services, handlers and cleanups.
 
         Every service in ``provides`` is provided here, before ``apply`` returns. A raised
@@ -68,24 +72,39 @@ class BasePlugin[C: BaseModel](ABC):
 
         Args:
             ctx: The plugin's own context.
-            config: The validated configuration.
         """
 
-    @classmethod
-    def config_model(cls) -> type[BaseModel]:
-        """Return the model the plugin's configuration validates against.
+    async def activate(self, ctx: Context) -> None:
+        """Apply the plugin in ``ctx``, and check that it provided every service it lists.
 
-        It is the model type argument given to ``BasePlugin``, or to a generic plugin base
-        derived from it. A plugin that gives none takes ``NoConfig``.
+        Raises:
+            ServiceUnavailableError: It did not provide a service in ``provides``.
         """
-        for klass in cls.__mro__:
-            for base in types.get_original_bases(klass):
-                origin, arguments = get_origin(base), get_args(base)
-                if not (isinstance(origin, type) and issubclass(origin, BasePlugin) and arguments):
-                    continue
-                if isinstance(arguments[0], type) and issubclass(arguments[0], BaseModel):
-                    return arguments[0]
-        return NoConfig
+        await self.apply(ctx)
+        absent = [service.__name__ for service in self.provides if service not in ctx._services]
+        if absent:
+            name = type(self).__qualname__
+            raise ServiceUnavailableError(
+                f"{name} did not provide {', '.join(absent)}",
+                context={"plugin": name, "services": absent},
+            )
+
+    def become(self, other: BasePlugin) -> None:
+        """Take ``other``'s class and settings in place, keeping this plugin's lifecycle.
+
+        It is how a reload swaps edited code in, so the caller's reference stays the plugin.
+        """
+        object.__setattr__(self, "__class__", type(other))
+        object.__setattr__(self, "__dict__", dict(other.__dict__))
+        object.__setattr__(self, "__pydantic_fields_set__", set(other.model_fields_set))
+
+    def __eq__(self, other: object) -> bool:
+        """Return whether ``other`` is this very plugin."""
+        return self is other
+
+    def __hash__(self) -> int:
+        """Hash by identity, as plugins compare."""
+        return id(self)
 
 
 def io[F: Callable[..., Any]](function: F) -> F:

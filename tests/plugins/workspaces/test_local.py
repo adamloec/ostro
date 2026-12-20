@@ -6,12 +6,12 @@ import time
 
 import pytest
 
-from ostro.plugins.workspaces import BaseWorkspace, LocalWorkspace, LocalWorkspaceConfig
+from ostro.plugins.workspaces import BaseWorkspace, LocalWorkspace
 
 
 @pytest.fixture
 async def workspace(kernel, tmp_path) -> LocalWorkspace:
-    return await kernel.load(LocalWorkspace, LocalWorkspaceConfig(root=tmp_path))
+    return await kernel.load(LocalWorkspace(root=tmp_path))
 
 
 async def test_it_is_the_kernels_workspace(kernel, workspace):

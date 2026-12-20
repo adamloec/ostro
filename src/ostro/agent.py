@@ -8,7 +8,7 @@ from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from ostro.kernel import Call, Context, Kernel, Listing, Signal
+from ostro.kernel import BasePlugin, Call, Context, Kernel, Listing, Signal
 from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
 from ostro.lib.schema import PromptSchema
 from ostro.mcp import BaseServer
@@ -46,6 +46,7 @@ class Run[T]:
         history: The messages the run went on from: those given, or the session's.
         deps: What the tools were given, such as a database or the user.
         session: The session the run belongs to, which the agent's store keeps.
+        plugins: The plugins this run applies besides its agent's, such as ``Temporal()``.
         added: The prompt, each reply, and after a reply that called tools, their results.
         instructions: What the run's model is told to work by, each a part of its system prompt,
             once the run has listed them.
@@ -67,6 +68,7 @@ class Run[T]:
     history: list[Message] = field(default_factory=list)
     deps: Any = None
     session: str | None = None
+    plugins: list[BasePlugin] = field(default_factory=list, repr=False)
     added: list[Message] = field(default_factory=list)
     instructions: list[str] = field(default_factory=list, repr=False)
     skills: list[Skill] = field(default_factory=list, repr=False)
@@ -302,9 +304,10 @@ class Agent[T = str](BaseModel):
     ``T`` is the type of its final answer: ``str`` unless ``output`` names another. It keeps no
     state between runs. To go on with a conversation, pass one run's ``messages`` as the next
     one's ``history``, or give the agent a ``store`` and each run the same ``session``. Each run
-    happens in its own scope of a kernel. Given none, a run makes a private kernel, so an agent
-    needs nothing but its provider. Given a host's kernel, it also reaches the tools and wrappers
-    the plugins offer. For a different loop, subclass it and override ``loop``, which builds on
+    happens in its own scope of a kernel, with a fresh copy of each of the agent's ``plugins``
+    applied around it. Given no kernel, a run makes a private one, so an agent needs nothing but
+    its provider. Given a host's kernel, it also reaches what the kernel's plugins offer, which
+    wrap the agent's. For a different loop, subclass it and override ``loop``, which builds on
     ``Run.opened``, ``Run.reply``, ``Run.execute`` and the agent's ``prompt``, ``compact``,
     ``limit`` and ``answer``.
     """
@@ -343,7 +346,7 @@ class Agent[T = str](BaseModel):
     )
     tools: list[Tool | BaseServer] = Field(
         default_factory=list,
-        description="Tools for this agent's runs, offered alongside any a kernel's plugins offer: "
+        description="Tools for this agent's runs, offered alongside any plugins offer: "
         "a tool, or an MCP server, whose tools each run lists. A run opens a server that is not "
         "open and closes it when the run ends.",
     )
@@ -376,6 +379,12 @@ class Agent[T = str](BaseModel):
         description="The most one run's replies may cost, in US dollars, summed. A run past it "
         "stops with LimitError. It needs the provider's price. None sets no limit.",
     )
+    plugins: list[BasePlugin] = Field(
+        default_factory=list,
+        description="Plugins for this agent's runs, such as ResultLimits(max_chars=2_000). Each "
+        "run applies a fresh copy of each, in this order, inside any a kernel has loaded, and "
+        "undoes them when it ends.",
+    )
     store: BaseStore | None = Field(
         default=None,
         description="Where sessions are kept. A run given a session goes on from what the store "
@@ -390,6 +399,7 @@ class Agent[T = str](BaseModel):
         session: str | None = None,
         deps: Any = None,
         kernel: Kernel | None = None,
+        plugins: Sequence[BasePlugin] = (),
     ) -> Run[T]:
         """Start a run on ``prompt`` that goes as you iterate it.
 
@@ -401,12 +411,14 @@ class Agent[T = str](BaseModel):
             deps: What the tools need from the caller, such as a database or the user, given to
                 each tool that takes ``deps`` and to ``RunTool`` wrappers.
             kernel: The kernel to run in, for what its plugins offer. None runs in a private one.
+            plugins: Plugins for this run alone, applied inside the agent's, such as
+                ``Temporal()`` in a workflow.
 
         Raises:
             ValueError: A session was given to an agent with no store, or with a history, or
                 the agent has a cost budget and no price for its model.
         """
-        run: Run[T] = Run(self, prompt, list(history), deps, session)
+        run: Run[T] = Run(self, prompt, list(history), deps, session, list(plugins))
         run.parts = self.loop(run, kernel)
         return run
 
@@ -418,6 +430,7 @@ class Agent[T = str](BaseModel):
         session: str | None = None,
         deps: Any = None,
         kernel: Kernel | None = None,
+        plugins: Sequence[BasePlugin] = (),
     ) -> Prompt:
         """Return the first request a run on ``prompt`` would send the model, without sending it.
 
@@ -429,11 +442,11 @@ class Agent[T = str](BaseModel):
             ValueError: A session was given to an agent with no store, or with a history, or
                 the agent has a cost budget and no price for its model.
         """
-        run: Run[T] = Run(self, prompt, list(history), deps, session)
+        run: Run[T] = Run(self, prompt, list(history), deps, session, list(plugins))
         last = self.max_turns == 1
         async with (
             nullcontext(kernel) if kernel else Kernel() as host,
-            host.root.scope() as ctx,
+            host.root.applying([*self.plugins, *run.plugins]) as ctx,
             run.opened(ctx),
         ):
             run.added.append(Message(role=Role.USER, parts=[Text(text=prompt)]))
@@ -449,6 +462,7 @@ class Agent[T = str](BaseModel):
         session: str | None = None,
         deps: Any = None,
         kernel: Kernel | None = None,
+        plugins: Sequence[BasePlugin] = (),
     ) -> Run[T]:
         """Run the agent on ``prompt`` until the model answers, and return the finished run.
 
@@ -460,7 +474,9 @@ class Agent[T = str](BaseModel):
             ProviderError: The provider refused the request or broke off a reply.
             OutputError: No answer fit the output type within ``max_turns``.
         """
-        run = self.stream(prompt, history=history, session=session, deps=deps, kernel=kernel)
+        run = self.stream(
+            prompt, history=history, session=session, deps=deps, kernel=kernel, plugins=plugins,
+        )
         async for _ in run:
             pass
         return run
@@ -577,7 +593,7 @@ class Agent[T = str](BaseModel):
         """
         async with (
             nullcontext(kernel) if kernel else Kernel() as host,
-            host.root.scope() as ctx,
+            host.root.applying([*self.plugins, *run.plugins]) as ctx,
             run.opened(ctx),
         ):
             await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))

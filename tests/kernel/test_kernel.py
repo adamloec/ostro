@@ -11,9 +11,9 @@ import importlib
 import sys
 
 import pytest
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
-from ostro.kernel import BasePlugin, Context, Kernel, NoConfig, PluginState
+from ostro.kernel import BasePlugin, Context, Kernel, PluginState
 from ostro.lib.exceptions import (
     DependencyCycleError,
     PluginLoadError,
@@ -24,7 +24,6 @@ from ostro.lib.exceptions import (
 )
 from tests.kernel.plugins import (
     Greeter,
-    GreeterConfig,
     GreeterPlugin,
     Journal,
     Polite,
@@ -33,25 +32,25 @@ from tests.kernel.plugins import (
 )
 
 
-class BrokenPlugin(BasePlugin[NoConfig]):
+class BrokenPlugin(BasePlugin):
     requires = (Journal,)
     provides = (Greeter,)
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         ctx.provide(Greeter, Polite("Hi"))
         ctx.effect(ctx.get(Journal).entries.clear)
         raise RuntimeError("no network")
 
 
-class SneakyPlugin(BasePlugin[NoConfig]):
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+class SneakyPlugin(BasePlugin):
+    async def apply(self, ctx: Context) -> None:
         ctx.get(Journal)
 
 
-class SlowPlugin(BasePlugin[NoConfig]):
+class SlowPlugin(BasePlugin):
     requires = (Journal,)
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         journal = ctx.get(Journal)
         journal.record("slow started")
         await asyncio.sleep(0)
@@ -74,47 +73,45 @@ class Right:
     """The other side of a dependency cycle."""
 
 
-class LeftPlugin(BasePlugin[NoConfig]):
+class LeftPlugin(BasePlugin):
     requires = (Right,)
     provides = (Left,)
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         ctx.provide(Left, Left())
 
 
-class RightPlugin(BasePlugin[NoConfig]):
+class RightPlugin(BasePlugin):
     requires = (Left,)
     provides = (Right,)
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         ctx.provide(Right, Right())
 
 
-class PromisingPlugin(BasePlugin[NoConfig]):
+class PromisingPlugin(BasePlugin):
     provides = (Greeter,)
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         pass
 
 
-class OverreachingPlugin(BasePlugin[NoConfig]):
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+class OverreachingPlugin(BasePlugin):
+    async def apply(self, ctx: Context) -> None:
         ctx.provide(Greeter, Polite("Hi"))
 
 
-class MeddlingPlugin(BasePlugin[NoConfig]):
+class MeddlingPlugin(BasePlugin):
     requires = (Kernel,)
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
-        await ctx.get(Kernel).load(GreeterPlugin)
+    async def apply(self, ctx: Context) -> None:
+        await ctx.get(Kernel).load(GreeterPlugin())
 
 
-class StrictConfig(BaseModel):
+class StrictPlugin(BasePlugin):
     api_key: str
 
-
-class StrictPlugin(BasePlugin[StrictConfig]):
-    async def apply(self, ctx: Context, config: StrictConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         pass
 
 
@@ -131,26 +128,22 @@ def edit(tmp_path, monkeypatch):
 
     def write(greeting: str = "Hello", apply: str | None = None):
         body = apply or (
-            "ctx.provide(Greeter, Polite(config.greeting))\n"
-            "        ctx.effect(partial(ctx.get(Journal).record, f'{config.greeting} disposed'))"
+            "ctx.provide(Greeter, Polite(self.greeting))\n"
+            "        ctx.effect(partial(ctx.get(Journal).record, f'{self.greeting} disposed'))"
         )
         path.write_text(f'''from functools import partial
-
-from pydantic import BaseModel
 
 from ostro.kernel import BasePlugin, Context
 from tests.kernel.plugins import Greeter, Journal, Polite
 
 
-class EditableConfig(BaseModel):
-    greeting: str = "{greeting}"
-
-
-class EditablePlugin(BasePlugin[EditableConfig]):
+class EditablePlugin(BasePlugin):
     requires = (Journal,)
     provides = (Greeter,)
 
-    async def apply(self, ctx: Context, config: EditableConfig) -> None:
+    greeting: str = "{greeting}"
+
+    async def apply(self, ctx: Context) -> None:
         {body}
 ''')
         importlib.invalidate_caches()
@@ -161,11 +154,11 @@ class EditablePlugin(BasePlugin[EditableConfig]):
 
 
 async def test_a_plugin_waits_for_the_service_it_requires(kernel, journal):
-    welcome = await kernel.load(WelcomePlugin)
+    welcome = await kernel.load(WelcomePlugin())
     assert welcome.state is PluginState.PENDING
     assert kernel.missing(welcome) == (Greeter,)
 
-    greeter = await kernel.load(GreeterPlugin, GreeterConfig(greeting="Hi"))
+    greeter = await kernel.load(GreeterPlugin(greeting="Hi"))
 
     assert greeter.state is PluginState.ACTIVE
     assert welcome.state is PluginState.ACTIVE
@@ -173,7 +166,7 @@ async def test_a_plugin_waits_for_the_service_it_requires(kernel, journal):
 
 
 async def test_unloading_a_plugin_reverses_every_effect_it_made(kernel, journal):
-    greeter = await kernel.load(GreeterPlugin)
+    greeter = await kernel.load(GreeterPlugin())
 
     await kernel.unload(greeter)
     await kernel.root.emit(Shouted(word="hey"))
@@ -185,8 +178,8 @@ async def test_unloading_a_plugin_reverses_every_effect_it_made(kernel, journal)
 
 
 async def test_dependents_stop_before_their_provider_cleans_up(kernel, journal):
-    greeter = await kernel.load(GreeterPlugin)
-    welcome = await kernel.load(WelcomePlugin)
+    greeter = await kernel.load(GreeterPlugin())
+    welcome = await kernel.load(WelcomePlugin())
 
     await kernel.unload(greeter)
 
@@ -195,11 +188,11 @@ async def test_dependents_stop_before_their_provider_cleans_up(kernel, journal):
 
 
 async def test_a_dependent_restarts_when_a_new_provider_arrives(kernel, journal):
-    greeter = await kernel.load(GreeterPlugin)
-    welcome = await kernel.load(WelcomePlugin)
+    greeter = await kernel.load(GreeterPlugin())
+    welcome = await kernel.load(WelcomePlugin())
     await kernel.unload(greeter)
 
-    await kernel.load(GreeterPlugin, GreeterConfig(greeting="Howdy"))
+    await kernel.load(GreeterPlugin(greeting="Howdy"))
 
     assert welcome.state is PluginState.ACTIVE
     assert journal.entries[-1] == "welcome applied: Howdy, Ada"
@@ -209,7 +202,7 @@ async def test_a_plugin_that_fails_to_apply_leaves_nothing_behind(kernel, journa
     journal.record("before")
 
     with pytest.raises(PluginLoadError, match="no network") as raised:
-        await kernel.load(BrokenPlugin)
+        await kernel.load(BrokenPlugin())
 
     assert isinstance(raised.value.__cause__, RuntimeError)
     assert kernel.plugins == ()
@@ -220,31 +213,39 @@ async def test_a_plugin_that_fails_to_apply_leaves_nothing_behind(kernel, journa
 
 async def test_a_plugin_cannot_reach_a_service_it_did_not_declare(kernel, journal):
     with pytest.raises(PluginLoadError) as raised:
-        await kernel.load(SneakyPlugin)
+        await kernel.load(SneakyPlugin())
 
     assert isinstance(raised.value.__cause__, UndeclaredServiceError)
 
 
 async def test_two_providers_of_one_service_conflict(kernel, journal):
-    await kernel.load(GreeterPlugin)
+    await kernel.load(GreeterPlugin())
 
     with pytest.raises(ServiceConflictError, match="Greeter already has a provider"):
-        await kernel.load(GreeterPlugin)
+        await kernel.load(GreeterPlugin())
 
     assert journal.entries == ["greeter applied"]
 
 
-async def test_a_missing_required_config_field_is_refused(kernel):
+async def test_a_plugin_is_equal_only_to_itself_and_loads_once(kernel):
+    greeter = await kernel.load(GreeterPlugin())
+
+    assert greeter != GreeterPlugin()
+    with pytest.raises(PluginLoadError, match="already loaded"):
+        await kernel.load(greeter)
+
+
+async def test_a_missing_required_setting_is_refused_when_the_plugin_is_made():
     with pytest.raises(ValidationError):
-        await kernel.load(StrictPlugin)
+        StrictPlugin()  # type: ignore[call-arg]
 
 
 async def test_closing_the_kernel_unloads_every_plugin_dependents_first():
     journal = Journal()
     kernel = Kernel()
     kernel.root.provide(Journal, journal)
-    greeter = await kernel.load(GreeterPlugin)
-    welcome = await kernel.load(WelcomePlugin)
+    greeter = await kernel.load(GreeterPlugin())
+    welcome = await kernel.load(WelcomePlugin())
 
     await kernel.close()
 
@@ -254,7 +255,7 @@ async def test_closing_the_kernel_unloads_every_plugin_dependents_first():
 
 
 async def test_two_loads_at_once_never_interleave(kernel, journal):
-    first, second = await asyncio.gather(kernel.load(SlowPlugin), kernel.load(SlowPlugin))
+    first, second = await asyncio.gather(kernel.load(SlowPlugin()), kernel.load(SlowPlugin()))
 
     assert first.state is PluginState.ACTIVE
     assert second.state is PluginState.ACTIVE
@@ -262,16 +263,16 @@ async def test_two_loads_at_once_never_interleave(kernel, journal):
 
 
 async def test_an_unload_waits_for_a_load_in_progress(kernel, journal):
-    greeter = await kernel.load(GreeterPlugin)
+    greeter = await kernel.load(GreeterPlugin())
 
-    await asyncio.gather(kernel.load(SlowPlugin), kernel.unload(greeter))
+    await asyncio.gather(kernel.load(SlowPlugin()), kernel.unload(greeter))
 
     assert journal.entries[1:] == ["slow started", "slow applied", "greeter disposed"]
 
 
 async def test_plugins_waiting_on_the_same_service_start_together(kernel, journal):
-    first = await kernel.load(GatedPlugin)
-    second = await kernel.load(GatedPlugin)
+    first = await kernel.load(GatedPlugin())
+    second = await kernel.load(GatedPlugin())
 
     kernel.root.provide(Gate, Gate())
     await kernel.settle()
@@ -282,7 +283,7 @@ async def test_plugins_waiting_on_the_same_service_start_together(kernel, journa
 
 async def test_withdrawing_a_host_service_stops_the_plugins_that_require_it(kernel, journal):
     withdraw = kernel.root.provide(Gate, Gate())
-    gated = await kernel.load(GatedPlugin)
+    gated = await kernel.load(GatedPlugin())
 
     await withdraw()
 
@@ -291,24 +292,24 @@ async def test_withdrawing_a_host_service_stops_the_plugins_that_require_it(kern
 
 
 async def test_a_dependency_cycle_is_refused_at_load(kernel):
-    await kernel.load(LeftPlugin)
+    await kernel.load(LeftPlugin())
 
     with pytest.raises(DependencyCycleError, match="RightPlugin"):
-        await kernel.load(RightPlugin)
+        await kernel.load(RightPlugin())
 
     assert [type(plugin) for plugin in kernel.plugins] == [LeftPlugin]
 
 
 async def test_a_plugin_must_provide_what_it_declares(kernel):
     with pytest.raises(PluginLoadError, match="did not provide Greeter") as raised:
-        await kernel.load(PromisingPlugin)
+        await kernel.load(PromisingPlugin())
 
     assert isinstance(raised.value.__cause__, ServiceUnavailableError)
 
 
 async def test_a_plugin_cannot_provide_what_it_did_not_declare(kernel):
     with pytest.raises(PluginLoadError) as raised:
-        await kernel.load(OverreachingPlugin)
+        await kernel.load(OverreachingPlugin())
 
     assert isinstance(raised.value.__cause__, UndeclaredServiceError)
 
@@ -317,15 +318,15 @@ async def test_a_plugin_that_changes_the_kernel_from_apply_fails_instead_of_hang
     kernel.root.provide(Kernel, kernel)
 
     with pytest.raises(PluginLoadError) as raised:
-        await kernel.load(MeddlingPlugin)
+        await kernel.load(MeddlingPlugin())
 
     assert isinstance(raised.value.__cause__, RuntimeError)
 
 
 async def test_editing_a_plugin_swaps_it_in_without_a_restart(kernel, journal, edit):
     module = edit("Hello")
-    greeter = await kernel.load(module.EditablePlugin)
-    welcome = await kernel.load(WelcomePlugin)
+    greeter = await kernel.load(module.EditablePlugin())
+    welcome = await kernel.load(WelcomePlugin())
 
     edited = edit("Good day")
     await kernel.reload(greeter)
@@ -342,18 +343,18 @@ async def test_editing_a_plugin_swaps_it_in_without_a_restart(kernel, journal, e
     ]
 
 
-async def test_a_reload_can_take_new_config(kernel, journal, edit):
+async def test_a_reload_can_change_a_setting(kernel, journal, edit):
     module = edit("Hello")
-    greeter = await kernel.load(module.EditablePlugin)
+    greeter = await kernel.load(module.EditablePlugin())
 
-    await kernel.reload(greeter, module.EditableConfig(greeting="Hey"))
+    await kernel.reload(greeter, greeting="Hey")
 
     assert kernel.root.get(Greeter).greet("Ada") == "Hey, Ada"
 
 
 async def test_an_edit_that_fails_to_apply_brings_back_the_previous_version(kernel, journal, edit):
     module = edit("Hello")
-    greeter = await kernel.load(module.EditablePlugin)
+    greeter = await kernel.load(module.EditablePlugin())
 
     edit("Hello", apply="raise RuntimeError('bad edit')")
     with pytest.raises(PluginReloadError, match="bad edit"):
@@ -365,7 +366,7 @@ async def test_an_edit_that_fails_to_apply_brings_back_the_previous_version(kern
 
 async def test_a_plugin_in_the_running_script_cannot_reload(kernel, journal, edit, monkeypatch):
     module = edit("Hello")
-    greeter = await kernel.load(module.EditablePlugin)
+    greeter = await kernel.load(module.EditablePlugin())
     monkeypatch.setattr(module.EditablePlugin, "__module__", "__main__")
 
     with pytest.raises(PluginReloadError, match="move it into a module"):
@@ -376,8 +377,8 @@ async def test_a_plugin_in_the_running_script_cannot_reload(kernel, journal, edi
 
 async def test_an_edit_that_does_not_import_leaves_the_plugin_running(kernel, journal, edit):
     module = edit("Hello")
-    greeter = await kernel.load(module.EditablePlugin)
-    welcome = await kernel.load(WelcomePlugin)
+    greeter = await kernel.load(module.EditablePlugin())
+    welcome = await kernel.load(WelcomePlugin())
 
     edit("Hello", apply="def (")
     with pytest.raises(PluginReloadError, match="failed to reload"):
@@ -390,7 +391,7 @@ async def test_an_edit_that_does_not_import_leaves_the_plugin_running(kernel, jo
 
 async def test_a_run_keeps_the_version_it_opened_with_through_a_reload(kernel, journal, edit):
     module = edit("Hello")
-    greeter = await kernel.load(module.EditablePlugin)
+    greeter = await kernel.load(module.EditablePlugin())
 
     async with kernel.root.scope() as run:
         edit("Good day")
@@ -406,7 +407,7 @@ async def test_a_run_keeps_the_version_it_opened_with_through_a_reload(kernel, j
 
 async def test_reloads_of_one_plugin_requested_together_run_once(kernel, journal, edit):
     module = edit("Hello")
-    greeter = await kernel.load(module.EditablePlugin)
+    greeter = await kernel.load(module.EditablePlugin())
 
     edit("Good day")
     await asyncio.gather(kernel.reload(greeter), kernel.reload(greeter))

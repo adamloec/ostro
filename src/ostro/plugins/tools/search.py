@@ -5,7 +5,7 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ostro.agent import Run, StreamReply
 from ostro.kernel import BasePlugin, Context
@@ -14,16 +14,7 @@ from ostro.providers import ToolSpec
 from ostro.tools import RunTool, Tool
 
 
-class ToolSearchConfig(BaseModel):
-    """Which tools stay in view, and how many one search finds."""
-
-    visible: list[str] = Field(
-        default_factory=list, description="Tools always offered beside the search, by name.",
-    )
-    results: int = Field(default=5, description="The most tools one search finds.")
-
-
-class ToolSearch(BasePlugin[ToolSearchConfig]):
+class ToolSearch(BasePlugin):
     """Offers a run's tools only once the model finds them with ``search_tools``.
 
     Every request carries the tools in ``visible``, the ``search_tools`` tool, and each tool an
@@ -55,7 +46,12 @@ class ToolSearch(BasePlugin[ToolSearchConfig]):
         },
     )
 
-    async def apply(self, ctx: Context, config: ToolSearchConfig) -> None:
+    visible: list[str] = Field(
+        default_factory=list, description="Tools always offered beside the search, by name.",
+    )
+    results: int = Field(default=5, description="The most tools one search finds.")
+
+    async def apply(self, ctx: Context) -> None:
         """Narrow each request's tools, and answer each search."""
         ctx.on(StreamReply, self.narrow)
         ctx.on(RunTool, self.search)
@@ -81,14 +77,14 @@ class ToolSearch(BasePlugin[ToolSearchConfig]):
             if isinstance(part, ToolCall) and part.name == ToolSearch.name
         ]
         tools = list(run.tools.values())
-        limit = self.config.results
+        limit = self.results
         return {tool.name for query in queries for tool in ToolSearch.matches(tools, query, limit)}
 
     async def narrow(
         self, event: StreamReply, proceed: Callable[[StreamReply], Awaitable[object]],
     ) -> object:
         """Send only the visible tools, the ones found so far, and the search."""
-        shown = {*self.config.visible, *self.found(event.run)}
+        shown = {*self.visible, *self.found(event.run)}
         kept = [spec for spec in event.prompt.tools if spec.name in shown]
         prompt = event.prompt.model_copy(update={"tools": [*kept, ToolSearch.spec]})
         return await proceed(StreamReply(prompt, event.run))
@@ -100,7 +96,7 @@ class ToolSearch(BasePlugin[ToolSearchConfig]):
         if event.call.name != ToolSearch.name:
             return await proceed(event)
         query = json.loads(event.call.arguments or "{}").get("query", "")
-        tools = ToolSearch.matches(list(event.run.tools.values()), query, self.config.results)
+        tools = ToolSearch.matches(list(event.run.tools.values()), query, self.results)
         listed = "\n".join(f"- {tool.name}: {tool.description}" for tool in tools)
         said = (
             f"These tools can be called now:\n{listed}"

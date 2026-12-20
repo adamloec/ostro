@@ -4,8 +4,6 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel
-
 from ostro.kernel import BasePlugin, Context
 from ostro.messages import Chunk, Message, ToolResult
 from ostro.providers import ToolSpec
@@ -16,7 +14,7 @@ if TYPE_CHECKING:
     from ostro.tools import RunTool
 
 
-class BaseDurability[C: BaseModel](BasePlugin[C], ABC):
+class BaseDurability(BasePlugin, ABC):
     """Base for a plugin that makes a kernel's runs durable on an engine, such as Temporal.
 
     It provides itself as the ``BaseDurability`` service, so an engine lists ``BaseDurability``
@@ -29,7 +27,7 @@ class BaseDurability[C: BaseModel](BasePlugin[C], ABC):
     the time from its own clock, so a plugin that measures the run counts each step once.
     """
 
-    async def apply(self, ctx: Context, config: C) -> None:
+    async def apply(self, ctx: Context) -> None:
         """Provide this plugin as the kernel's durability."""
         ctx.provide(BaseDurability, self)
 

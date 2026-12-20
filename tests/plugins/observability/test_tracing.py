@@ -20,7 +20,7 @@ from temporalio.worker import Worker
 from ostro import Agent, MemoryStore, tool
 from ostro.messages import Message, ToolCall, Usage
 from ostro.plugins.durability.temporal import OstroPlugin
-from ostro.plugins.observability import Tracing, TracingConfig
+from ostro.plugins.observability import Tracing
 from tests.plugins.durability.workflows import TracedForecast, weather
 from tests.scripted import Scripted, answering, calling
 
@@ -67,8 +67,9 @@ async def traced(kernel, exported, counted):
     meters = MeterProvider(metric_readers=[counted])
 
     async def load(content: bool = False) -> Tracing:
-        config = TracingConfig(tracer_provider=spans, meter_provider=meters, content=content)
-        return await kernel.load(Tracing, config)
+        return await kernel.load(
+            Tracing(tracer_provider=spans, meter_provider=meters, content=content),
+        )
 
     return load
 

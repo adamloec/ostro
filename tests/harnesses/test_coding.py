@@ -4,9 +4,9 @@ import pytest
 
 from ostro import Agent
 from ostro.messages import Text, ToolCall, ToolResult
-from ostro.plugins.tools import ApprovalMode, Approvals, ApprovalsConfig
-from ostro.plugins.workspaces import LocalWorkspace, LocalWorkspaceConfig
-from ostro_coding import Coding, CodingConfig
+from ostro.plugins.tools import ApprovalMode, Approvals
+from ostro.plugins.workspaces import LocalWorkspace
+from ostro_coding import Coding
 from tests.scripted import Scripted, answering, calling
 
 
@@ -17,10 +17,10 @@ async def repo(kernel, tmp_path):
     (tmp_path / "src" / "prices.py").write_text("def total(items):\n    return sum(items) * 2\n")
     (tmp_path / "src" / "tax.py").write_text("RATE = 0.2\n")
     (tmp_path / "README.md").write_text("Prices.\n")
-    await kernel.load(LocalWorkspace, LocalWorkspaceConfig(root=tmp_path))
+    await kernel.load(LocalWorkspace(root=tmp_path))
 
     async def load(**fields) -> Coding:
-        return await kernel.load(Coding, CodingConfig(**fields))
+        return await kernel.load(Coding(**fields))
 
     return load
 
@@ -45,9 +45,20 @@ async def test_every_run_gets_the_prompt_agents_md_skills_and_tools(kernel, repo
     ]
 
 
+async def test_named_after_a_workspace_on_an_agent_the_harness_needs_no_kernel(repo, tmp_path):
+    reading = ToolCall(id="1", name="read", arguments='{"path": "src/tax.py"}')
+    provider = Scripted(replies=[calling(reading), answering("RATE is 0.2.")])
+    agent = Agent(provider=provider, plugins=[LocalWorkspace(root=tmp_path), Coding()])
+
+    run = await agent.run("What is RATE?")
+
+    read = ToolResult(call_id="1", content=[Text(text="     1\tRATE = 0.2")])
+    assert run.added[2].parts == [read]
+
+
 async def test_read_mode_lets_the_harness_read_but_not_change_anything(kernel, repo, tmp_path):
     await repo()
-    await kernel.load(Approvals, ApprovalsConfig(mode=ApprovalMode.READ))
+    await kernel.load(Approvals(mode=ApprovalMode.READ))
     reading = ToolCall(id="1", name="read", arguments='{"path": "src/tax.py"}')
     writing = ToolCall(id="2", name="write", arguments='{"path": "src/tax.py", "content": ""}')
     provider = Scripted(replies=[calling(reading, writing), answering("RATE is 0.2.")])

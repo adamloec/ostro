@@ -8,24 +8,25 @@ from typing import Any, ClassVar
 
 from ostro import Agent, MemoryStore, Run, tool
 from ostro.agent import KeepMessages, StreamReply
-from ostro.kernel import Context, NoConfig
+from ostro.kernel import Context
 from ostro.mcp import StdioServer
 from ostro.messages import Message, Role, Text, ToolCall, ToolResult
 from ostro.plugins.durability import BaseDurability
-from ostro.plugins.tools import Approvals, ApprovalsConfig
+from ostro.plugins.tools import Approvals
 from ostro.providers import ToolSpec
 from ostro.tools import RunTool
 from tests.scripted import Scripted, answering, calling
 
 
-class Local(BaseDurability[NoConfig]):
+class Local(BaseDurability):
     """Does each step here, as a worker would, and notes it: durability without an engine."""
 
     provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
-        await super().apply(ctx, config)
-        self.steps: list[str] = []
+    steps: list[str] = []
+
+    async def apply(self, ctx: Context) -> None:
+        await super().apply(ctx)
 
     async def reply(self, event: StreamReply) -> Message:
         self.steps.append("reply")
@@ -80,8 +81,8 @@ async def no_deleting(event: RunTool) -> str | None:
 
 
 async def test_a_durable_run_takes_its_steps_inside_the_wrappers_loaded_before(kernel):
-    await kernel.load(Approvals, ApprovalsConfig(review=no_deleting))
-    local = await kernel.load(Local)
+    await kernel.load(Approvals(review=no_deleting))
+    local = await kernel.load(Local())
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
     deleting = ToolCall(id="2", name="delete", arguments='{"path": "a.txt"}')
     provider = Scripted(replies=[calling(looking, deleting), answering("Paris is city_042.")])
@@ -99,7 +100,7 @@ async def test_a_durable_run_takes_its_steps_inside_the_wrappers_loaded_before(k
 
 
 async def test_a_durable_run_lists_mcp_tools_and_keeps_its_session_through_steps(kernel):
-    local = await kernel.load(Local)
+    local = await kernel.load(Local())
     script = str(Path(__file__).parents[2] / "mcp_server.py")
     server = StdioServer(command=[sys.executable, script, "--modern"], probe_seconds=2)
     adding = ToolCall(id="1", name="add", arguments='{"a": 2, "b": 3}')

@@ -14,7 +14,7 @@ def earlier(model: str) -> list[Message]:
 
 
 async def test_a_request_holding_another_models_reply_starts_with_a_note(kernel):
-    await kernel.load(InheritedHistory)
+    await kernel.load(InheritedHistory())
     provider = Scripted(model="claude-opus-5-5", replies=[answering("Checking.")])
     agent = Agent(provider=provider)
 
@@ -25,7 +25,7 @@ async def test_a_request_holding_another_models_reply_starts_with_a_note(kernel)
 
 
 async def test_the_models_own_replies_and_its_snapshots_need_no_note(kernel):
-    await kernel.load(InheritedHistory)
+    await kernel.load(InheritedHistory())
     provider = Scripted(model="claude-haiku-4-5", replies=[answering("Checking.")])
     agent = Agent(provider=provider)
 

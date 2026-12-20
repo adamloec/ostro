@@ -188,7 +188,7 @@ async def test_a_scope_service_stays_out_of_the_kernel(kernel):
 
 
 async def test_a_run_keeps_the_plugins_it_opened_with_until_it_ends(kernel, journal):
-    greeter = await kernel.load(GreeterPlugin)
+    greeter = await kernel.load(GreeterPlugin())
 
     async with kernel.root.scope() as run:
         await kernel.unload(greeter)

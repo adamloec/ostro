@@ -18,7 +18,7 @@ class Execution(BaseModel):
     )
 
 
-class BaseWorkspace[C: BaseModel](BasePlugin[C], ABC):
+class BaseWorkspace(BasePlugin, ABC):
     """Base for a plugin that gives tools a place to act: files to read and write, and a shell.
 
     It provides itself as the ``BaseWorkspace`` service, so a workspace lists ``BaseWorkspace``
@@ -27,7 +27,7 @@ class BaseWorkspace[C: BaseModel](BasePlugin[C], ABC):
     sandbox. Every path is relative to the workspace's root.
     """
 
-    async def apply(self, ctx: Context, config: C) -> None:
+    async def apply(self, ctx: Context) -> None:
         """Provide this plugin as the kernel's workspace."""
         ctx.provide(BaseWorkspace, self)
 

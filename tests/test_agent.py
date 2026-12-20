@@ -6,15 +6,16 @@ looked up before its forecast can be asked for.
 
 import asyncio
 import os
+from collections.abc import Callable
 from typing import Annotated, Any, ClassVar
 
 import pytest
 from pydantic import BaseModel, Field
 
 from ostro import Agent, MemoryStore, Skill, tool
-from ostro.agent import ListInstructions
-from ostro.kernel import BasePlugin, Context, NoConfig
-from ostro.lib.exceptions import LimitError, OutputError
+from ostro.agent import ListInstructions, RunEnded
+from ostro.kernel import BasePlugin, Context
+from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
 from ostro.lib.schema import PromptSchema
 from ostro.messages import (
     Compaction,
@@ -27,6 +28,7 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
+from ostro.plugins.workspaces import BaseWorkspace
 from ostro.providers import (
     Anthropic,
     BaseProvider,
@@ -68,9 +70,59 @@ class Report(BaseModel):
     sky: str = Field(description="The sky in a word or two, such as sunny.")
 
 
-class CityTools(BasePlugin[NoConfig]):
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+class CityTools(BasePlugin):
+    async def apply(self, ctx: Context) -> None:
         ctx.on(ListTools, ListTools.offering(city_id))
+
+
+class Marking(BasePlugin):
+    """Notes its label each time it wraps a tool call, so a test sees the order plugins wrap in."""
+
+    label: str
+    note: Callable[[str], None]
+
+    async def apply(self, ctx: Context) -> None:
+        ctx.on(RunTool, self.mark)
+
+    async def mark(self, event: RunTool, proceed) -> ToolResult:
+        self.note(self.label)
+        return await proceed(event)
+
+
+class Counting(BasePlugin):
+    """Counts the tool calls of the run it is applied to, and notes the count when it ends."""
+
+    note: Callable[[int], None]
+
+    _calls: int = 0
+
+    async def apply(self, ctx: Context) -> None:
+        ctx.on(RunTool, self.count)
+        ctx.on(RunEnded, self.ended)
+
+    async def count(self, event: RunTool, proceed) -> ToolResult:
+        self._calls += 1
+        await asyncio.sleep(0)
+        return await proceed(event)
+
+    async def ended(self, event: RunEnded) -> None:
+        self.note(self._calls)
+
+
+class Refusing(BasePlugin):
+    """Refuses every tool call."""
+
+    async def apply(self, ctx: Context) -> None:
+        ctx.on(RunTool, refuse)
+
+
+class NeedsWorkspace(BasePlugin):
+    """Requires a workspace, which nothing in these tests provides."""
+
+    requires: ClassVar[tuple[type, ...]] = (BaseWorkspace,)
+
+    async def apply(self, ctx: Context) -> None:
+        ctx.get(BaseWorkspace)
 
 
 async def refuse(event: RunTool, proceed) -> ToolResult:
@@ -508,7 +560,7 @@ async def test_in_a_kernel_an_agent_also_reaches_the_tools_its_plugins_offer(ker
             answering("Found it."),
         ],
     )
-    await kernel.load(CityTools)
+    await kernel.load(CityTools())
     agent = Agent(provider=provider, tools=[forecast])
 
     run = await agent.run("Find Paris.", kernel=kernel)
@@ -536,6 +588,75 @@ async def test_a_wrapper_on_run_tool_can_refuse_a_call(kernel, weather):
 
     denied = ToolResult(call_id="1", content=[Text(text="denied")], is_error=True)
     assert run.added[2].parts == [denied]
+
+
+async def test_plugins_wrap_the_kernels_first_then_the_agents_in_order_then_the_runs(
+    kernel, weather,
+):
+    order: list[str] = []
+    await kernel.load(Marking(label="kernel", note=order.append))
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    agent, _ = weather(
+        looking,
+        answering("Ok."),
+        plugins=[
+            Marking(label="first", note=order.append),
+            Marking(label="second", note=order.append),
+        ],
+    )
+
+    await agent.run("Find Paris.", kernel=kernel, plugins=[Marking(label="run", note=order.append)])
+
+    assert order == ["kernel", "first", "second", "run"]
+
+
+async def test_runs_at_once_each_apply_their_own_copy_of_a_plugin():
+    counts: list[int] = []
+    counting = Counting(note=counts.append)
+    once = Scripted(
+        replies=[
+            calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')),
+            answering("Ok."),
+        ],
+    )
+    twice = Scripted(
+        replies=[
+            calling(
+                ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'),
+                ToolCall(id="2", name="city_id", arguments='{"name": "Oslo"}'),
+            ),
+            answering("Ok."),
+        ],
+    )
+    first = Agent(provider=once, tools=[city_id], plugins=[counting])
+    second = Agent(provider=twice, tools=[city_id], plugins=[counting])
+
+    await asyncio.gather(first.run("Find Paris."), second.run("Find Paris and Oslo."))
+
+    assert sorted(counts) == [1, 2]
+    assert counting._calls == 0
+
+
+async def test_an_agents_plugins_reach_only_its_own_runs(kernel, weather):
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    guarded, _ = weather(looking, answering("Ok."), plugins=[Refusing()])
+    open_agent, _ = weather(looking, answering("Ok."))
+
+    refused, allowed = await asyncio.gather(
+        guarded.run("Find Paris.", kernel=kernel), open_agent.run("Find Paris.", kernel=kernel),
+    )
+
+    assert refused.added[2].parts[0].is_error
+    assert allowed.added[2].parts == [ToolResult(call_id="1", content=[Text(text="city_042")])]
+
+
+async def test_a_plugin_missing_a_service_it_requires_fails_the_run_before_any_reply(weather):
+    agent, provider = weather(answering("Ok."), plugins=[NeedsWorkspace()])
+
+    with pytest.raises(ServiceUnavailableError):
+        await agent.run("Hi.")
+
+    assert provider.prompts == []
 
 
 @pytest.mark.parametrize("name", ["anthropic", "openai"])

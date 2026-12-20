@@ -2,7 +2,7 @@
 
 from ostro import Agent, tool
 from ostro.messages import Text, ToolCall, ToolResult
-from ostro.plugins.tools import ApprovalMode, Approvals, ApprovalsConfig
+from ostro.plugins.tools import ApprovalMode, Approvals
 from ostro.tools import RunTool
 from tests.scripted import Scripted, answering, calling
 
@@ -26,7 +26,7 @@ async def admins_may_delete(event: RunTool) -> str | None:
 
 
 async def test_a_call_runs_only_when_its_review_lets_it(kernel):
-    await kernel.load(Approvals, ApprovalsConfig(review=admins_may_delete))
+    await kernel.load(Approvals(review=admins_may_delete))
     deleting = ToolCall(id="1", name="delete", arguments='{"path": "a.txt"}')
     replies = [calling(deleting), answering("Done."), calling(deleting), answering("I can't.")]
     agent = Agent(provider=Scripted(replies=replies), tools=[delete])
@@ -47,7 +47,7 @@ async def test_ask_mode_reviews_only_the_tools_that_change_things(kernel):
         reviewed.append(event.call.name)
         return None
 
-    await kernel.load(Approvals, ApprovalsConfig(review=note))
+    await kernel.load(Approvals(review=note))
     peeking = ToolCall(id="1", name="peek", arguments='{"path": "a.txt"}')
     deleting = ToolCall(id="2", name="delete", arguments='{"path": "a.txt"}')
     replies = [calling(peeking, deleting), answering("Done.")]
@@ -58,7 +58,7 @@ async def test_ask_mode_reviews_only_the_tools_that_change_things(kernel):
 
 
 async def test_read_mode_runs_only_tools_that_read_and_tells_the_model_why(kernel):
-    await kernel.load(Approvals, ApprovalsConfig(mode=ApprovalMode.READ))
+    await kernel.load(Approvals(mode=ApprovalMode.READ))
     peeking = ToolCall(id="1", name="peek", arguments='{"path": "a.txt"}')
     deleting = ToolCall(id="2", name="delete", arguments='{"path": "a.txt"}')
     replies = [calling(peeking, deleting), answering("I read it, and could not delete it.")]
@@ -72,7 +72,7 @@ async def test_read_mode_runs_only_tools_that_read_and_tells_the_model_why(kerne
 
 
 async def test_the_mode_can_change_in_the_middle_of_a_run(kernel):
-    approvals = await kernel.load(Approvals, ApprovalsConfig(mode=ApprovalMode.AUTO))
+    approvals = await kernel.load(Approvals(mode=ApprovalMode.AUTO))
 
     @tool
     async def lock() -> str:

@@ -7,21 +7,12 @@ from contextlib import suppress
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ostro.plugins.workspaces.base import BaseWorkspace, Execution
 
 
-class LocalWorkspaceConfig(BaseModel):
-    """The folder a local workspace is."""
-
-    root: Path = Field(
-        description="The folder every path is relative to and every command runs in. A path "
-        "that leads outside it is refused.",
-    )
-
-
-class LocalWorkspace(BaseWorkspace[LocalWorkspaceConfig]):
+class LocalWorkspace(BaseWorkspace):
     """A folder on this machine, and a shell in it.
 
     Paths are confined to the folder, links resolved, so no path reaches outside it. Commands are
@@ -32,13 +23,18 @@ class LocalWorkspace(BaseWorkspace[LocalWorkspaceConfig]):
 
     provides: ClassVar[tuple[type, ...]] = (BaseWorkspace,)
 
+    root: Path = Field(
+        description="The folder every path is relative to and every command runs in. A path "
+        "that leads outside it is refused.",
+    )
+
     def path(self, path: str) -> Path:
         """Return where ``path`` leads inside the root.
 
         Raises:
             ValueError: It leads outside the root.
         """
-        root = self.config.root.resolve()
+        root = self.root.resolve()
         found = (root / path).resolve()
         if not found.is_relative_to(root):
             raise ValueError(f"{path} is outside the workspace")
@@ -58,7 +54,7 @@ class LocalWorkspace(BaseWorkspace[LocalWorkspaceConfig]):
         """Run ``command`` in a shell at the root, reading its output as it comes."""
         process = await asyncio.create_subprocess_shell(
             command,
-            cwd=self.config.root,
+            cwd=self.root,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             start_new_session=True,

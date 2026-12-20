@@ -1,12 +1,13 @@
-"""Plugins: everything around the loop is a plugin in a kernel, yours included.
+"""Plugins: everything around the loop is a plugin, yours included.
 
     ANTHROPIC_API_KEY=... uv run examples/10_plugins.py
 
-A kernel holds plugins. Each one registers handlers on the events a run emits, such as
-``RunTool`` for each tool call and ``StreamReply`` for each model reply, and wraps them the way
-middleware does. Pass the kernel to a run and every plugin in it applies. Ostro's own live under
-``ostro.plugins``: approvals, result limits, tool search, loop and injection guards, adaptive
-effort, inherited history and durability. Writing one is a class with an ``apply`` method.
+A plugin registers handlers on the events a run emits, such as ``RunTool`` for each tool call
+and ``StreamReply`` for each model reply, and wraps them the way middleware does. Its fields are
+its settings. Name plugins on the agent and each run applies them, in order. Ostro's own live
+under ``ostro.plugins``: approvals, result limits, tool search, loop and injection guards,
+adaptive effort, inherited history and durability. Writing one is a class with an ``apply``
+method.
 """
 
 import asyncio
@@ -15,10 +16,10 @@ import time
 from collections.abc import Awaitable, Callable
 
 from ostro import Agent, tool
-from ostro.kernel import BasePlugin, Context, Kernel, NoConfig
+from ostro.kernel import BasePlugin, Context
 from ostro.messages import ToolResult
 from ostro.plugins.guards import LoopGuard
-from ostro.plugins.tools import Approvals, ApprovalsConfig, ResultLimits, ResultLimitsConfig
+from ostro.plugins.tools import Approvals, ResultLimits
 from ostro.providers import Anthropic
 from ostro.tools import RunTool
 
@@ -35,10 +36,10 @@ async def restart(service: str) -> str:
     return f"{service} restarted."
 
 
-class Timing(BasePlugin[NoConfig]):
+class Timing(BasePlugin):
     """Prints how long each tool call took: a plugin of your own."""
 
-    async def apply(self, ctx: Context, config: NoConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         """Wrap every tool call."""
         ctx.on(RunTool, self.timed)
 
@@ -64,16 +65,12 @@ async def main() -> None:
     agent = Agent(
         provider=Anthropic(model="claude-opus-5-5", api_key=os.environ["ANTHROPIC_API_KEY"]),
         tools=[read_log, restart],
+        plugins=[
+            Approvals(review=on_call_only), ResultLimits(max_chars=2_000), LoopGuard(), Timing(),
+        ],
     )
-    async with Kernel() as kernel:
-        await kernel.load(Approvals, ApprovalsConfig(review=on_call_only))
-        await kernel.load(ResultLimits, ResultLimitsConfig(max_chars=2_000))
-        await kernel.load(LoopGuard)
-        await kernel.load(Timing)
 
-        run = await agent.run(
-            "Check the billing service's log, then restart it.", deps="intern", kernel=kernel,
-        )
+    run = await agent.run("Check the billing service's log, then restart it.", deps="intern")
 
     print(run.text)
 

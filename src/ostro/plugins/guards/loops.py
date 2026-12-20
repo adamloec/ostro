@@ -2,15 +2,15 @@
 
 from collections.abc import Awaitable, Callable
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ostro.kernel import BasePlugin, Context
 from ostro.messages import Text, ToolCall, ToolResult
 from ostro.tools import RunTool
 
 
-class LoopGuardConfig(BaseModel):
-    """How often a run may repeat a call."""
+class LoopGuard(BasePlugin):
+    """Refuses a call a run has already made ``max_repeats`` times, telling the model why."""
 
     max_repeats: int = Field(
         default=3,
@@ -18,11 +18,7 @@ class LoopGuardConfig(BaseModel):
         "same arguments. Each call past it is refused.",
     )
 
-
-class LoopGuard(BasePlugin[LoopGuardConfig]):
-    """Refuses a call a run has already made ``max_repeats`` times, telling the model why."""
-
-    async def apply(self, ctx: Context, config: LoopGuardConfig) -> None:
+    async def apply(self, ctx: Context) -> None:
         """Put the guard in front of every tool call."""
         ctx.on(RunTool, self.guard)
 
@@ -37,7 +33,7 @@ class LoopGuard(BasePlugin[LoopGuardConfig]):
             if isinstance(part, ToolCall)
             and (part.name, part.arguments) == (event.call.name, event.call.arguments)
         )
-        if made <= self.config.max_repeats:
+        if made <= self.max_repeats:
             return await proceed(event)
         refusal = Text(
             text=f"This run has made this call {made} times with the same arguments, so it was "

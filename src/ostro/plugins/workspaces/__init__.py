@@ -4,6 +4,6 @@
 """
 
 from ostro.plugins.workspaces.base import BaseWorkspace, Execution
-from ostro.plugins.workspaces.local import LocalWorkspace, LocalWorkspaceConfig
+from ostro.plugins.workspaces.local import LocalWorkspace
 
-__all__ = ["BaseWorkspace", "Execution", "LocalWorkspace", "LocalWorkspaceConfig"]
+__all__ = ["BaseWorkspace", "Execution", "LocalWorkspace"]

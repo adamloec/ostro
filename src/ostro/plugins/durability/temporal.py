@@ -1,14 +1,12 @@
 """Temporal — durable runs: each model reply and tool call is an activity of the run's workflow.
 
-In the workflow, load ``Temporal`` into the kernel the run runs in:
+In the workflow, give the run ``Temporal`` among its plugins:
 
     @workflow.defn
     class Forecast:
         @workflow.run
         async def run(self, prompt: str) -> str:
-            async with Kernel() as kernel:
-                await kernel.load(Temporal)
-                run = await weather.run(prompt, kernel=kernel)
+            run = await weather.run(prompt, plugins=[Temporal()])
             return run.text
 
 Give the client ``OstroPlugin``, which registers the activities on every worker made from it,
@@ -73,8 +71,16 @@ class SessionStep(Step):
     messages: list[Message] = Field(default_factory=list, description="The messages to keep.")
 
 
-class TemporalConfig(BaseModel):
-    """How long each activity may take, and how often Temporal tries it."""
+class Temporal(BaseDurability):
+    """Runs each step of a run in a Temporal workflow as an activity.
+
+    A reply is an ``ostro.reply`` activity and a tool call an ``ostro.tool`` one; the agent's tool
+    list is ``ostro.specs``, and the session's loading and keeping ``ostro.load`` and
+    ``ostro.append``. A call to a tool nobody offers needs no activity, and comes back as the
+    usual error.
+    """
+
+    provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
 
     reply_seconds: float = Field(default=600, description="How long one reply may take.")
     tool_seconds: float = Field(default=300, description="How long one tool call may take.")
@@ -89,27 +95,15 @@ class TemporalConfig(BaseModel):
         "happen within each attempt.",
     )
 
-
-class Temporal(BaseDurability[TemporalConfig]):
-    """Runs each step of a run in a Temporal workflow as an activity.
-
-    A reply is an ``ostro.reply`` activity and a tool call an ``ostro.tool`` one; the agent's tool
-    list is ``ostro.specs``, and the session's loading and keeping ``ostro.load`` and
-    ``ostro.append``. A call to a tool nobody offers needs no activity, and comes back as the
-    usual error.
-    """
-
-    provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
-
     async def reply(self, event: StreamReply) -> Message:
         """Ask for the reply in an ``ostro.reply`` activity."""
         step = ReplyStep(prompt=event.prompt, **Step.of(event.run))
         return await workflow.execute_activity_method(
             OstroPlugin.reply,
             step,
-            start_to_close_timeout=timedelta(seconds=self.config.reply_seconds),
-            heartbeat_timeout=timedelta(seconds=self.config.heartbeat_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
+            start_to_close_timeout=timedelta(seconds=self.reply_seconds),
+            heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
+            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
 
     async def execute(self, event: RunTool) -> ToolResult:
@@ -120,8 +114,8 @@ class Temporal(BaseDurability[TemporalConfig]):
         return await workflow.execute_activity_method(
             OstroPlugin.tool,
             step,
-            start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
+            start_to_close_timeout=timedelta(seconds=self.tool_seconds),
+            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
 
     async def specs(self, run: Run[Any]) -> list[ToolSpec]:
@@ -129,8 +123,8 @@ class Temporal(BaseDurability[TemporalConfig]):
         return await workflow.execute_activity_method(
             OstroPlugin.specs,
             Step(**Step.of(run)),
-            start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
+            start_to_close_timeout=timedelta(seconds=self.tool_seconds),
+            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
 
     async def load(self, run: Run[Any]) -> list[Message]:
@@ -138,8 +132,8 @@ class Temporal(BaseDurability[TemporalConfig]):
         return await workflow.execute_activity_method(
             OstroPlugin.load,
             SessionStep(session=run.session or "", **Step.of(run)),
-            start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
+            start_to_close_timeout=timedelta(seconds=self.tool_seconds),
+            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
 
     async def append(self, event: KeepMessages) -> None:
@@ -148,8 +142,8 @@ class Temporal(BaseDurability[TemporalConfig]):
         await workflow.execute_activity_method(
             OstroPlugin.append,
             SessionStep(session=run.session or "", messages=event.messages, **Step.of(run)),
-            start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
+            start_to_close_timeout=timedelta(seconds=self.tool_seconds),
+            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
 
     @property

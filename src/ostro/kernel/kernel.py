@@ -23,8 +23,6 @@ from functools import partial
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, Self
 
-from pydantic import BaseModel
-
 from ostro.kernel.context import Context
 from ostro.kernel.plugin import BasePlugin, PluginState
 from ostro.lib.exceptions import (
@@ -32,7 +30,6 @@ from ostro.lib.exceptions import (
     PluginLoadError,
     PluginReloadError,
     ServiceConflictError,
-    ServiceUnavailableError,
 )
 
 if TYPE_CHECKING:
@@ -64,7 +61,7 @@ class Kernel:
     """
 
     def __init__(self) -> None:
-        self._plugins: list[BasePlugin[Any]] = []
+        self._plugins: list[BasePlugin] = []
         self._root = Context(self)
         self._generation = Generation(number=0, contexts=())
         self._generations: list[Generation] = [self._generation]
@@ -80,49 +77,50 @@ class Kernel:
         return self._root
 
     @property
-    def plugins(self) -> tuple[BasePlugin[Any], ...]:
+    def plugins(self) -> tuple[BasePlugin, ...]:
         """The loaded plugins, in load order."""
         return tuple(self._plugins)
 
-    async def load[P: BasePlugin[Any]](self, plugin: type[P], config: BaseModel | None = None) -> P:
-        """Load a plugin, and start it once every service it requires is provided.
+    async def load[P: BasePlugin](self, plugin: P) -> P:
+        """Load ``plugin``, and start it once every service it requires is provided.
 
-        A plugin still waiting for a service comes back ``PENDING`` and starts on its own when
-        the service arrives.
+        A plugin still waiting for a service stays ``PENDING`` and starts on its own when the
+        service arrives. The kernel keeps the plugin's lifecycle on it, so one plugin is loaded
+        into one kernel.
 
         Args:
-            plugin: The plugin class.
-            config: Its configuration. None validates an empty one, so a required field fails.
+            plugin: The plugin, made with its settings, such as ``ResultLimits(max_chars=2_000)``.
 
         Returns:
-            The plugin instance, which carries its own state from here on.
+            ``plugin``, which carries its own state from here on.
 
         Raises:
-            pydantic.ValidationError: The configuration does not validate.
+            PluginLoadError: The plugin is already loaded, or ``apply`` raised, or did not
+                provide what it declared. A plugin that failed to start is not kept.
             ServiceConflictError: A loaded plugin or the host already provides one of its
                 services.
             DependencyCycleError: Its requirements lead back to it.
-            PluginLoadError: ``apply`` raised, or did not provide what it declared. The plugin
-                is not kept.
         """
-        settings = plugin.config_model().model_validate(config if config is not None else {})
-        instance = plugin(settings)
-        await self.submit(partial(self.admit, instance))
-        return instance
+        await self.submit(partial(self.admit, plugin))
+        return plugin
 
-    async def unload(self, plugin: BasePlugin[Any]) -> None:
+    async def unload(self, plugin: BasePlugin) -> None:
         """Stop a plugin and drop it. Plugins that depend on it go back to ``PENDING``."""
         await self.submit(partial(self.discard, plugin))
 
-    async def reload(self, plugin: BasePlugin[Any], config: BaseModel | None = None) -> None:
+    async def reload(self, plugin: BasePlugin, **changes: Any) -> None:
         """Re-import a plugin's module and swap the edited code in, without a restart.
 
         The plugin and its dependents stop, the instance takes the edited class in place, so
-        the caller's reference stays the plugin, and they start again. Its configuration is
-        ``config``, or the fields set in the current one validated against the edited model,
-        so an edited default takes effect. Reloads of one plugin requested together run once.
-        Service classes must live in modules that are not reloaded: a reload makes new class
-        objects, and services are found by class.
+        the caller's reference stays the plugin, and they start again. Its settings are the
+        fields set when it was made, as they are now, with ``changes`` over them, validated
+        against the edited class, so an edited default takes effect. Reloads of one plugin
+        requested together run once. Service classes must live in modules that are not
+        reloaded: a reload makes new class objects, and services are found by class.
+
+        Args:
+            plugin: The loaded plugin.
+            changes: Settings to change as it reloads, by field name.
 
         Raises:
             PluginReloadError: The plugin lives in ``__main__``, or the edit failed to import or
@@ -139,14 +137,13 @@ class Kernel:
         try:
             importlib.invalidate_caches()
             module = importlib.reload(sys.modules[type(plugin).__module__])
-            edited = attrgetter(name)(module)
-            source = config if config is not None else plugin.config
-            settings = edited.config_model().model_validate(source.model_dump(exclude_unset=True))
+            settings = {field: getattr(plugin, field) for field in plugin.model_fields_set}
+            edited = attrgetter(name)(module).model_validate(settings | changes)
         except Exception as error:
             raise PluginReloadError(
                 f"{name} failed to reload: {error}", context={"plugin": name},
             ) from error
-        await self.submit(partial(self.swap, plugin, edited, settings), key=("reload", plugin))
+        await self.submit(partial(self.swap, plugin, edited), key=("reload", plugin))
 
     async def settle(self) -> None:
         """Converge now: stop what lost a requirement, start what can start, publish."""
@@ -209,37 +206,39 @@ class Kernel:
                         if not each.done():
                             each.set_result(result)
 
-    async def admit(self, plugin: BasePlugin[Any]) -> None:
+    async def admit(self, plugin: BasePlugin) -> None:
         """Add ``plugin`` to the loaded set and converge. Runs on the supervisor.
 
         Raises:
             ServiceConflictError: Something already provides one of its services.
             DependencyCycleError: Its requirements lead back to it.
-            PluginLoadError: It failed to start, and is dropped again.
+            PluginLoadError: It is already loaded, or failed to start and is dropped again.
         """
+        name = type(plugin).__qualname__
+        if plugin in self._plugins:
+            raise PluginLoadError(f"{name} is already loaded", context={"plugin": name})
         self.check(plugin)
         self._plugins.append(plugin)
         await self.converge()
-        if plugin.state is not PluginState.FAILED:
+        if plugin._state is not PluginState.FAILED:
             return
         self._plugins.remove(plugin)
-        plugin.state = PluginState.UNLOADED
-        name = type(plugin).__qualname__
+        plugin._state = PluginState.UNLOADED
         raise PluginLoadError(
-            f"{name} failed to apply: {plugin.error}", context={"plugin": name},
-        ) from plugin.error
+            f"{name} failed to apply: {plugin._error}", context={"plugin": name},
+        ) from plugin._error
 
-    async def discard(self, plugin: BasePlugin[Any]) -> None:
+    async def discard(self, plugin: BasePlugin) -> None:
         """Stop ``plugin``, drop it from the loaded set and converge. Runs on the supervisor."""
         if plugin not in self._plugins:
             return
         await self.stop(plugin)
         self._plugins.remove(plugin)
-        plugin.state = PluginState.UNLOADED
+        plugin._state = PluginState.UNLOADED
         await self.converge()
 
-    async def swap(self, plugin: BasePlugin[Any], edited: type, settings: BaseModel) -> None:
-        """Stop ``plugin``, give it the edited class and config, and converge. On the supervisor.
+    async def swap(self, plugin: BasePlugin, edited: BasePlugin) -> None:
+        """Swap ``edited``'s class and settings into ``plugin``, and converge. On the supervisor.
 
         Raises:
             PluginReloadError: The plugin is not loaded; or the edited plugin conflicts, loops
@@ -248,26 +247,26 @@ class Kernel:
         name = type(plugin).__qualname__
         if plugin not in self._plugins:
             raise PluginReloadError(f"{name} is not loaded", context={"plugin": name})
-        previous, previous_config = type(plugin), plugin.config
+        previous = plugin.model_copy()
         await self.stop(plugin)
         try:
-            plugin.__class__, plugin.config = edited, settings
+            plugin.become(edited)
             self.check(plugin)
         except Exception as error:
             failure: Exception | None = error
         else:
             await self.converge()
-            if plugin.state is not PluginState.FAILED:
+            if plugin._state is not PluginState.FAILED:
                 return
-            failure = plugin.error
-        plugin.__class__, plugin.config = previous, previous_config
-        plugin.state = PluginState.PENDING
+            failure = plugin._error
+        plugin.become(previous)
+        plugin._state = PluginState.PENDING
         await self.converge()
         raise PluginReloadError(
             f"{name} failed to start after reload: {failure}", context={"plugin": name},
         ) from failure
 
-    def check(self, plugin: BasePlugin[Any]) -> None:
+    def check(self, plugin: BasePlugin) -> None:
         """Refuse a plugin whose services are taken or whose requirements lead back to it.
 
         Raises:
@@ -308,51 +307,44 @@ class Kernel:
         publishes again.
         """
         for plugin in reversed(self._plugins):
-            if plugin.context is not None and self.missing(plugin):
+            if plugin._context is not None and self.missing(plugin):
                 await self.stop(plugin)
         await self.publish()
         while ready := [
             plugin for plugin in self._plugins
-            if plugin.state is PluginState.PENDING and not self.missing(plugin)
+            if plugin._state is PluginState.PENDING and not self.missing(plugin)
         ]:
             await asyncio.gather(*(self.start(plugin) for plugin in ready))
         await self.publish()
 
-    async def start(self, plugin: BasePlugin[Any]) -> None:
-        """Apply ``plugin`` in a new context.
+    async def start(self, plugin: BasePlugin) -> None:
+        """Activate ``plugin`` in a new context.
 
         A raise, or a declared service it did not provide, undoes what it registered and leaves
-        it ``FAILED`` with the exception in ``error``.
+        it ``FAILED`` with the exception in ``_error``.
         """
         context = Context(self, owner=plugin)
-        plugin.context = context
-        name = type(plugin).__qualname__
+        plugin._context = context
         try:
-            await plugin.apply(context, plugin.config)
-            absent = [s.__name__ for s in plugin.provides if s not in context._services]
-            if absent:
-                raise ServiceUnavailableError(
-                    f"{name} did not provide {', '.join(absent)}",
-                    context={"plugin": name, "services": absent},
-                )
+            await plugin.activate(context)
         except Exception as error:
-            plugin.state, plugin.error, plugin.context = PluginState.FAILED, error, None
+            plugin._state, plugin._error, plugin._context = PluginState.FAILED, error, None
             await context.dispose()
             return
-        plugin.state, plugin.error = PluginState.ACTIVE, None
+        plugin._state, plugin._error = PluginState.ACTIVE, None
 
-    async def stop(self, plugin: BasePlugin[Any]) -> None:
+    async def stop(self, plugin: BasePlugin) -> None:
         """Stop ``plugin`` and, before it, every running plugin that requires what it provides.
 
         Their contexts retire: ``collect`` disposes them once no open run holds them.
         """
-        if plugin.context is None:
+        if plugin._context is None:
             return
         for other in self._plugins:
-            if other.context is not None and set(other.requires) & set(plugin.provides):
+            if other._context is not None and set(other.requires) & set(plugin.provides):
                 await self.stop(other)
-        self._retired.append(plugin.context)
-        plugin.context, plugin.state = None, PluginState.PENDING
+        self._retired.append(plugin._context)
+        plugin._context, plugin._state = None, PluginState.PENDING
 
     async def publish(self) -> None:
         """Publish a generation if the running plugins changed, then collect retired contexts."""
@@ -390,11 +382,11 @@ class Kernel:
 
     def contexts(self) -> tuple[Context, ...]:
         """Return the contexts of the plugins running or starting now, in load order."""
-        return tuple(plugin.context for plugin in self._plugins if plugin.context is not None)
+        return tuple(plugin._context for plugin in self._plugins if plugin._context is not None)
 
-    def missing(self, plugin: BasePlugin[Any]) -> tuple[type, ...]:
+    def missing(self, plugin: BasePlugin) -> tuple[type, ...]:
         """Return the services ``plugin`` requires that no host or running plugin provides."""
-        running = (other.provides for other in self._plugins if other.state is PluginState.ACTIVE)
+        running = (other.provides for other in self._plugins if other._state is PluginState.ACTIVE)
         available = set(self._root._services).union(*running)
         return tuple(service for service in plugin.requires if service not in available)
 

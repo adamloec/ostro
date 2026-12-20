@@ -17,9 +17,9 @@ from urllib.parse import urlparse
 
 from opentelemetry import metrics, propagate, trace
 from opentelemetry.context import Context as TraceContext
-from opentelemetry.metrics import MeterProvider
-from opentelemetry.trace import Span, SpanKind, StatusCode, TracerProvider
-from pydantic import BaseModel, ConfigDict, Field
+from opentelemetry.metrics import Counter, Histogram, MeterProvider
+from opentelemetry.trace import Span, SpanKind, StatusCode, Tracer, TracerProvider
+from pydantic import Field, PrivateAttr
 
 from ostro.agent import KeepMessages, Run, RunEnded, StartRun, StreamReply
 from ostro.kernel import BasePlugin, Context
@@ -39,33 +39,7 @@ from ostro.providers import Prompt
 from ostro.tools import RunTool
 
 
-class TracingConfig(BaseModel):
-    """Where spans and metrics are made, and what spans hold."""
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    tracer_provider: TracerProvider | None = Field(
-        default=None,
-        description="Makes the spans. None uses the global one, which OpenTelemetry's setup sets.",
-    )
-    meter_provider: MeterProvider | None = Field(
-        default=None,
-        description="Makes the metrics. None uses the global one, which OpenTelemetry's setup "
-        "sets.",
-    )
-    content: bool = Field(
-        default=False,
-        description="Record what each model was sent and wrote, and each tool call's arguments "
-        "and result. Off, spans hold names, models, settings, timing, tokens and cost only.",
-    )
-    propagate: bool = Field(
-        default=True,
-        description="Send each reply span's context with its request, as W3C traceparent, so a "
-        "provider that traces on its own side, as Anthropic can, nests its spans under it.",
-    )
-
-
-class Tracing(BasePlugin[TracingConfig]):
+class Tracing(BasePlugin):
     """Traces runs with OpenTelemetry, and counts each model reply.
 
     A run is an ``invoke_agent`` span under whatever span is current when it starts, current
@@ -89,7 +63,7 @@ class Tracing(BasePlugin[TracingConfig]):
     a tool call's activity likewise runs under the call's span, and the run's own steps under the
     run's. A durable reply arrives whole, so it has no time to its first chunk; it is timed on
     the workflow's clock, and counted once, not again when the workflow replays. To trace a
-    durable run, load it in the workflow's kernel beside ``Temporal``, give the client Temporal's
+    durable run, name it in the run's plugins beside ``Temporal``, give the client Temporal's
     ``OpenTelemetryPlugin``, and make spans with a provider from Temporal's
     ``create_tracer_provider``, which keeps spans made in a workflow from repeating when the
     workflow replays.
@@ -110,34 +84,62 @@ class Tracing(BasePlugin[TracingConfig]):
     )
     tokens: ClassVar[tuple[float, ...]] = tuple(4**power for power in range(14))
 
-    async def apply(self, ctx: Context, config: TracingConfig) -> None:
+    tracer_provider: TracerProvider | None = Field(
+        default=None,
+        description="Makes the spans. None uses the global one, which OpenTelemetry's setup sets.",
+    )
+    meter_provider: MeterProvider | None = Field(
+        default=None,
+        description="Makes the metrics. None uses the global one, which OpenTelemetry's setup "
+        "sets.",
+    )
+    content: bool = Field(
+        default=False,
+        description="Record what each model was sent and wrote, and each tool call's arguments "
+        "and result. Off, spans hold names, models, settings, timing, tokens and cost only.",
+    )
+    propagate: bool = Field(
+        default=True,
+        description="Send each reply span's context with its request, as W3C traceparent, so a "
+        "provider that traces on its own side, as Anthropic can, nests its spans under it.",
+    )
+
+    _tracer: Tracer = PrivateAttr()
+    _durations: Histogram = PrivateAttr()
+    _first_chunks: Histogram = PrivateAttr()
+    _inputs: Histogram = PrivateAttr()
+    _outputs: Histogram = PrivateAttr()
+    _costs: Counter = PrivateAttr()
+    _runs: dict[int, Span] = PrivateAttr()
+
+    async def apply(self, ctx: Context) -> None:
         """Trace every run, reply and tool call in the kernel, and count every reply."""
-        provider = config.tracer_provider
-        self.tracer = trace.get_tracer(self.scope, self.release, tracer_provider=provider)
-        meter = metrics.get_meter(self.scope, self.release, meter_provider=config.meter_provider)
-        self.durations = meter.create_histogram(
+        provider = self.tracer_provider
+        self._tracer = trace.get_tracer(self.scope, self.release, tracer_provider=provider)
+        meter = metrics.get_meter(self.scope, self.release, meter_provider=self.meter_provider)
+        self._durations = meter.create_histogram(
             "gen_ai.client.inference.duration", "s", "How long each model reply took.",
             explicit_bucket_boundaries_advisory=self.seconds,
         )
-        self.first_chunks = meter.create_histogram(
+        self._first_chunks = meter.create_histogram(
             "gen_ai.client.inference.time_to_first_chunk", "s",
             "How long each streamed reply took to its first chunk of output.",
             explicit_bucket_boundaries_advisory=self.seconds,
         )
-        self.inputs = meter.create_histogram(
+        self._inputs = meter.create_histogram(
             "gen_ai.client.inference.operation.input_tokens", "{token}",
             "The input tokens of each model reply, cached ones included.",
             explicit_bucket_boundaries_advisory=self.tokens,
         )
-        self.outputs = meter.create_histogram(
+        self._outputs = meter.create_histogram(
             "gen_ai.client.inference.operation.output_tokens", "{token}",
             "The output tokens of each model reply, reasoning included.",
             explicit_bucket_boundaries_advisory=self.tokens,
         )
-        self.costs = meter.create_counter(
+        self._costs = meter.create_counter(
             "ostro.client.inference.cost", "{USD}", "What model replies cost, in US dollars.",
         )
-        self.runs: dict[int, Span] = {}
+        self._runs = {}
         ctx.on(StartRun, self.started)
         ctx.on(KeepMessages, self.kept)
         ctx.on(RunEnded, self.ended)
@@ -157,8 +159,8 @@ class Tracing(BasePlugin[TracingConfig]):
         }
         if event.run.session is not None:
             attributes["gen_ai.conversation.id"] = event.run.session
-        span = self.tracer.start_span(f"invoke_agent {agent.name}", attributes=attributes)
-        self.runs[id(event.run)] = span
+        span = self._tracer.start_span(f"invoke_agent {agent.name}", attributes=attributes)
+        self._runs[id(event.run)] = span
         with self.current(event.run):
             await proceed(event)
 
@@ -171,7 +173,7 @@ class Tracing(BasePlugin[TracingConfig]):
 
     async def ended(self, event: RunEnded) -> None:
         """Close the run's span, with what the run used and how it ended."""
-        span = self.runs.pop(id(event.run), None)
+        span = self._runs.pop(id(event.run), None)
         if span is None:
             return
         span.set_attributes(Tracing.used(event.run.usage))
@@ -189,13 +191,13 @@ class Tracing(BasePlugin[TracingConfig]):
         The span's context goes along with the request, as ``traceparent``.
         """
         began = Tracing.clock(event.run)
-        span = self.tracer.start_span(
+        span = self._tracer.start_span(
             f"chat {event.run.agent.provider.model}",
             context=self.under(event.run),
             kind=SpanKind.CLIENT,
             attributes=self.asked(event.prompt, event.run),
         )
-        if self.config.propagate:
+        if self.propagate:
             carrier: dict[str, str] = {}
             propagate.inject(carrier, context=trace.set_span_in_context(span))
             headers = {**event.prompt.headers, **carrier}
@@ -226,10 +228,10 @@ class Tracing(BasePlugin[TracingConfig]):
                     timed = True
                     waited = Tracing.clock(run) - began
                     span.set_attribute("gen_ai.response.time_to_first_chunk", waited)
-                    self.first_chunks.record(waited, self.measured(run))
+                    self._first_chunks.record(waited, self.measured(run))
                 if isinstance(part, Compaction):
                     span.set_attribute("ostro.compacted", True)
-                if self.config.content:
+                if self.content:
                     folded.absorb(chunk)
                 elif chunk.usage is not None or chunk.stop is not None or chunk.model:
                     folded.absorb(Chunk(usage=chunk.usage, stop=chunk.stop, model=chunk.model))
@@ -261,7 +263,7 @@ class Tracing(BasePlugin[TracingConfig]):
         if folded.stop is not None:
             span.set_attribute("gen_ai.response.finish_reasons", [folded.stop.value])
         span.set_attributes(spent)
-        if self.config.content:
+        if self.content:
             span.set_attribute("gen_ai.output.messages", Tracing.described([folded]))
         if error is not None and not isinstance(error, self.stopped):
             Tracing.failed(span, error)
@@ -269,11 +271,11 @@ class Tracing(BasePlugin[TracingConfig]):
         span.end()
         if run.durability is not None and run.durability.replaying:
             return
-        self.durations.record(Tracing.clock(run) - began, counted)
-        self.inputs.record(spent.get("gen_ai.usage.input_tokens", 0), counted)
-        self.outputs.record(spent.get("gen_ai.usage.output_tokens", 0), counted)
+        self._durations.record(Tracing.clock(run) - began, counted)
+        self._inputs.record(spent.get("gen_ai.usage.input_tokens", 0), counted)
+        self._outputs.record(spent.get("gen_ai.usage.output_tokens", 0), counted)
         if charged is not None and charged.cost_usd is not None:
-            self.costs.add(charged.cost_usd, counted)
+            self._costs.add(charged.cost_usd, counted)
 
     async def tool(
         self, event: RunTool, proceed: Callable[[RunTool], Awaitable[ToolResult]],
@@ -288,9 +290,9 @@ class Tracing(BasePlugin[TracingConfig]):
         }
         if event.tool is not None:
             attributes["gen_ai.tool.description"] = event.tool.description
-        if self.config.content:
+        if self.content:
             attributes["gen_ai.tool.call.arguments"] = call.arguments
-        with self.tracer.start_as_current_span(
+        with self._tracer.start_as_current_span(
             f"execute_tool {call.name}", context=self.under(event.run), attributes=attributes,
         ) as span:
             result = await proceed(event)
@@ -298,18 +300,18 @@ class Tracing(BasePlugin[TracingConfig]):
             if result.is_error:
                 span.set_status(StatusCode.ERROR, said)
                 span.set_attribute("error.type", "tool_error")
-            if self.config.content:
+            if self.content:
                 span.set_attribute("gen_ai.tool.call.result", said)
         return result
 
     def under(self, run: Run[Any]) -> TraceContext | None:
         """Return the context that puts a span under ``run``'s, or None to use the current one."""
-        span = self.runs.get(id(run))
+        span = self._runs.get(id(run))
         return trace.set_span_in_context(span) if span is not None else None
 
     def current(self, run: Run[Any]) -> AbstractContextManager[Any]:
         """Return what makes ``run``'s span current, or does nothing when it has none."""
-        span = self.runs.get(id(run))
+        span = self._runs.get(id(run))
         if span is None:
             return nullcontext()
         return trace.use_span(span, record_exception=False, set_status_on_exception=False)
@@ -345,7 +347,7 @@ class Tracing(BasePlugin[TracingConfig]):
             "ostro.request.effort": prompt.effort.value if prompt.effort else None,
         }
         attributes.update({key: value for key, value in settings.items() if value is not None})
-        if self.config.content:
+        if self.content:
             lead = 0
             while lead < len(prompt.messages) and prompt.messages[lead].role is Role.SYSTEM:
                 lead += 1
