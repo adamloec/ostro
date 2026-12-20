@@ -146,8 +146,11 @@ def markdown(rows: Sequence[Row], meta: dict[str, Any]) -> str:
         + ".",
         "",
         "Every framework runs the same cases, tools, prompts and model, each the way its own "
-        "documentation does, with its defaults, streaming. A case's frameworks run back to back, "
-        "taking turns going first. Times are medians; the pass rate's range spans the rounds.",
+        "documentation does, with its defaults, streaming; pydantic-ai-tuned is pydantic-ai set "
+        "to do what Ostro does by default: no stored responses on OpenAI, a failed tool or "
+        "answer retried within the turn limit, and native structured output. A case's "
+        "frameworks run back to back, taking turns going first. Times are medians; the pass "
+        "rate's range spans the rounds.",
     ]
     for model in meta["models"]:
         mine = [row for row in rows if row.model == model]

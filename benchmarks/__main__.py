@@ -17,7 +17,7 @@ import time
 from typing import Literal, cast
 
 from benchmarks import live, overhead, report
-from benchmarks.frameworks import BaseFramework, Model, Ostro, PydanticAI
+from benchmarks.frameworks import BaseFramework, Model, Ostro, PydanticAI, TunedPydanticAI
 from benchmarks.suites import cases, names
 
 
@@ -35,7 +35,7 @@ def model_of(given: str, parser: argparse.ArgumentParser, *, keyed: bool) -> Mod
 async def main() -> None:
     """Parse the arguments and run the comparison asked for."""
     os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
-    frameworks: list[BaseFramework] = [Ostro(), PydanticAI()]
+    frameworks: list[BaseFramework] = [Ostro(), PydanticAI(), TunedPydanticAI()]
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument(
         "--framework",

@@ -170,12 +170,13 @@ async def pair(
     case: Case,
     model: Model,
     round_: int,
-    flip: bool,
+    turn: int,
     gate: asyncio.Semaphore,
 ) -> list[Row]:
-    """Run every framework on the case, one after another, reversed when ``flip``."""
+    """Run every framework on the case, one after another, from the one whose ``turn`` it is."""
     async with gate:
-        order = list(reversed(frameworks)) if flip else list(frameworks)
+        first = turn % len(frameworks)
+        order = [*frameworks[first:], *frameworks[:first]]
         return [await attempt(framework, case, model, round_) for framework in order]
 
 
@@ -197,7 +198,7 @@ async def run(
     """
     gate = asyncio.Semaphore(concurrency)
     jobs = [
-        pair(frameworks, case, model, round_, index % 2 == 1, gate)
+        pair(frameworks, case, model, round_, index + round_, gate)
         for round_ in range(rounds)
         for model in models
         for index, case in enumerate(cases)

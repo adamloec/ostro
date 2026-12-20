@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from typing import ClassVar
 
 import httpx2
-from pydantic_ai import Agent, ModelRetry
+from pydantic_ai import Agent, ModelRetry, NativeOutput
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -16,12 +16,13 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model as PydanticModel
 from pydantic_ai.models.anthropic import AnthropicModel
-from pydantic_ai.models.openai import OpenAIResponsesModel
+from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from benchmarks.cases import Case
 from benchmarks.frameworks.base import BaseFramework, Model, Outcome
+from ostro import Agent as OstroAgent
 from ostro.messages import Usage
 
 
@@ -33,10 +34,14 @@ class PydanticAI(BaseFramework):
     ``run_stream_events``, so every request streams, as Ostro's do. Its defaults stand, and two
     of them shape the results: a tool may fail once before the run ends, and on OpenAI's
     Responses API it lets OpenAI store each response, which by itself about doubled a run's
-    time when measured, where Ostro sends ``store: false``.
+    time when measured, where Ostro sends ``store: false``. ``TunedPydanticAI`` changes them.
+
+    Attributes:
+        tuned: Whether the agent is set up to match Ostro's defaults, not left on its own.
     """
 
     name: ClassVar[str] = "pydantic-ai"
+    tuned: ClassVar[bool] = False
 
     async def solve(self, case: Case, model: Model) -> Outcome:
         """Run the case with an agent on the vendor's model class and its own HTTP client."""
@@ -56,14 +61,23 @@ class PydanticAI(BaseFramework):
                 )
                 if model.vendor == "anthropic"
                 else OpenAIResponsesModel(
-                    model.name, provider=OpenAIProvider(api_key=model.api_key, http_client=client),
+                    model.name,
+                    provider=OpenAIProvider(api_key=model.api_key, http_client=client),
+                    settings=OpenAIResponsesModelSettings(openai_store=False)
+                    if self.tuned
+                    else None,
                 )
             )
             agent = Agent(
                 llm,
                 instructions=case.instructions or None,
                 tools=[PydanticAI.retrying(function) for function in case.tools],
-                output_type=case.output,
+                output_type=(
+                    NativeOutput(case.output)
+                    if self.tuned and case.output is not str
+                    else case.output
+                ),
+                retries=OstroAgent.model_fields["max_turns"].default if self.tuned else None,
             )
             async with agent.run_stream_events(case.prompt, message_history=history) as events:
                 async for _ in events:
@@ -98,3 +112,17 @@ class PydanticAI(BaseFramework):
                 raise ModelRetry(str(error)) from error
 
         return run
+
+
+class TunedPydanticAI(PydanticAI):
+    """pydantic-ai set up to do what Ostro does by default, so its own defaults cost it nothing.
+
+    Three settings change. On OpenAI it sends ``store: false``, as Ostro does. A tool or an
+    answer may fail as often as Ostro lets one, which is as many times as its turn limit allows,
+    where pydantic-ai's default ends the run at the second failure. A typed answer uses the
+    model's native structured output, as Ostro does, in place of pydantic-ai's default of an
+    output tool.
+    """
+
+    name: ClassVar[str] = "pydantic-ai-tuned"
+    tuned: ClassVar[bool] = True
