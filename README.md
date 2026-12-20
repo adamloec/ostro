@@ -42,6 +42,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 - [Limits, cost and compaction](#limits-cost-and-compaction)
 - [Skills](#skills)
 - [Plugins](#plugins)
+- [Coding harness](#coding-harness)
 - [Tracing](#tracing)
 - [Durable runs](#durable-runs)
 - [Messages](#messages)
@@ -390,6 +391,50 @@ Kernel behavior:
 - **Reload:** `kernel.reload(plugin)` re-imports an edited plugin and swaps it in without a
   restart. If the edit fails to start, the previous version runs again.
 
+## Coding harness
+
+A harness is a plugin that turns any agent into one for a kind of work. `Coding` is the first,
+for working in a repository. It lives in this repository as its own package, `ostro-coding`,
+which `uv sync` installs. Load it beside a workspace:
+
+```python
+from ostro.plugins.workspaces import LocalWorkspace, LocalWorkspaceConfig
+from ostro_coding import Coding, CodingConfig
+
+async with Kernel() as kernel:
+    await kernel.load(LocalWorkspace, LocalWorkspaceConfig(root="."))
+    await kernel.load(Coding, CodingConfig(timeout_seconds=300))
+    run = await agent.run("The tests fail. Fix the bug.", kernel=kernel)
+```
+
+| Tool | What it does |
+|---|---|
+| `read` | Reads a file, each line after its number, a long one in parts |
+| `glob` | Lists the files whose paths match a pattern, such as `src/**/*.py` |
+| `grep` | Finds the lines that match a regular expression, with file and line number |
+| `write` | Writes a file whole |
+| `edit` | Replaces text that appears exactly once, or every time when asked |
+| `run` | Runs a shell command and reads its exit code and output |
+
+- **Instructions:** every run is told how to work in the repository, then what its `AGENTS.md`
+  says, ahead of the agent's own instructions.
+- **Read only:** `CodingConfig(read_only=True)` offers only `read`, `glob` and `grep`.
+- **Asking first:** `Coding.changing` names the tools that change things, so an `Approvals`
+  review can ask before those and let the rest through.
+- **Long output:** a command's output past `output_chars` keeps its start and its end, and says
+  how much was cut between them.
+- **Paths:** `glob` and `grep` refuse a path outside the repository. `run` is not confined: on a
+  `LocalWorkspace` it runs as your user.
+
+```python
+async def ask(event: RunTool) -> str | None:
+    if event.call.name in Coding.changing and input(f"Allow {event.call.name}? ") != "y":
+        return "The user declined."
+    return None
+
+await kernel.load(Approvals, ApprovalsConfig(review=ask))
+```
+
 ## Tracing
 
 With the `opentelemetry` extra, load `Tracing` into the kernel. Its spans and metrics follow
@@ -545,6 +590,7 @@ Each example runs on its own, with the API key it names in the environment:
 | [`10_plugins.py`](examples/10_plugins.py) | Approvals, limits, a loop guard, and a plugin of your own |
 | [`11_durable.py`](examples/11_durable.py) | A durable run on Temporal |
 | [`12_tracing.py`](examples/12_tracing.py) | Runs, replies and tool calls as OpenTelemetry spans |
+| [`13_coding.py`](examples/13_coding.py) | The coding harness fixing a failing test |
 
 ```bash
 ANTHROPIC_API_KEY=... uv run examples/01_hello.py

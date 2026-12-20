@@ -26,11 +26,18 @@ opentelemetry = [
 [dependency-groups]
 dev = [
     "opentelemetry-sdk>=1.46.2",
+    "ostro-coding",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.8",
     "temporalio>=1.38.0",
 ]
+
+[tool.uv.workspace]
+members = ["harnesses/*"]
+
+[tool.uv.sources]
+ostro-coding = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]
@@ -44,14 +51,14 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py315"
-src = ["src", "tests"]
+src = ["src", "tests", "harnesses/coding/src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "D"]
 ignore = ["B008", "D104", "D105", "D107", "UP046", "UP047"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["ostro"]
+known-first-party = ["ostro", "ostro_coding"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

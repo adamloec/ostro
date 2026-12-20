@@ -2,6 +2,12 @@ version = 1
 revision = 5
 requires-python = ">=3.15"
 
+[manifest]
+members = [
+    "ostro",
+    "ostro-coding",
+]
+
 [[package]]
 name = "annotated-types"
 version = "0.8.0"
@@ -168,6 +174,7 @@ temporal = [
 [package.dev-dependencies]
 dev = [
     { name = "opentelemetry-sdk" },
+    { name = "ostro-coding" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
@@ -186,11 +193,23 @@ provides-extras = ["temporal", "opentelemetry"]
 [package.metadata.requires-dev]
 dev = [
     { name = "opentelemetry-sdk", specifier = ">=1.46.2" },
+    { name = "ostro-coding", editable = "harnesses/coding" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
     { name = "ruff", specifier = ">=0.17.8" },
     { name = "temporalio", specifier = ">=1.38.0" },
 ]
+
+[[package]]
+name = "ostro-coding"
+version = "0.0.1"
+source = { editable = "harnesses/coding" }
+dependencies = [
+    { name = "ostro" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "ostro", editable = "." }]
 
 [[package]]
 name = "packaging"
