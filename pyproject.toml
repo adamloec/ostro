@@ -19,6 +19,9 @@ dependencies = [
 temporal = [
     "temporalio>=1.38.0",
 ]
+opentelemetry = [
+    "opentelemetry-api>=1.46.2",
+]
 
 [dependency-groups]
 bench = [
@@ -26,6 +29,7 @@ bench = [
     "pydantic-evals>=2.83.0",
 ]
 dev = [
+    "opentelemetry-sdk>=1.46.2",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.8",

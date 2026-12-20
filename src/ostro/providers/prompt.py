@@ -86,3 +86,8 @@ class Prompt(Settings):
         description="The prompt size, in tokens, past which a provider that compacts natively "
         "sums up the conversation itself before it replies. None never asks it to.",
     )
+    headers: dict[str, str] = Field(
+        default_factory=dict,
+        description="HTTP headers sent with the request, such as a trace's traceparent. The "
+        "provider's own, its key among them, take precedence.",
+    )

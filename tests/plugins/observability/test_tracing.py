@@ -1,0 +1,151 @@
+"""Tracing: runs, replies and tool calls become OpenTelemetry spans under one another."""
+
+import json
+
+import pytest
+from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanContext, StatusCode
+
+from ostro import Agent, tool
+from ostro.messages import ToolCall, Usage
+from ostro.plugins.observability import Tracing, TracingConfig
+from tests.scripted import Scripted, answering, calling
+
+
+@tool
+async def city_id(name: str) -> str:
+    """Find a city's id."""
+    if name == "Atlantis":
+        raise ValueError("No city is named Atlantis.")
+    return f"{name.lower()}_042"
+
+
+@pytest.fixture
+def exported() -> InMemorySpanExporter:
+    return InMemorySpanExporter()
+
+
+@pytest.fixture
+async def traced(kernel, exported):
+    """Return a function loading Tracing into the kernel, exporting to ``exported``."""
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exported))
+
+    async def load(content: bool = False) -> Tracing:
+        return await kernel.load(Tracing, TracingConfig(tracer_provider=provider, content=content))
+
+    return load
+
+
+def named(spans: tuple[ReadableSpan, ...], name: str) -> list[ReadableSpan]:
+    return [span for span in spans if span.name == name]
+
+
+def identity(span: ReadableSpan) -> SpanContext:
+    assert span.context is not None
+    return span.context
+
+
+def under(span: ReadableSpan, parent: ReadableSpan) -> bool:
+    return span.parent is not None and span.parent.span_id == identity(parent).span_id
+
+
+def attribute(span: ReadableSpan, key: str) -> object:
+    return (span.attributes or {})[key]
+
+
+async def test_a_run_holds_its_replies_and_tool_calls(kernel, traced, exported):
+    await traced()
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    used = Usage(input_tokens=100, output_tokens=20, cache_read_tokens=50)
+    provider = Scripted(replies=[calling(looking), answering("Sunny.", usage=used)])
+    agent = Agent(name="weather", provider=provider, tools=[city_id])
+
+    await agent.run("Is it sunny in Paris?", kernel=kernel)
+
+    spans = exported.get_finished_spans()
+    [run] = named(spans, "invoke_agent weather")
+    replies = named(spans, "chat test")
+    [looked] = named(spans, "execute_tool city_id")
+    assert run.parent is None and len(replies) == 2
+    assert all(under(span, run) for span in replies) and under(looked, run)
+    assert attribute(run, "gen_ai.usage.input_tokens") == 150
+    assert attribute(replies[1], "gen_ai.response.finish_reasons") == ("end_turn",)
+    assert attribute(replies[1], "gen_ai.usage.cache_read.input_tokens") == 50
+    assert attribute(looked, "gen_ai.tool.call.id") == "1"
+
+
+async def test_what_was_said_is_recorded_only_when_asked(kernel, traced, exported):
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+
+    async def ask(plugin: Tracing) -> tuple[ReadableSpan, ...]:
+        exported.clear()
+        replies = [calling(looking), answering("Sunny.")]
+        agent = Agent(provider=Scripted(replies=replies), instructions="Be brief.", tools=[city_id])
+        await agent.run("Is it sunny in Paris?", kernel=kernel)
+        await kernel.unload(plugin)
+        return exported.get_finished_spans()
+
+    quiet = await ask(await traced())
+    spoken = await ask(await traced(content=True))
+
+    assert not any("gen_ai.input.messages" in (span.attributes or {}) for span in quiet)
+    [first, _] = named(spoken, "chat test")
+    [looked] = named(spoken, "execute_tool city_id")
+    asked = json.loads(str(attribute(first, "gen_ai.input.messages")))
+    said = [{"type": "text", "content": "Is it sunny in Paris?"}]
+    assert asked == [{"role": "user", "parts": said}]
+    instructions = json.loads(str(attribute(first, "gen_ai.system_instructions")))
+    assert instructions == [{"type": "text", "content": "Be brief."}]
+    assert attribute(looked, "gen_ai.tool.call.result") == "paris_042"
+
+
+async def test_a_failed_call_and_a_failed_run_are_errors(kernel, traced, exported):
+    await traced()
+    sinking = ToolCall(id="1", name="city_id", arguments='{"name": "Atlantis"}')
+    agent = Agent(provider=Scripted(replies=[calling(sinking)]), tools=[city_id])
+
+    with pytest.raises(IndexError):
+        await agent.run("Find Atlantis.", kernel=kernel)
+
+    spans = exported.get_finished_spans()
+    [looked] = named(spans, "execute_tool city_id")
+    [run] = named(spans, "invoke_agent agent")
+    assert looked.status.status_code is StatusCode.ERROR
+    assert run.status.status_code is StatusCode.ERROR
+    assert attribute(run, "error.type") == "IndexError"
+
+
+async def test_each_request_carries_its_reply_span_as_traceparent(kernel, traced, exported):
+    await traced()
+    provider = Scripted(replies=[answering("Hi.")])
+
+    await Agent(provider=provider).run("Hi.", kernel=kernel)
+
+    [reply] = named(exported.get_finished_spans(), "chat test")
+    parent = provider.prompts[0].headers["traceparent"]
+    sent = identity(reply)
+    assert parent == f"00-{sent.trace_id:032x}-{sent.span_id:016x}-{sent.trace_flags:02x}"
+
+
+async def test_an_agent_run_inside_a_tool_nests_under_the_call(kernel, traced, exported):
+    await traced()
+    helper = Agent(name="helper", provider=Scripted(replies=[answering("paris_042")]))
+
+    @tool
+    async def ask_helper(question: str) -> str:
+        """Ask the helper agent."""
+        return (await helper.run(question, kernel=kernel)).text
+
+    asking = ToolCall(id="1", name="ask_helper", arguments='{"question": "Paris?"}')
+    replies = [calling(asking), answering("Found it.")]
+    lead = Agent(name="lead", provider=Scripted(replies=replies), tools=[ask_helper])
+
+    await lead.run("Find Paris.", kernel=kernel)
+
+    spans = exported.get_finished_spans()
+    [called] = named(spans, "execute_tool ask_helper")
+    [helping] = named(spans, "invoke_agent helper")
+    assert under(helping, called)

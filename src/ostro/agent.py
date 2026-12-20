@@ -8,7 +8,7 @@ from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from ostro.kernel import Call, Kernel
+from ostro.kernel import Call, Kernel, Signal
 from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
 from ostro.lib.schema import PromptSchema
 from ostro.mcp import BaseServer
@@ -113,6 +113,32 @@ class Run[T]:
             if message.summary and message.usage:
                 return message.usage.output_tokens
         return 0
+
+
+@dataclass(frozen=True)
+class RunStarted(Signal):
+    """A run began, in the kernel scope its replies and tool calls happen in.
+
+    Attributes:
+        run: The run.
+    """
+
+    run: Run[Any]
+
+
+@dataclass(frozen=True)
+class RunEnded(Signal):
+    """A run ended: it answered, failed, or was stopped.
+
+    Attributes:
+        run: The run.
+        error: What ended it early, or None when it answered. A run whose stream was closed
+            before its answer ends with ``GeneratorExit``, and a cancelled one with
+            ``CancelledError``.
+    """
+
+    run: Run[Any]
+    error: BaseException | None
 
 
 @dataclass(frozen=True)
@@ -312,7 +338,8 @@ class Agent[T = str](BaseModel):
         when the provider has a price. The MCP servers among the tools stay open until the run
         ends. When the kernel has a ``BaseDurability`` plugin, it runs each reply and each tool
         call as a durable step, inside whatever wrappers the calls have, and each reply comes
-        back whole.
+        back whole. ``RunStarted`` is emitted before anything else, and ``RunEnded`` once the run
+        is over, however it ends.
 
         Args:
             run: The run to drive. A session's history is loaded into it first. The prompt,
@@ -331,111 +358,123 @@ class Agent[T = str](BaseModel):
             host.root.scope() as ctx,
             AsyncExitStack() as servers,
         ):
+            await ctx.emit(RunStarted(run))
+            failure: BaseException | None = None
             try:
-                durability = ctx.get(BaseDurability)
-            except ServiceUnavailableError:
-                durability = None
-            run.durability = durability
-            own = await (durability.toolbox(run) if durability else self.toolbox(servers))
-            ctx.on(ListTools, ListTools.offering(*own))
-            replying = durability.stream if durability else StreamReply.open
-            executing = durability.execute if durability else RunTool.execute
-            listed = await ctx.call(ListTools(), ListTools.nothing)
-            run.tools = {tool.name: tool for tool in listed}
-            specs = [tool.spec() for tool in listed]
-            briefing = "\n\n".join(filter(None, [self.instructions, Skill.catalog(self.skills)]))
-            lead = [Message(role=Role.SYSTEM, parts=[Text(text=briefing)])] if briefing else []
-            adapter = TypeAdapter(self.output)
-            typed = self.output is not str
-            schema = PromptSchema.of(self.output) if typed else None
-            validate = adapter.validate_python if schema is None else adapter.validate_json
-            native = (
-                self.compact_at_tokens is not None
-                and Capability.COMPACTION in self.provider.capabilities
-                and self.compact_at_tokens >= self.provider.compaction_floor
-            )
-            if self.store is not None and run.session is not None:
-                loading = durability.load(run) if durability else self.store.load(run.session)
-                run.history = await loading
-            await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
-            for turn in range(self.max_turns):
-                window = run.window
-                size = run.context_tokens
-                if (
-                    not native
-                    and self.compact_at_tokens is not None
-                    and size >= self.compact_at_tokens
-                ):
-                    asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
-                    recap = Message(role=Role.ASSISTANT)
-                    summing = Prompt(messages=[*lead, *window, asking], **dict(self.settings))
-                    async for chunk in await ctx.call(StreamReply(summing, run), replying):
-                        recap.absorb(chunk)
-                    recap.usage = self.provider.charge(recap.usage)
-                    notes: list[Part] = [Text(text=self.summarized + recap.text)]
-                    summary = Message(role=Role.USER, parts=notes, usage=recap.usage, summary=True)
-                    await run.add(summary)
-                    window = [summary]
-                last = turn == self.max_turns - 1
-                if last:
-                    note = Message(role=Role.USER, parts=[Text(text=self.wrapping_up)])
-                    await run.add(note)
-                    window = [*window, note]
-                prompt = Prompt(
-                    messages=[*lead, *window],
-                    tools=specs,
-                    use_tools=not last,
-                    output=schema,
-                    compact_at_tokens=self.compact_at_tokens if native else None,
-                    **dict(self.settings),
+                try:
+                    durability = ctx.get(BaseDurability)
+                except ServiceUnavailableError:
+                    durability = None
+                run.durability = durability
+                own = await (durability.toolbox(run) if durability else self.toolbox(servers))
+                ctx.on(ListTools, ListTools.offering(*own))
+                replying = durability.stream if durability else StreamReply.open
+                executing = durability.execute if durability else RunTool.execute
+                listed = await ctx.call(ListTools(), ListTools.nothing)
+                run.tools = {tool.name: tool for tool in listed}
+                specs = [tool.spec() for tool in listed]
+                catalog = Skill.catalog(self.skills)
+                briefing = "\n\n".join(filter(None, [self.instructions, catalog]))
+                lead = [Message(role=Role.SYSTEM, parts=[Text(text=briefing)])] if briefing else []
+                adapter = TypeAdapter(self.output)
+                typed = self.output is not str
+                schema = PromptSchema.of(self.output) if typed else None
+                validate = adapter.validate_python if schema is None else adapter.validate_json
+                native = (
+                    self.compact_at_tokens is not None
+                    and Capability.COMPACTION in self.provider.capabilities
+                    and self.compact_at_tokens >= self.provider.compaction_floor
                 )
-                reply = Message(role=Role.ASSISTANT)
-                async for chunk in await ctx.call(StreamReply(prompt, run), replying):
-                    reply.absorb(chunk)
-                    opened = chunk.part.text if isinstance(chunk.part, Text | Thinking) else ""
-                    piece = reply.parts[chunk.index] if opened or chunk.text else None
-                    if isinstance(piece, Text | Thinking):
-                        yield type(piece)(text=opened + chunk.text)
-                reply.usage = self.provider.charge(reply.usage)
-                await run.add(reply)
-                if reply.summary:
-                    for part in reply.parts:
-                        if isinstance(part, Compaction):
-                            yield part
-                used = run.usage
-                if self.token_budget is not None and used.total > self.token_budget:
-                    raise LimitError(
-                        f"The run used {used.total} tokens, past its budget of "
-                        f"{self.token_budget}",
-                        context={"budget": self.token_budget, "used": used.total},
+                if self.store is not None and run.session is not None:
+                    loading = durability.load(run) if durability else self.store.load(run.session)
+                    run.history = await loading
+                await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
+                for turn in range(self.max_turns):
+                    window = run.window
+                    size = run.context_tokens
+                    if (
+                        not native
+                        and self.compact_at_tokens is not None
+                        and size >= self.compact_at_tokens
+                    ):
+                        asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
+                        recap = Message(role=Role.ASSISTANT)
+                        summing = Prompt(messages=[*lead, *window, asking], **dict(self.settings))
+                        async for chunk in await ctx.call(StreamReply(summing, run), replying):
+                            recap.absorb(chunk)
+                        recap.usage = self.provider.charge(recap.usage)
+                        notes: list[Part] = [Text(text=self.summarized + recap.text)]
+                        summary = Message(
+                            role=Role.USER, parts=notes, usage=recap.usage, summary=True,
+                        )
+                        await run.add(summary)
+                        window = [summary]
+                    last = turn == self.max_turns - 1
+                    if last:
+                        note = Message(role=Role.USER, parts=[Text(text=self.wrapping_up)])
+                        await run.add(note)
+                        window = [*window, note]
+                    prompt = Prompt(
+                        messages=[*lead, *window],
+                        tools=specs,
+                        use_tools=not last,
+                        output=schema,
+                        compact_at_tokens=self.compact_at_tokens if native else None,
+                        **dict(self.settings),
                     )
-                if self.cost_budget_usd is not None and (used.cost_usd or 0) > self.cost_budget_usd:
-                    raise LimitError(
-                        f"The run cost ${used.cost_usd:.4f}, past its budget of "
-                        f"${self.cost_budget_usd:g}",
-                        context={"budget_usd": self.cost_budget_usd, "used_usd": used.cost_usd},
+                    reply = Message(role=Role.ASSISTANT)
+                    async for chunk in await ctx.call(StreamReply(prompt, run), replying):
+                        reply.absorb(chunk)
+                        opened = chunk.part.text if isinstance(chunk.part, Text | Thinking) else ""
+                        piece = reply.parts[chunk.index] if opened or chunk.text else None
+                        if isinstance(piece, Text | Thinking):
+                            yield type(piece)(text=opened + chunk.text)
+                    reply.usage = self.provider.charge(reply.usage)
+                    await run.add(reply)
+                    if reply.summary:
+                        for part in reply.parts:
+                            if isinstance(part, Compaction):
+                                yield part
+                    used = run.usage
+                    if self.token_budget is not None and used.total > self.token_budget:
+                        raise LimitError(
+                            f"The run used {used.total} tokens, past its budget of "
+                            f"{self.token_budget}",
+                            context={"budget": self.token_budget, "used": used.total},
+                        )
+                    spent = used.cost_usd or 0
+                    if self.cost_budget_usd is not None and spent > self.cost_budget_usd:
+                        raise LimitError(
+                            f"The run cost ${used.cost_usd:.4f}, past its budget of "
+                            f"${self.cost_budget_usd:g}",
+                            context={"budget_usd": self.cost_budget_usd, "used_usd": used.cost_usd},
+                        )
+                    calls = [part for part in reply.parts if isinstance(part, ToolCall)]
+                    if reply.stop is not StopReason.TOOL_CALLS or not calls:
+                        try:
+                            run.output = validate(run.text)
+                        except ValidationError as error:
+                            retry = Text(text=f"The answer does not fit the output schema. {error}")
+                            await run.add(Message(role=Role.USER, parts=[retry]))
+                            continue
+                        return
+                    for call in calls:
+                        yield call
+                    requests = [RunTool(call, run.tools.get(call.name), run) for call in calls]
+                    results = await asyncio.gather(
+                        *(ctx.call(request, executing) for request in requests),
                     )
-                calls = [part for part in reply.parts if isinstance(part, ToolCall)]
-                if reply.stop is not StopReason.TOOL_CALLS or not calls:
-                    try:
-                        run.output = validate(run.text)
-                    except ValidationError as error:
-                        retry = Text(text=f"The answer does not fit the output schema. {error}")
-                        await run.add(Message(role=Role.USER, parts=[retry]))
-                        continue
-                    return
-                for call in calls:
-                    yield call
-                requests = [RunTool(call, run.tools.get(call.name), run) for call in calls]
-                results = await asyncio.gather(
-                    *(ctx.call(request, executing) for request in requests),
-                )
-                await run.add(Message(role=Role.USER, parts=list(results)))
-                for result in results:
-                    yield result
-            if schema is not None:
-                raise OutputError(
-                    f"No answer fit {self.output.__name__} within {self.max_turns} turns",
-                    context={"output": self.output.__name__, "turns": self.max_turns},
-                )
-            run.output = validate(run.text)
+                    await run.add(Message(role=Role.USER, parts=list(results)))
+                    for result in results:
+                        yield result
+                if schema is not None:
+                    raise OutputError(
+                        f"No answer fit {self.output.__name__} within {self.max_turns} turns",
+                        context={"output": self.output.__name__, "turns": self.max_turns},
+                    )
+                run.output = validate(run.text)
+            except BaseException as error:
+                failure = error
+                raise
+            finally:
+                await ctx.emit(RunEnded(run, failure))

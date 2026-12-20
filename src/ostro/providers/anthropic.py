@@ -133,7 +133,9 @@ class Anthropic(BaseProvider):
             ProviderError: The API answered with an error status after any retries, or sent
                 an error event.
         """
-        headers = {"x-api-key": self.api_key, "anthropic-version": self.version}
+        headers = {
+            **prompt.headers, "x-api-key": self.api_key, "anthropic-version": self.version,
+        }
         body = self.body(prompt)
         if "context_management" in body:
             headers["anthropic-beta"] = self.compacting
