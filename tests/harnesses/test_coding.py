@@ -36,9 +36,7 @@ async def test_every_run_gets_the_prompt_agents_md_skills_and_tools(kernel, repo
     briefing = prompt.messages[0].text
     noted = f"{Coding.noting}\n\nRun the tests with make test."
     assert briefing.startswith(f"{Coding.prompt}\n\n{noted}\n\nBe brief.\n\nYou have these skills")
-    assert [skill.name for skill in Coding.skills] == [
-        "commit", "fix-a-failing-test", "review-a-change", "write-tests",
-    ]
+    assert [skill.name for skill in Coding.skills] == ["commit", "review-a-change"]
     assert all(f"- {skill.name}: {skill.description}" in briefing for skill in Coding.skills)
     named = [(spec.name, spec.reads_only) for spec in prompt.tools]
     assert named == [

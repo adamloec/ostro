@@ -432,14 +432,29 @@ async with Kernel() as kernel:
 
 - **Instructions:** every run gets the harness's `prompt.md`, then what the repository's
   `AGENTS.md` says, ahead of the agent's own instructions.
-- **Skills:** `commit`, `fix-a-failing-test`, `review-a-change` and `write-tests`, each read
-  only when the model needs it.
+- **Skills:** `commit` and `review-a-change`, each read only when the model needs it.
 - **Permissions:** `read`, `glob` and `grep` only read. `Approvals` runs them in every mode and
   decides about the rest, so the prompt and the tools stay the same whatever is allowed.
 - **Long output:** a command's output past `output_chars` keeps its start and its end, and says
   how much was cut between them.
 - **Paths:** `glob` and `grep` refuse a path outside the repository. `run` is not confined: on a
   `LocalWorkspace` it runs as your user.
+
+### Terminal-Bench
+
+With the `harbor` extra, `ostro-coding` is an agent for [Harbor](https://docs.harborframework.com),
+which runs [Terminal-Bench](https://github.com/harbor-framework/terminal-bench-2-1) and other
+task sets. The agent loop runs on your machine, and the harness's tools act in each task's
+container. `-m` names the provider and model, and the key comes from the environment:
+
+```bash
+ANTHROPIC_API_KEY=... uv run harbor run -d terminal-bench/terminal-bench-2-1 \
+    -a ostro_coding.harbor:OstroCoding -m anthropic/claude-haiku-5-5 --ak max_turns=100
+```
+
+Each trial reports its tokens and cost to Harbor as it goes, and keeps its conversation in the
+trial's logs as `ostro-messages.json`. In a container a path may be absolute, and a command past
+its timeout is stopped inside the container with what it wrote so far.
 
 ### Approval modes
 

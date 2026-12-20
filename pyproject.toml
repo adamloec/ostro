@@ -26,7 +26,7 @@ opentelemetry = [
 [dependency-groups]
 dev = [
     "opentelemetry-sdk>=1.46.2",
-    "ostro-coding",
+    "ostro-coding[harbor]",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.8",

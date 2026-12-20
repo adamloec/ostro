@@ -8,6 +8,11 @@ dependencies = [
     "ostro",
 ]
 
+[project.optional-dependencies]
+harbor = [
+    "harbor>=0.30.0",
+]
+
 [tool.uv.sources]
 ostro = { workspace = true }
 
