@@ -45,12 +45,14 @@ def line(rows: Sequence[Row]) -> list[str]:
         rounds.setdefault(row.round, []).append(row)
     shares = [sum(row.passed for row in group) / len(group) for group in rounds.values()]
     spread = f" ({min(shares):.0%}–{max(shares):.0%})" if len(shares) > 1 else ""
+    sends = [row.first_request for row in rows if row.first_request is not None]
     firsts = [row.first_byte for row in rows if row.first_byte is not None]
     return [
         f"{sum(row.passed for row in rows) / count:.1%}{spread}",
         str(sum(bool(row.error) for row in rows)),
         f"{middle([row.seconds for row in rows]):.2f}",
         f"{middle([row.seconds for row in rows], 0.9):.2f}",
+        f"{middle(sends) * 1000:.1f}",
         f"{middle(firsts):.2f}",
         f"{sum(row.requests for row in rows) / count:.2f}",
         f"{sum(row.tool_calls for row in rows) / count:.2f}",
@@ -126,6 +128,7 @@ def markdown(rows: Sequence[Row], meta: dict[str, Any]) -> str:
         "errors",
         "median s",
         "p90 s",
+        "first request ms",
         "first byte s",
         "requests",
         "tool calls",
@@ -150,7 +153,9 @@ def markdown(rows: Sequence[Row], meta: dict[str, Any]) -> str:
         "to do what Ostro does by default: no stored responses on OpenAI, a failed tool or "
         "answer retried within the turn limit, and native structured output. A case's "
         "frameworks run back to back, taking turns going first. Times are medians; the pass "
-        "rate's range spans the rounds.",
+        "rate's range spans the rounds. First request is how long a run takes to send its "
+        "first request, the framework's own work before the network; first byte adds the "
+        "network and the model.",
     ]
     for model in meta["models"]:
         mine = [row for row in rows if row.model == model]

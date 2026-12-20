@@ -1,9 +1,9 @@
-"""Live: every framework on every case against the real API, in pairs, measured.
+"""Live: every framework on every case against the real API, measured.
 
-Each case's frameworks run back to back, a pair at a time, and take turns going first, so a
-change in the API's speed falls on each alike. Several pairs run at once. Every run's
-requests pass through a ``Wire``, which notes when the first byte of a reply arrives and, on a
-case's first round, keeps each reply for ``overhead`` to replay.
+Each case's frameworks run back to back and take turns going first, so a change in the API's
+speed falls on each alike. Several cases run at once. Every run's requests pass through a
+``Wire``, which notes when the first request leaves and when the first byte of a reply arrives,
+and on a case's first round keeps each reply for ``overhead`` to replay.
 """
 
 import asyncio
@@ -53,6 +53,8 @@ class Wire(httpx2.AsyncBaseTransport):
 
     Attributes:
         started: When the run began, by ``time.perf_counter``.
+        first_request: Seconds from the start until the first request leaves: the framework's own
+            work before the network.
         first_byte: Seconds from the start to the first byte of the first reply.
         bodies: The body of each successful reply, in order, when kept.
     """
@@ -62,11 +64,14 @@ class Wire(httpx2.AsyncBaseTransport):
         self.inner = httpx2.AsyncHTTPTransport()
         self.keep = keep
         self.started = time.perf_counter()
+        self.first_request: float | None = None
         self.first_byte: float | None = None
         self.bodies: list[str] = []
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         """Send the request, and return its reply, watched as it streams."""
+        if self.first_request is None:
+            self.first_request = time.perf_counter() - self.started
         request.headers["accept-encoding"] = "identity"
         response = await self.inner.handle_async_request(request)
         kept = self.keep and response.status_code == 200
@@ -98,6 +103,7 @@ class Row:
         error: What ended the run, when something did.
         answer: The start of the answer.
         seconds: The run's time, start to answer.
+        first_request: Seconds until the first request left.
         first_byte: Seconds to the first byte of the first reply.
         requests: Requests sent to the model.
         tool_calls: Calls to the case's own tools.
@@ -117,6 +123,7 @@ class Row:
     error: str = ""
     answer: str = ""
     seconds: float = 0.0
+    first_request: float | None = None
     first_byte: float | None = None
     requests: int = 0
     tool_calls: int = 0
@@ -147,10 +154,10 @@ async def attempt(framework: BaseFramework, case: Case, model: Model, round_: in
     except Exception as error:
         row.error = f"{type(error).__name__}: {error}"[:400]
         row.seconds = time.perf_counter() - wire.started
-        row.first_byte = wire.first_byte
+        row.first_request, row.first_byte = wire.first_request, wire.first_byte
         return row
     row.seconds = time.perf_counter() - wire.started
-    row.first_byte = wire.first_byte
+    row.first_request, row.first_byte = wire.first_request, wire.first_byte
     row.failed = [check.name for check in case.checks if not check.passes(outcome.output)]
     row.passed = not row.failed
     row.answer = str(outcome.output)[:300]
