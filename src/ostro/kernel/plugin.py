@@ -1,9 +1,8 @@
-"""Plugins — the base every capability extends, its settings and lifecycle, and the I/O mark."""
+"""Plugins — the base every capability extends, with its settings and lifecycle."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict, PrivateAttr
 
@@ -85,19 +84,3 @@ class BasePlugin(BaseModel, ABC):
     def __hash__(self) -> int:
         """Hash by identity, as plugins compare."""
         return id(self)
-
-
-def io[F: Callable[..., Any]](function: F) -> F:
-    """Mark a function or method as doing I/O.
-
-    A durable runtime such as Temporal replays everything that is not marked, so it runs each
-    marked method as an activity instead. Mark every method that reaches the network, the disk
-    or another process. The mark is the attribute ``__ostro_io__``.
-    """
-    vars(function)["__ostro_io__"] = True
-    return function
-
-
-def is_io(function: Callable[..., Any]) -> bool:
-    """Return whether ``function``, or the function behind a bound method, is marked as I/O."""
-    return getattr(function, "__ostro_io__", False) is True

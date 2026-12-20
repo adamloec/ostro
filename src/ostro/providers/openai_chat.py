@@ -7,7 +7,6 @@ from typing import Any, ClassVar
 
 from pydantic import Field
 
-from ostro.kernel import io
 from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
 from ostro.messages import (
@@ -77,7 +76,6 @@ class OpenAIChat(BaseProvider):
         "servers need no api_key.",
     )
 
-    @io
     async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
         """Send ``prompt`` to ``/chat/completions`` and yield the reply as it streams.
 

@@ -8,13 +8,14 @@ from typing import Any, ClassVar
 
 from ostro import Agent, MemoryStore, Run, tool
 from ostro.agent import KeepMessages, StreamReply
-from ostro.kernel import Context
+from ostro.kernel import BasePlugin, Context
 from ostro.mcp import StdioServer
 from ostro.messages import Message, Role, Text, ToolCall, ToolResult
 from ostro.plugins.durability import BaseDurability
+from ostro.plugins.guards import InjectionScreen
 from ostro.plugins.tools import Approvals
 from ostro.providers import ToolSpec
-from ostro.tools import RunTool
+from ostro.tools import ListTools, RunTool
 from tests.scripted import Scripted, answering, calling
 
 
@@ -76,6 +77,13 @@ async def delete(path: str) -> str:
     return f"Deleted {path}."
 
 
+class Deleting(BasePlugin):
+    """Offers the delete tool to every run in the kernel."""
+
+    async def apply(self, ctx: Context) -> None:
+        ctx.on(ListTools, ListTools.offering(delete))
+
+
 async def no_deleting(event: RunTool) -> str | None:
     return "Deleting is not allowed." if event.call.name == "delete" else None
 
@@ -115,3 +123,21 @@ async def test_a_durable_run_lists_mcp_tools_and_keeps_its_session_through_steps
     assert [spec.name for spec in provider.prompts[0].tools] == ["add", "fail", "picture"]
     assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="5")])]
     assert len(store.sessions["ada"]) == 4
+
+
+async def test_an_injection_judge_replies_through_the_durability_and_nothing_else(kernel):
+    local = await kernel.load(Local())
+    await kernel.load(Deleting())
+    judge = Scripted(replies=[answering('{"risk": "high", "reason": "It gives orders."}')])
+    await kernel.load(InjectionScreen(judge=judge))
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("It was withheld.")])
+    agent = Agent(provider=provider, tools=[city_id])
+
+    run = await agent.run("Find Paris.", kernel=kernel)
+
+    assert local.steps == ["specs", "reply", "city_id", "specs", "reply", "reply"]
+    assert judge.prompts[0].tools == []
+    assert [spec.name for spec in provider.prompts[0].tools] == ["delete", "city_id"]
+    (withheld,) = run.added[2].parts
+    assert isinstance(withheld, ToolResult) and withheld.is_error

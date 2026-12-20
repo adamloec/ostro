@@ -1,17 +1,28 @@
-from ostro.kernel import io, is_io
+"""Plugins: a plugin's settings are its fields, and a plugin is equal only to itself."""
+
+import pytest
+from pydantic import ValidationError
+
+from ostro.kernel import BasePlugin, Context, PluginState
 
 
-class Fetcher:
-    @io
-    async def fetch(self) -> str:
-        return "page"
+class Keyed(BasePlugin):
+    api_key: str
 
-    def parse(self, page: str) -> str:
-        return page.upper()
+    async def apply(self, ctx: Context) -> None:
+        pass
 
 
-def test_a_method_marked_io_is_known_as_io_through_its_instance():
-    fetcher = Fetcher()
+def test_a_plugins_settings_are_checked_when_it_is_made():
+    with pytest.raises(ValidationError):
+        Keyed()  # type: ignore[call-arg]
 
-    assert is_io(fetcher.fetch)
-    assert not is_io(fetcher.parse)
+    assert Keyed(api_key="k").api_key == "k"
+
+
+def test_two_plugins_made_alike_are_two_plugins():
+    first, second = Keyed(api_key="k"), Keyed(api_key="k")
+
+    assert first != second
+    assert hash(first) != hash(second)
+    assert first.state is PluginState.PENDING

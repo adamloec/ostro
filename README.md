@@ -598,8 +598,20 @@ client = await Client.connect("localhost:7233", plugins=[plugin])
 ```
 
 The activities find the worker's copy of the agent by name, so the API key stays on the worker
-and never enters the workflow's history. To trace durable runs, see [Tracing](#tracing). `OstroPlugin(publish=...)` streams each reply's chunks
-out as they arrive. See [`examples/11_durable.py`](examples/11_durable.py).
+and never enters the workflow's history. To trace durable runs, see [Tracing](#tracing).
+`OstroPlugin(publish=...)` streams each reply's chunks out as they arrive. See
+[`examples/11_durable.py`](examples/11_durable.py).
+
+With `InjectionScreen` in the workflow's kernel, its judge's request is a reply step too. The
+factory is asked for the name `InjectionScreen.judging` and returns an agent with the judge's
+provider:
+
+```python
+def found(name: str, deps: Any) -> Agent:
+    if name == InjectionScreen.judging:
+        return Agent(name=name, provider=Anthropic(model="claude-haiku-5-5", api_key=key))
+    return worker_agent
+```
 
 ## Messages
 

@@ -3,7 +3,7 @@
 from ostro.kernel.context import Context
 from ostro.kernel.events import Call, Listing, Query, Signal
 from ostro.kernel.kernel import Generation, Kernel
-from ostro.kernel.plugin import BasePlugin, PluginState, io, is_io
+from ostro.kernel.plugin import BasePlugin, PluginState
 
 __all__ = [
     "BasePlugin",
@@ -15,6 +15,4 @@ __all__ = [
     "PluginState",
     "Query",
     "Signal",
-    "io",
-    "is_io",
 ]

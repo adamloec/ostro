@@ -7,7 +7,6 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import Field
 
-from ostro.kernel import io
 from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
 from ostro.messages import (
@@ -125,7 +124,6 @@ class OpenAI(BaseProvider):
     )
     base_url: str = Field(default="https://api.openai.com/v1", description="The API's address.")
 
-    @io
     async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
         """Send ``prompt`` to ``/responses`` and yield the reply as it streams.
 

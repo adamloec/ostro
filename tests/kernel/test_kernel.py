@@ -11,7 +11,6 @@ import importlib
 import sys
 
 import pytest
-from pydantic import ValidationError
 
 from ostro.kernel import BasePlugin, Context, Kernel, PluginState
 from ostro.lib.exceptions import (
@@ -106,13 +105,6 @@ class MeddlingPlugin(BasePlugin):
 
     async def apply(self, ctx: Context) -> None:
         await ctx.get(Kernel).load(GreeterPlugin())
-
-
-class StrictPlugin(BasePlugin):
-    api_key: str
-
-    async def apply(self, ctx: Context) -> None:
-        pass
 
 
 @pytest.fixture
@@ -227,17 +219,11 @@ async def test_two_providers_of_one_service_conflict(kernel, journal):
     assert journal.entries == ["greeter applied"]
 
 
-async def test_a_plugin_is_equal_only_to_itself_and_loads_once(kernel):
+async def test_a_plugin_loads_once(kernel):
     greeter = await kernel.load(GreeterPlugin())
 
-    assert greeter != GreeterPlugin()
     with pytest.raises(PluginLoadError, match="already loaded"):
         await kernel.load(greeter)
-
-
-async def test_a_missing_required_setting_is_refused_when_the_plugin_is_made():
-    with pytest.raises(ValidationError):
-        StrictPlugin()  # type: ignore[call-arg]
 
 
 async def test_closing_the_kernel_unloads_every_plugin_dependents_first():
