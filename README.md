@@ -42,6 +42,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 - [Limits, cost and compaction](#limits-cost-and-compaction)
 - [Skills](#skills)
 - [Plugins](#plugins)
+- [Tracing](#tracing)
 - [Durable runs](#durable-runs)
 - [Messages](#messages)
 - [Errors](#errors)
@@ -55,7 +56,8 @@ Ostro needs Python 3.15. It is not on PyPI yet, so install it from GitHub:
 
 ```bash
 uv add "ostro @ git+https://github.com/adamloec/ostro"
-uv add "ostro[temporal] @ git+https://github.com/adamloec/ostro"   # with durable runs
+uv add "ostro[temporal] @ git+https://github.com/adamloec/ostro"        # durable runs
+uv add "ostro[opentelemetry] @ git+https://github.com/adamloec/ostro"   # tracing
 ```
 
 It depends only on `httpx2` and `pydantic`.
@@ -305,13 +307,15 @@ agent = Agent(provider=provider, skills=[Skill.load("skills/release-notes")])
 ## Plugins
 
 A `Kernel` holds plugins, and a run given the kernel applies every one. A plugin registers
-handlers on the events a run emits, and wraps them the way middleware does:
+handlers on the events a run emits. It wraps calls the way middleware does, and listens to
+signals:
 
-| Event | When | A wrapper can |
+| Event | When | A handler can |
 |---|---|---|
 | `StreamReply` | each model reply | change the prompt, watch or replace the reply |
 | `RunTool` | each tool call | refuse it, change it, change its result |
 | `ListTools` | once per run | offer tools, hide tools |
+| `RunStarted`, `RunEnded` | a run begins and ends | watch it; `RunEnded` carries what ended it |
 
 ```python
 from ostro.kernel import Kernel
@@ -341,6 +345,7 @@ The built-in plugins:
 | `InjectionScreen` | `ostro.plugins.guards` | A judge model screens results of chosen tools and withholds planted instructions |
 | `AdaptiveEffort` | `ostro.plugins.tuning` | High effort to plan, low after clean tool results, higher again after a failure |
 | `InheritedHistory` | `ostro.plugins.context` | Tells the model when earlier replies came from other models |
+| `Tracing` | `ostro.plugins.observability` | Makes runs, replies and tool calls OpenTelemetry spans |
 | `Temporal` | `ostro.plugins.durability.temporal` | Makes each reply and tool call a durable activity |
 
 A plugin of your own is a class with an `apply` method:
@@ -365,6 +370,46 @@ Kernel behavior:
   `requires` and `provides`. The kernel starts plugins in dependency order and refuses cycles.
 - **Reload:** `kernel.reload(plugin)` re-imports an edited plugin and swaps it in without a
   restart. If the edit fails to start, the previous version runs again.
+
+## Tracing
+
+With the `opentelemetry` extra, load `Tracing` into the kernel. Its spans follow OpenTelemetry's
+GenAI conventions, so any backend that reads `gen_ai.*` attributes shows them with no mapping:
+Jaeger, Honeycomb, Datadog, Grafana, Langfuse and others.
+
+```python
+from ostro.plugins.observability import Tracing, TracingConfig
+
+async with Kernel() as kernel:
+    await kernel.load(Tracing, TracingConfig(content=False))
+    await agent.run("Should I take an umbrella?", kernel=kernel)
+```
+
+```
+chat claude-opus-5-5           1110.1 ms  407 in / 96 out  $0.00355
+execute_tool forecast             0.1 ms
+execute_tool forecast             0.0 ms
+chat claude-opus-5-5           1214.2 ms  570 in / 98 out  $0.00424
+invoke_agent forecaster        2325.8 ms  977 in / 194 out  $0.00779
+```
+
+- **Spans:** each run is an `invoke_agent` span under whatever span is current. Under it, each
+  reply is a `chat` span, from request to last chunk, and each tool call an `execute_tool` span.
+- **Nesting:** a tool call's span is current while the tool runs. Spans the tool makes nest
+  under it, including another agent's run.
+- **Attributes:** the provider, request and response models, settings, finish reasons, token
+  usage with cache reads and writes, Ostro's cost (`ostro.usage.cost_usd`), compaction
+  (`ostro.compacted`) and errors.
+- **Content:** what was sent and written, and tool arguments and results, are recorded only with
+  `content=True`.
+- **Propagation:** each request carries its `chat` span as W3C `traceparent`, so a provider that
+  traces on its side, as Anthropic does, nests its own spans under Ostro's. Turn it off with
+  `propagate=False`.
+- **Setup:** Ostro uses only the OpenTelemetry API. Your application sets up the SDK and the
+  exporter, or passes `tracer_provider=`.
+- **Durable runs:** `Tracing` doesn't cover them yet. In a workflow, a replay would trace the
+  run again, and a worker's activities run outside any kernel. Use Temporal's OpenTelemetry
+  interceptor (`temporalio.contrib.opentelemetry`), which traces the workflow and each activity.
 
 ## Durable runs
 
@@ -470,6 +515,7 @@ Each example runs on its own, with the API key it names in the environment:
 | [`09_skills.py`](examples/09_skills.py) | A skill the model reads when it needs it |
 | [`10_plugins.py`](examples/10_plugins.py) | Approvals, limits, a loop guard, and a plugin of your own |
 | [`11_durable.py`](examples/11_durable.py) | A durable run on Temporal |
+| [`12_tracing.py`](examples/12_tracing.py) | Runs, replies and tool calls as OpenTelemetry spans |
 
 ```bash
 ANTHROPIC_API_KEY=... uv run examples/01_hello.py

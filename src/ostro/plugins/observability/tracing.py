@@ -69,8 +69,9 @@ class Tracing(BasePlugin[TracingConfig]):
     A run or reply that fails records its error, and a tool call that fails sets its span's
     status to error. A run stopped early, its stream closed or its task cancelled, is no error.
 
-    In a durable run, load it on the worker's side, not in the workflow's kernel, where a replay
-    would trace the run again: Temporal's own OpenTelemetry interceptor traces the workflow.
+    It does not trace a durable run: in the workflow's kernel a replay would trace the run
+    again, and a worker's activities run outside any kernel. Temporal's own OpenTelemetry
+    interceptor traces the workflow and each activity.
 
     Attributes:
         scope: The instrumentation scope spans are made under.
