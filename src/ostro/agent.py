@@ -48,6 +48,7 @@ class Run[T]:
         session: The session the run belongs to, which the agent's store keeps.
         added: The prompt, each reply, and after a reply that called tools, their results.
         tools: The tools the run offers, by name, once it has listed them.
+        servers: Where the agent's MCP servers are opened, to close when the run ends.
         durability: The kernel's durability, in a durable run: it keeps the session's messages.
         context: The kernel scope the run happens in, once it is open.
         parts: What the run yields as it goes.
@@ -61,6 +62,7 @@ class Run[T]:
     session: str | None = None
     added: list[Message] = field(default_factory=list)
     tools: dict[str, Tool] = field(default_factory=dict, repr=False)
+    servers: AsyncExitStack = field(default_factory=AsyncExitStack, repr=False)
     durability: BaseDurability | None = field(default=None, repr=False)
     context: Context = field(init=False, repr=False)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
@@ -70,40 +72,32 @@ class Run[T]:
         return self.parts
 
     async def add(self, message: Message) -> None:
-        """Add a message the run produced, and keep it in the session's store at once."""
+        """Add a message the run produced, and keep it in the session's store at once.
+
+        It is kept through ``KeepMessages``; in a durable run, in a durable step.
+        """
         self.added.append(message)
         if self.agent.store is None or self.session is None:
             return
-        if self.durability is not None:
-            await self.durability.append(self, [message])
-        else:
-            await self.agent.store.append(self.session, [message])
+        core = self.durability.append if self.durability else KeepMessages.append
+        await self.context.call(KeepMessages([message], self), core)
 
     @asynccontextmanager
     async def opened(self, ctx: Context) -> AsyncGenerator[Run[T]]:
         """Set the run up in the kernel scope ``ctx``, for as long as it goes.
 
-        It finds the kernel's durability, opens the agent's MCP servers, lists every tool the run
-        offers, and loads the session's history. ``RunStarted`` is emitted first, and
-        ``RunEnded`` once the run is over, however it ends, with its servers closed.
+        It finds the kernel's durability and starts the run through ``StartRun``. ``RunEnded``
+        is emitted once the run is over, however it ends, with its servers closed.
         """
         self.context = ctx
         try:
             self.durability = ctx.get(BaseDurability)
         except ServiceUnavailableError:
             self.durability = None
-        await ctx.emit(RunStarted(self))
         failure: BaseException | None = None
         try:
-            async with AsyncExitStack() as servers:
-                agent, durable = self.agent, self.durability
-                own = await (durable.toolbox(self) if durable else agent.toolbox(servers))
-                ctx.on(ListTools, ListTools.offering(*own))
-                listed = await ctx.call(ListTools(), ListTools.nothing)
-                self.tools = {tool.name: tool for tool in listed}
-                if agent.store is not None and self.session is not None:
-                    loading = durable.load(self) if durable else agent.store.load(self.session)
-                    self.history = await loading
+            async with self.servers:
+                await ctx.call(StartRun(self), StartRun.open)
                 yield self
         except BaseException as error:
             failure = error
@@ -173,14 +167,54 @@ class Run[T]:
 
 
 @dataclass(frozen=True)
-class RunStarted(Signal):
-    """A run began, in the kernel scope its replies and tool calls happen in.
+class StartRun(Call[None]):
+    """Starts a run, in the kernel scope its replies and tool calls happen in.
+
+    The core opens the agent's MCP servers, lists every tool the run offers, and loads the
+    session's history. A wrapper acts as the run starts, around all of it.
 
     Attributes:
         run: The run.
     """
 
     run: Run[Any]
+
+    @staticmethod
+    async def open(event: StartRun) -> None:
+        """The core of the call: list the run's tools and load its history.
+
+        In a durable run, the agent's own tools and the history come from durable steps.
+        """
+        run = event.run
+        agent, durable = run.agent, run.durability
+        own = await (durable.toolbox(run) if durable else agent.toolbox(run.servers))
+        run.context.on(ListTools, ListTools.offering(*own))
+        listed = await run.context.call(ListTools(), ListTools.nothing)
+        run.tools = {tool.name: tool for tool in listed}
+        if agent.store is not None and run.session is not None:
+            run.history = await (durable.load(run) if durable else agent.store.load(run.session))
+
+
+@dataclass(frozen=True)
+class KeepMessages(Call[None]):
+    """Keeps messages a run added in its session's store, as each is added.
+
+    A durability plugin provides the core instead, so they are kept in a durable step.
+
+    Attributes:
+        messages: The messages.
+        run: The run that added them, which has a session and an agent with a store.
+    """
+
+    messages: list[Message]
+    run: Run[Any]
+
+    @staticmethod
+    async def append(event: KeepMessages) -> None:
+        """The core of the call: append the messages to the agent's store."""
+        store, session = event.run.agent.store, event.run.session
+        if store is not None and session is not None:
+            await store.append(session, event.messages)
 
 
 @dataclass(frozen=True)

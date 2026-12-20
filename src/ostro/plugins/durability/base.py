@@ -12,7 +12,7 @@ from ostro.providers import ToolSpec
 from ostro.tools import Tool
 
 if TYPE_CHECKING:
-    from ostro.agent import Run, StreamReply
+    from ostro.agent import KeepMessages, Run, StreamReply
     from ostro.tools import RunTool
 
 
@@ -23,8 +23,10 @@ class BaseDurability[C: BaseModel](BasePlugin[C], ABC):
     in ``provides``. A run that finds one does all its I/O through it, as durable steps the
     engine runs on its workers and keeps the results of: each model reply and tool call, the
     agent's tool list, MCP servers' included, and the session's loading and keeping. Wrappers on
-    ``StreamReply`` and ``RunTool`` still run around each step, in the run, whatever order the
-    plugins loaded in. The rest of the run is the engine's workflow code, which does no I/O.
+    ``StreamReply``, ``RunTool`` and ``KeepMessages`` still run around each step, in the run,
+    whatever order the plugins loaded in. The rest of the run is the engine's workflow code,
+    which does no I/O. An engine that rebuilds a run by replaying it says when it is, and gives
+    the time from its own clock, so a plugin that measures the run counts each step once.
     """
 
     async def apply(self, ctx: Context, config: C) -> None:
@@ -48,8 +50,17 @@ class BaseDurability[C: BaseModel](BasePlugin[C], ABC):
         """Return what the agent's store holds for the run's session, from a durable step."""
 
     @abstractmethod
-    async def append(self, run: Run[Any], messages: list[Message]) -> None:
-        """Keep ``messages`` in the agent's store for the run's session, in a durable step."""
+    async def append(self, event: KeepMessages) -> None:
+        """Keep ``event``'s messages in the agent's store for its session, in a durable step."""
+
+    @property
+    @abstractmethod
+    def replaying(self) -> bool:
+        """Whether the engine is replaying the run: what happens now already happened once."""
+
+    @abstractmethod
+    def now(self) -> float:
+        """Return the time in seconds on the engine's clock, which reads the same on a replay."""
 
     async def toolbox(self, run: Run[Any]) -> list[Tool]:
         """Return the agent's own tools for a durable run, each to be run on a worker.

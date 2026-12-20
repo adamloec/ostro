@@ -2,9 +2,13 @@
 
 import json
 import uuid
+from collections.abc import Sequence
+from typing import Any
 
 import pytest
-from opentelemetry import trace
+from opentelemetry import metrics, trace
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -13,8 +17,8 @@ from temporalio.contrib.opentelemetry import OpenTelemetryPlugin, create_tracer_
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from ostro import Agent, tool
-from ostro.messages import ToolCall, Usage
+from ostro import Agent, MemoryStore, tool
+from ostro.messages import Message, ToolCall, Usage
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.observability import Tracing, TracingConfig
 from tests.plugins.durability.workflows import TracedForecast, weather
@@ -29,19 +33,42 @@ async def city_id(name: str) -> str:
     return f"{name.lower()}_042"
 
 
+class Watched(MemoryStore):
+    """A store that notes the span current each time it loads or keeps messages."""
+
+    current: list[int] = []
+
+    async def load(self, session: str) -> list[Message]:
+        self.current.append(trace.get_current_span().get_span_context().span_id)
+        return await super().load(session)
+
+    async def append(self, session: str, messages: Sequence[Message]) -> None:
+        self.current.append(trace.get_current_span().get_span_context().span_id)
+        await super().append(session, messages)
+
+
 @pytest.fixture
 def exported() -> InMemorySpanExporter:
     return InMemorySpanExporter()
 
 
 @pytest.fixture
-async def traced(kernel, exported):
-    """Return a function loading Tracing into the kernel, exporting to ``exported``."""
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(exported))
+def counted() -> InMemoryMetricReader:
+    return InMemoryMetricReader()
+
+
+@pytest.fixture
+async def traced(kernel, exported, counted):
+    """Return a function loading Tracing into the kernel, exporting to ``exported`` and
+    ``counted``.
+    """
+    spans = TracerProvider()
+    spans.add_span_processor(SimpleSpanProcessor(exported))
+    meters = MeterProvider(metric_readers=[counted])
 
     async def load(content: bool = False) -> Tracing:
-        return await kernel.load(Tracing, TracingConfig(tracer_provider=provider, content=content))
+        config = TracingConfig(tracer_provider=spans, meter_provider=meters, content=content)
+        return await kernel.load(Tracing, config)
 
     return load
 
@@ -54,6 +81,25 @@ def replay_safe() -> InMemorySpanExporter:
     provider.add_span_processor(SimpleSpanProcessor(exported))
     trace.set_tracer_provider(provider)
     return exported
+
+
+@pytest.fixture(scope="module")
+def counted_globally() -> InMemoryMetricReader:
+    """Set a global meter provider that reads into memory."""
+    counted = InMemoryMetricReader()
+    metrics.set_meter_provider(MeterProvider(metric_readers=[counted]))
+    return counted
+
+
+def points(counted: InMemoryMetricReader, name: str) -> list[Any]:
+    data = counted.get_metrics_data()
+    every = [
+        metric
+        for resource in (data.resource_metrics if data else [])
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+    ]
+    return [point for metric in every if metric.name == name for point in metric.data.data_points]
 
 
 def named(spans: tuple[ReadableSpan, ...], name: str) -> list[ReadableSpan]:
@@ -94,6 +140,49 @@ async def test_a_run_holds_its_replies_and_tool_calls(kernel, traced, exported):
     assert attribute(looked, "gen_ai.tool.call.id") == "1"
 
 
+async def test_each_reply_is_counted_by_its_time_tokens_and_cost(
+    kernel, traced, exported, counted,
+):
+    await traced()
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    used = Usage(input_tokens=100, output_tokens=20, cache_read_tokens=50, cost_usd=0.25)
+    provider = Scripted(replies=[calling(looking), answering("Sunny.", usage=used)])
+    agent = Agent(name="weather", provider=provider, tools=[city_id])
+
+    await agent.run("Is it sunny in Paris?", kernel=kernel)
+
+    [timed] = points(counted, "gen_ai.client.inference.duration")
+    [first] = points(counted, "gen_ai.client.inference.time_to_first_chunk")
+    [inputs] = points(counted, "gen_ai.client.inference.operation.input_tokens")
+    [outputs] = points(counted, "gen_ai.client.inference.operation.output_tokens")
+    [cost] = points(counted, "ostro.client.inference.cost")
+    assert timed.count == first.count == inputs.count == outputs.count == 2
+    assert (inputs.sum, outputs.sum, cost.value) == (150, 20, 0.25)
+    assert dict(timed.attributes) == {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.provider.name": "scripted",
+        "gen_ai.request.model": "test",
+        "gen_ai.response.model": "test",
+        "gen_ai.agent.name": "weather",
+        "server.address": "scripted.test",
+        "server.port": 80,
+    }
+    for reply in named(exported.get_finished_spans(), "chat test"):
+        waited = attribute(reply, "gen_ai.response.time_to_first_chunk")
+        assert isinstance(waited, float) and 0 < waited < 1
+
+
+async def test_a_run_starts_and_keeps_its_messages_under_its_span(kernel, traced, exported):
+    await traced()
+    store = Watched()
+    agent = Agent(name="weather", provider=Scripted(replies=[answering("Sunny.")]), store=store)
+
+    await agent.run("Is it sunny?", session="ada", kernel=kernel)
+
+    [run] = named(exported.get_finished_spans(), "invoke_agent weather")
+    assert store.current == [identity(run).span_id] * 3
+
+
 async def test_what_was_said_is_recorded_only_when_asked(kernel, traced, exported):
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
 
@@ -119,7 +208,7 @@ async def test_what_was_said_is_recorded_only_when_asked(kernel, traced, exporte
     assert attribute(looked, "gen_ai.tool.call.result") == "paris_042"
 
 
-async def test_a_failed_call_and_a_failed_run_are_errors(kernel, traced, exported):
+async def test_a_failed_call_and_a_failed_run_are_errors(kernel, traced, exported, counted):
     await traced()
     sinking = ToolCall(id="1", name="city_id", arguments='{"name": "Atlantis"}')
     agent = Agent(provider=Scripted(replies=[calling(sinking)]), tools=[city_id])
@@ -133,6 +222,8 @@ async def test_a_failed_call_and_a_failed_run_are_errors(kernel, traced, exporte
     assert looked.status.status_code is StatusCode.ERROR
     assert run.status.status_code is StatusCode.ERROR
     assert attribute(run, "error.type") == "IndexError"
+    timed = points(counted, "gen_ai.client.inference.duration")
+    assert sorted(point.attributes.get("error.type", "") for point in timed) == ["", "IndexError"]
 
 
 async def test_each_request_carries_its_reply_span_as_traceparent(kernel, traced, exported):
@@ -168,11 +259,14 @@ async def test_an_agent_run_inside_a_tool_nests_under_the_call(kernel, traced, e
     assert under(helping, called)
 
 
-async def test_a_durable_run_is_traced_once_however_often_it_replays(replay_safe):
+async def test_a_durable_run_is_traced_and_counted_once_however_often_it_replays(
+    replay_safe, counted_globally,
+):
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
     provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
-    on_worker = weather.model_copy(update={"provider": provider, "store": None})
-    plugins = [OstroPlugin(agent=lambda name, deps: on_worker), OpenTelemetryPlugin()]
+    on_worker = weather.model_copy(update={"provider": provider, "store": MemoryStore()})
+    spanning = OpenTelemetryPlugin(add_temporal_spans=True)
+    plugins = [OstroPlugin(agent=lambda name, deps: on_worker), spanning]
     queue = f"ostro-{uuid.uuid4()}"
 
     async with (
@@ -187,7 +281,13 @@ async def test_a_durable_run_is_traced_once_however_often_it_replays(replay_safe
     [run] = named(spans, "invoke_agent weather")
     replies = named(spans, "chat test")
     [looked] = named(spans, "execute_tool city_id")
-    assert len(replies) == 2
-    assert all(under(span, run) for span in replies) and under(looked, run)
+    own = ("specs", "load", "append")
+    steps = [span for span in spans if span.name.removeprefix("StartActivity:ostro.") in own]
+    assert len(replies) == 2 and len(steps) == 6
+    assert all(under(span, run) for span in [*replies, looked, *steps])
+    assert not any("gen_ai.response.time_to_first_chunk" in (s.attributes or {}) for s in replies)
+    [timed] = points(counted_globally, "gen_ai.client.inference.duration")
+    assert timed.count == 2
+    assert not points(counted_globally, "gen_ai.client.inference.time_to_first_chunk")
     sent = [prompt.headers["traceparent"].split("-")[2] for prompt in provider.prompts]
     assert sent == [f"{identity(span).span_id:016x}" for span in replies]

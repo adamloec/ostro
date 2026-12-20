@@ -35,7 +35,7 @@ from temporalio.plugin import SimplePlugin
 from temporalio.worker import WorkflowRunner
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
-from ostro.agent import Agent, Run, StreamReply
+from ostro.agent import Agent, KeepMessages, Run, StreamReply
 from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
 from ostro.plugins.durability.base import BaseDurability
 from ostro.providers import Prompt, ToolSpec
@@ -142,14 +142,24 @@ class Temporal(BaseDurability[TemporalConfig]):
             retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
         )
 
-    async def append(self, run: Run[Any], messages: list[Message]) -> None:
+    async def append(self, event: KeepMessages) -> None:
         """Keep the messages in an ``ostro.append`` activity."""
+        run = event.run
         await workflow.execute_activity_method(
             OstroPlugin.append,
-            SessionStep(session=run.session or "", messages=messages, **Step.of(run)),
+            SessionStep(session=run.session or "", messages=event.messages, **Step.of(run)),
             start_to_close_timeout=timedelta(seconds=self.config.tool_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.config.attempts),
         )
+
+    @property
+    def replaying(self) -> bool:
+        """Whether the workflow is replaying its history."""
+        return workflow.unsafe.is_replaying()
+
+    def now(self) -> float:
+        """Return the workflow's time, which its history fixes."""
+        return workflow.time()
 
 
 class OstroPlugin(SimplePlugin):

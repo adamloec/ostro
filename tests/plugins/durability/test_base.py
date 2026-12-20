@@ -1,12 +1,13 @@
 """The durability base: a durable run does all its I/O through the kernel's durability."""
 
 import sys
+import time
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any, ClassVar
 
 from ostro import Agent, MemoryStore, Run, tool
-from ostro.agent import StreamReply
+from ostro.agent import KeepMessages, StreamReply
 from ostro.kernel import Context, NoConfig
 from ostro.mcp import StdioServer
 from ostro.messages import Message, Role, Text, ToolCall, ToolResult
@@ -49,10 +50,16 @@ class Local(BaseDurability[NoConfig]):
         assert run.agent.store is not None and run.session is not None
         return await run.agent.store.load(run.session)
 
-    async def append(self, run: Run[Any], messages: list[Message]) -> None:
+    async def append(self, event: KeepMessages) -> None:
         self.steps.append("append")
-        assert run.agent.store is not None and run.session is not None
-        await run.agent.store.append(run.session, messages)
+        await KeepMessages.append(event)
+
+    @property
+    def replaying(self) -> bool:
+        return False
+
+    def now(self) -> float:
+        return time.monotonic()
 
 
 @tool

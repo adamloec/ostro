@@ -315,7 +315,9 @@ signals:
 | `StreamReply` | each model reply | change the prompt, watch or replace the reply |
 | `RunTool` | each tool call | refuse it, change it, change its result |
 | `ListTools` | once per run | offer tools, hide tools |
-| `RunStarted`, `RunEnded` | a run begins and ends | watch it; `RunEnded` carries what ended it |
+| `StartRun` | a run starts: its tools are listed and its history loaded | act around the start |
+| `KeepMessages` | each message a run keeps in its session's store | watch it, act around it |
+| `RunEnded` | a run ends | watch it; it carries what ended it |
 
 ```python
 from ostro.kernel import Kernel
@@ -345,7 +347,7 @@ The built-in plugins:
 | `InjectionScreen` | `ostro.plugins.guards` | A judge model screens results of chosen tools and withholds planted instructions |
 | `AdaptiveEffort` | `ostro.plugins.tuning` | High effort to plan, low after clean tool results, higher again after a failure |
 | `InheritedHistory` | `ostro.plugins.context` | Tells the model when earlier replies came from other models |
-| `Tracing` | `ostro.plugins.observability` | Makes runs, replies and tool calls OpenTelemetry spans |
+| `Tracing` | `ostro.plugins.observability` | Makes runs, replies and tool calls OpenTelemetry spans, and counts each reply |
 | `Temporal` | `ostro.plugins.durability.temporal` | Makes each reply and tool call a durable activity |
 
 A plugin of your own is a class with an `apply` method:
@@ -373,9 +375,9 @@ Kernel behavior:
 
 ## Tracing
 
-With the `opentelemetry` extra, load `Tracing` into the kernel. Its spans follow OpenTelemetry's
-GenAI conventions, so any backend that reads `gen_ai.*` attributes shows them with no mapping:
-Jaeger, Honeycomb, Datadog, Grafana, Langfuse and others.
+With the `opentelemetry` extra, load `Tracing` into the kernel. Its spans and metrics follow
+OpenTelemetry's GenAI conventions, so any backend that reads `gen_ai.*` names shows them with no
+mapping: Jaeger, Honeycomb, Datadog, Grafana, Langfuse and others.
 
 ```python
 from ostro.plugins.observability import Tracing, TracingConfig
@@ -386,31 +388,42 @@ async with Kernel() as kernel:
 ```
 
 ```
-chat claude-opus-5-5           1110.1 ms  407 in / 96 out  $0.00355
+chat claude-opus-5-5           1040.6 ms  first chunk 522 ms  407 in / 96 out  $0.00355
+execute_tool forecast             0.2 ms
 execute_tool forecast             0.1 ms
-execute_tool forecast             0.0 ms
-chat claude-opus-5-5           1214.2 ms  570 in / 98 out  $0.00424
-invoke_agent forecaster        2325.8 ms  977 in / 194 out  $0.00779
+chat claude-opus-5-5           1571.9 ms  first chunk 1570 ms  570 in / 110 out  $0.00232
+invoke_agent forecaster        2615.1 ms  977 in / 206 out  $0.00587
+
+2 replies in 2.61 s, first chunk after 1046 ms on average, $0.00587
 ```
 
 - **Spans:** each run is an `invoke_agent` span under whatever span is current. Under it, each
   reply is a `chat` span, from request to last chunk, and each tool call an `execute_tool` span.
-- **Nesting:** a tool call's span is current while the tool runs. Spans the tool makes nest
-  under it, including another agent's run.
+- **Nesting:** a tool call's span is current while the tool runs, and the run's span while the
+  run starts and keeps messages. Spans made in those steps nest under them, including another
+  agent's run and a store's own queries.
 - **Attributes:** the provider, request and response models, settings, finish reasons, token
   usage with cache reads and writes, Ostro's cost (`ostro.usage.cost_usd`), compaction
-  (`ostro.compacted`) and errors.
+  (`ostro.compacted`), errors, and how long a streamed reply took to its first chunk of output
+  (`gen_ai.response.time_to_first_chunk`).
+- **Metrics:** each reply is counted in `gen_ai.client.inference.duration`,
+  `gen_ai.client.inference.time_to_first_chunk`, and
+  `gen_ai.client.inference.operation.input_tokens` and `.output_tokens`, by provider, model,
+  agent and error. Its cost adds to `ostro.client.inference.cost`, in US dollars.
 - **Content:** what was sent and written, and tool arguments and results, are recorded only with
   `content=True`.
 - **Propagation:** each request carries its `chat` span as W3C `traceparent`, so a provider that
   traces on its side, as Anthropic does, nests its own spans under Ostro's. Turn it off with
   `propagate=False`.
 - **Setup:** Ostro uses only the OpenTelemetry API. Your application sets up the SDK and the
-  exporter, or passes `tracer_provider=`.
+  exporters, or passes `tracer_provider=` and `meter_provider=`.
 - **Durable runs:** load `Tracing` in the workflow's kernel beside `Temporal`, and give the
   client Temporal's `OpenTelemetryPlugin` with a tracer provider from its
   `create_tracer_provider`. Spans made in the workflow then survive replays without repeating.
-  Each reply's and tool call's activity runs under its span:
+  Each reply's and tool call's activity runs under its span, and the activities that list the
+  tools and load and keep the session under the run's. Replies are timed on the workflow's clock
+  and counted once, not again on replay. A durable reply arrives whole, so it has no time to
+  its first chunk:
 
 ```python
 from temporalio.contrib.opentelemetry import OpenTelemetryPlugin, create_tracer_provider
@@ -418,7 +431,10 @@ from temporalio.contrib.opentelemetry import OpenTelemetryPlugin, create_tracer_
 provider = create_tracer_provider()
 provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
 opentelemetry.trace.set_tracer_provider(provider)
-client = await Client.connect("localhost:7233", plugins=[OstroPlugin(...), OpenTelemetryPlugin()])
+reader = PeriodicExportingMetricReader(OTLPMetricExporter())
+opentelemetry.metrics.set_meter_provider(MeterProvider(metric_readers=[reader]))
+spans = OpenTelemetryPlugin(add_temporal_spans=True)
+client = await Client.connect("localhost:7233", plugins=[OstroPlugin(...), spans])
 
 # in the workflow
 await kernel.load(Temporal)
@@ -426,14 +442,17 @@ await kernel.load(Tracing)
 ```
 
 ```
-RunWorkflow:Forecast                     2014 ms
-  invoke_agent forecaster                2013 ms
-    chat claude-opus-5-5                 1062 ms
-      RunActivity:ostro.reply            1055 ms
-    execute_tool forecast                   9 ms
+RunWorkflow:Forecast                     2353 ms
+  invoke_agent forecaster                2352 ms
+    RunActivity:ostro.specs                 0 ms
+    chat claude-opus-5-5                 1095 ms
+      RunActivity:ostro.reply            1087 ms
+    execute_tool forecast                   8 ms
       RunActivity:ostro.tool                0 ms
-    chat claude-opus-5-5                  939 ms
-      RunActivity:ostro.reply             934 ms
+    execute_tool forecast                   5 ms
+      RunActivity:ostro.tool                0 ms
+    chat claude-opus-5-5                 1243 ms
+      RunActivity:ostro.reply            1238 ms
 ```
 
 ## Durable runs

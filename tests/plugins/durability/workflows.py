@@ -58,5 +58,5 @@ class TracedForecast:
         async with Kernel() as kernel:
             await kernel.load(Temporal)
             await kernel.load(Tracing)
-            run = await weather.run(prompt, deps={"user": "ada"}, kernel=kernel)
+            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
         return run.text
