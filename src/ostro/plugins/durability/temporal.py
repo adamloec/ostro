@@ -223,7 +223,7 @@ class OstroPlugin(SimplePlugin):
         """List the agent's own tools, each MCP server's included, as the model sees them."""
         agent, _ = await self.found(step.agent, step.deps)
         async with AsyncExitStack() as servers:
-            return [tool.spec() for tool in await agent.toolbox(servers)]
+            return [tool.spec for tool in await agent.toolbox(servers)]
 
     @activity.defn(name="ostro.load")
     async def load(self, step: SessionStep) -> list[Message]:

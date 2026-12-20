@@ -2,13 +2,13 @@
 
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
-from contextlib import AsyncExitStack, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from ostro.kernel import Call, Kernel, Signal
+from ostro.kernel import Call, Context, Kernel, Signal
 from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
 from ostro.lib.schema import PromptSchema
 from ostro.mcp import BaseServer
@@ -20,8 +20,8 @@ from ostro.messages import (
     Role,
     StopReason,
     Text,
-    Thinking,
     ToolCall,
+    ToolResult,
     Usage,
 )
 from ostro.plugins.durability.base import BaseDurability
@@ -49,6 +49,7 @@ class Run[T]:
         added: The prompt, each reply, and after a reply that called tools, their results.
         tools: The tools the run offers, by name, once it has listed them.
         durability: The kernel's durability, in a durable run: it keeps the session's messages.
+        context: The kernel scope the run happens in, once it is open.
         parts: What the run yields as it goes.
         output: The final answer as the agent's output type, set when the run is done.
     """
@@ -61,6 +62,7 @@ class Run[T]:
     added: list[Message] = field(default_factory=list)
     tools: dict[str, Tool] = field(default_factory=dict, repr=False)
     durability: BaseDurability | None = field(default=None, repr=False)
+    context: Context = field(init=False, repr=False)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
 
@@ -76,6 +78,61 @@ class Run[T]:
             await self.durability.append(self, [message])
         else:
             await self.agent.store.append(self.session, [message])
+
+    @asynccontextmanager
+    async def opened(self, ctx: Context) -> AsyncGenerator[Run[T]]:
+        """Set the run up in the kernel scope ``ctx``, for as long as it goes.
+
+        It finds the kernel's durability, opens the agent's MCP servers, lists every tool the run
+        offers, and loads the session's history. ``RunStarted`` is emitted first, and
+        ``RunEnded`` once the run is over, however it ends, with its servers closed.
+        """
+        self.context = ctx
+        try:
+            self.durability = ctx.get(BaseDurability)
+        except ServiceUnavailableError:
+            self.durability = None
+        await ctx.emit(RunStarted(self))
+        failure: BaseException | None = None
+        try:
+            async with AsyncExitStack() as servers:
+                agent, durable = self.agent, self.durability
+                own = await (durable.toolbox(self) if durable else agent.toolbox(servers))
+                ctx.on(ListTools, ListTools.offering(*own))
+                listed = await ctx.call(ListTools(), ListTools.nothing)
+                self.tools = {tool.name: tool for tool in listed}
+                if agent.store is not None and self.session is not None:
+                    loading = durable.load(self) if durable else agent.store.load(self.session)
+                    self.history = await loading
+                yield self
+        except BaseException as error:
+            failure = error
+            raise
+        finally:
+            await ctx.emit(RunEnded(self, failure))
+
+    async def reply(self, prompt: Prompt) -> AsyncIterator[Chunk]:
+        """Ask the model for a reply to ``prompt`` through ``StreamReply``, and return its chunks.
+
+        In a durable run, the reply comes from a durable step, whole.
+        """
+        core = self.durability.stream if self.durability else StreamReply.open
+        return await self.context.call(StreamReply(prompt, self), core)
+
+    async def execute(self, calls: list[ToolCall]) -> list[ToolResult]:
+        """Run ``calls`` together, each through ``RunTool``, and add their results as one message.
+
+        A call to a tool nobody offers comes back as an error the model reads. In a durable run,
+        each call is a durable step.
+
+        Returns:
+            The results, in the order of the calls.
+        """
+        core = self.durability.execute if self.durability else RunTool.execute
+        requests = [RunTool(call, self.tools.get(call.name), self) for call in calls]
+        results = await asyncio.gather(*(self.context.call(event, core) for event in requests))
+        await self.add(Message(role=Role.USER, parts=list(results)))
+        return results
 
     @property
     def messages(self) -> list[Message]:
@@ -173,10 +230,11 @@ class Agent[T = str](BaseModel):
     ``T`` is the type of its final answer: ``str`` unless ``output`` names another. It keeps no
     state between runs. To go on with a conversation, pass one run's ``messages`` as the next
     one's ``history``, or give the agent a ``store`` and each run the same ``session``. Each run
-    happens in its own scope of a kernel. Given none, a run
-    makes a private kernel, so an agent needs nothing but its provider. Given a host's kernel, it
-    also reaches the tools and wrappers the plugins offer. For a different loop, subclass it and
-    override ``loop``.
+    happens in its own scope of a kernel. Given none, a run makes a private kernel, so an agent
+    needs nothing but its provider. Given a host's kernel, it also reaches the tools and wrappers
+    the plugins offer. For a different loop, subclass it and override ``loop``, which builds on
+    ``Run.opened``, ``Run.reply``, ``Run.execute`` and the agent's ``prompt``, ``compact``,
+    ``limit`` and ``answer``.
     """
 
     summarizing: ClassVar[str] = (
@@ -323,28 +381,101 @@ class Agent[T = str](BaseModel):
                 offered.append(entry)
         return [*offered, *([Skill.tool(self.skills)] if self.skills else [])]
 
+    @property
+    def briefing(self) -> list[Message]:
+        """The system message every prompt opens with: the instructions and the skills' catalog.
+
+        Empty when the agent has neither.
+        """
+        text = "\n\n".join(filter(None, [self.instructions, Skill.catalog(self.skills)]))
+        return [Message(role=Role.SYSTEM, parts=[Text(text=text)])] if text else []
+
+    @property
+    def compacts_natively(self) -> bool:
+        """Whether the provider compacts the conversation itself, at ``compact_at_tokens``."""
+        return (
+            self.compact_at_tokens is not None
+            and Capability.COMPACTION in self.provider.capabilities
+            and self.compact_at_tokens >= self.provider.compaction_floor
+        )
+
+    def prompt(self, run: Run[T], *, last: bool) -> Prompt:
+        """Return the prompt for the run's next reply.
+
+        It holds the briefing, the conversation from its latest summary on, the run's tools, the
+        output's schema and the settings. In the last reply a run allows, the model may call no
+        tools.
+        """
+        return Prompt(
+            messages=[*self.briefing, *run.window],
+            tools=[tool.spec for tool in run.tools.values()],
+            use_tools=not last,
+            output=PromptSchema.of(self.output) if self.output is not str else None,
+            compact_at_tokens=self.compact_at_tokens if self.compacts_natively else None,
+            **dict(self.settings),
+        )
+
+    async def compact(self, run: Run[T]) -> None:
+        """Sum the conversation up when it is past ``compact_at_tokens``, unless compacted natively.
+
+        The model is asked with ``summarizing``, and its summary is added as a user message,
+        opening with ``summarized``, that later prompts start from.
+        """
+        threshold = self.compact_at_tokens
+        if threshold is None or self.compacts_natively or run.context_tokens < threshold:
+            return
+        asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
+        summing = Prompt(messages=[*self.briefing, *run.window, asking], **dict(self.settings))
+        recap = Message(role=Role.ASSISTANT)
+        async for chunk in await run.reply(summing):
+            recap.absorb(chunk)
+        notes: list[Part] = [Text(text=self.summarized + recap.text)]
+        usage = self.provider.charge(recap.usage)
+        await run.add(Message(role=Role.USER, parts=notes, usage=usage, summary=True))
+
+    def limit(self, run: Run[T]) -> None:
+        """Stop the run when it is past ``token_budget`` or ``cost_budget_usd``.
+
+        Raises:
+            LimitError: The run used more tokens, or cost more, than its budget.
+        """
+        used = run.usage
+        if self.token_budget is not None and used.total > self.token_budget:
+            raise LimitError(
+                f"The run used {used.total} tokens, past its budget of {self.token_budget}",
+                context={"budget": self.token_budget, "used": used.total},
+            )
+        spent = used.cost_usd or 0
+        if self.cost_budget_usd is not None and spent > self.cost_budget_usd:
+            raise LimitError(
+                f"The run cost ${spent:.4f}, past its budget of ${self.cost_budget_usd:g}",
+                context={"budget_usd": self.cost_budget_usd, "used_usd": spent},
+            )
+
+    def answer(self, text: str) -> T:
+        """Return ``text`` as the output type: as it is for ``str``, else validated as JSON.
+
+        Raises:
+            ValidationError: The text does not fit the output type.
+        """
+        if self.output is str:
+            return cast("T", text)
+        return TypeAdapter(self.output).validate_json(text)
+
     async def loop(self, run: Run[T], kernel: Kernel | None) -> AsyncGenerator[Part]:
         """Run the model until it answers, yielding what happens as it happens.
 
-        Each reply is a ``StreamReply`` call, and streams as text and thinking parts holding
-        just what each chunk added. A reply's tool calls are yielded, then run together, each
-        through ``RunTool``; their results go back as one message and are yielded in the order
-        of the calls. A call to a tool nobody offers comes back as an error the model reads. A
-        reply without calls is the answer, validated as ``output``; one that does not fit goes
-        back with the error. A conversation past ``compact_at_tokens`` is compacted by the
-        provider as it replies when it compacts natively, and its compaction is yielded once the
-        reply is whole; otherwise it is summed up before the request. After each reply, a run
-        past ``token_budget`` or ``cost_budget_usd`` stops. Each reply's usage carries its cost
-        when the provider has a price. The MCP servers among the tools stay open until the run
-        ends. When the kernel has a ``BaseDurability`` plugin, it runs each reply and each tool
-        call as a durable step, inside whatever wrappers the calls have, and each reply comes
-        back whole. ``RunStarted`` is emitted before anything else, and ``RunEnded`` once the run
-        is over, however it ends.
+        Each turn, the conversation is compacted first when it has grown too long, and the
+        model is asked for a reply, which streams as text and thinking parts holding just what
+        each chunk added. A compaction the provider wrote is yielded once the reply is whole. A
+        run past its budget stops. A reply's tool calls are yielded, then run together, and
+        their results yielded in the order of the calls. A reply without calls is the answer,
+        validated as ``output``; one that does not fit goes back with the error. Before the last
+        reply ``max_turns`` allows, the model is told to answer.
 
         Args:
-            run: The run to drive. A session's history is loaded into it first. The prompt,
-                each reply and each message of tool results are added as they complete, and its
-                ``output`` is set at the end.
+            run: The run to drive. Its prompt, each reply and each message of tool results are
+                added as they complete, and its ``output`` is set at the end.
             kernel: The kernel to run in. None runs in a private one, closed when the run ends.
 
         Raises:
@@ -356,125 +487,41 @@ class Agent[T = str](BaseModel):
         async with (
             nullcontext(kernel) if kernel else Kernel() as host,
             host.root.scope() as ctx,
-            AsyncExitStack() as servers,
+            run.opened(ctx),
         ):
-            await ctx.emit(RunStarted(run))
-            failure: BaseException | None = None
-            try:
-                try:
-                    durability = ctx.get(BaseDurability)
-                except ServiceUnavailableError:
-                    durability = None
-                run.durability = durability
-                own = await (durability.toolbox(run) if durability else self.toolbox(servers))
-                ctx.on(ListTools, ListTools.offering(*own))
-                replying = durability.stream if durability else StreamReply.open
-                executing = durability.execute if durability else RunTool.execute
-                listed = await ctx.call(ListTools(), ListTools.nothing)
-                run.tools = {tool.name: tool for tool in listed}
-                specs = [tool.spec() for tool in listed]
-                catalog = Skill.catalog(self.skills)
-                briefing = "\n\n".join(filter(None, [self.instructions, catalog]))
-                lead = [Message(role=Role.SYSTEM, parts=[Text(text=briefing)])] if briefing else []
-                adapter = TypeAdapter(self.output)
-                typed = self.output is not str
-                schema = PromptSchema.of(self.output) if typed else None
-                validate = adapter.validate_python if schema is None else adapter.validate_json
-                native = (
-                    self.compact_at_tokens is not None
-                    and Capability.COMPACTION in self.provider.capabilities
-                    and self.compact_at_tokens >= self.provider.compaction_floor
-                )
-                if self.store is not None and run.session is not None:
-                    loading = durability.load(run) if durability else self.store.load(run.session)
-                    run.history = await loading
-                await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
-                for turn in range(self.max_turns):
-                    window = run.window
-                    size = run.context_tokens
-                    if (
-                        not native
-                        and self.compact_at_tokens is not None
-                        and size >= self.compact_at_tokens
-                    ):
-                        asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
-                        recap = Message(role=Role.ASSISTANT)
-                        summing = Prompt(messages=[*lead, *window, asking], **dict(self.settings))
-                        async for chunk in await ctx.call(StreamReply(summing, run), replying):
-                            recap.absorb(chunk)
-                        recap.usage = self.provider.charge(recap.usage)
-                        notes: list[Part] = [Text(text=self.summarized + recap.text)]
-                        summary = Message(
-                            role=Role.USER, parts=notes, usage=recap.usage, summary=True,
-                        )
-                        await run.add(summary)
-                        window = [summary]
-                    last = turn == self.max_turns - 1
-                    if last:
-                        note = Message(role=Role.USER, parts=[Text(text=self.wrapping_up)])
-                        await run.add(note)
-                        window = [*window, note]
-                    prompt = Prompt(
-                        messages=[*lead, *window],
-                        tools=specs,
-                        use_tools=not last,
-                        output=schema,
-                        compact_at_tokens=self.compact_at_tokens if native else None,
-                        **dict(self.settings),
-                    )
-                    reply = Message(role=Role.ASSISTANT)
-                    async for chunk in await ctx.call(StreamReply(prompt, run), replying):
-                        reply.absorb(chunk)
-                        opened = chunk.part.text if isinstance(chunk.part, Text | Thinking) else ""
-                        piece = reply.parts[chunk.index] if opened or chunk.text else None
-                        if isinstance(piece, Text | Thinking):
-                            yield type(piece)(text=opened + chunk.text)
-                    reply.usage = self.provider.charge(reply.usage)
-                    await run.add(reply)
-                    if reply.summary:
-                        for part in reply.parts:
-                            if isinstance(part, Compaction):
-                                yield part
-                    used = run.usage
-                    if self.token_budget is not None and used.total > self.token_budget:
-                        raise LimitError(
-                            f"The run used {used.total} tokens, past its budget of "
-                            f"{self.token_budget}",
-                            context={"budget": self.token_budget, "used": used.total},
-                        )
-                    spent = used.cost_usd or 0
-                    if self.cost_budget_usd is not None and spent > self.cost_budget_usd:
-                        raise LimitError(
-                            f"The run cost ${used.cost_usd:.4f}, past its budget of "
-                            f"${self.cost_budget_usd:g}",
-                            context={"budget_usd": self.cost_budget_usd, "used_usd": used.cost_usd},
-                        )
-                    calls = [part for part in reply.parts if isinstance(part, ToolCall)]
-                    if reply.stop is not StopReason.TOOL_CALLS or not calls:
-                        try:
-                            run.output = validate(run.text)
-                        except ValidationError as error:
-                            retry = Text(text=f"The answer does not fit the output schema. {error}")
-                            await run.add(Message(role=Role.USER, parts=[retry]))
-                            continue
-                        return
+            await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
+            for turn in range(self.max_turns):
+                last = turn == self.max_turns - 1
+                await self.compact(run)
+                if last:
+                    await run.add(Message(role=Role.USER, parts=[Text(text=self.wrapping_up)]))
+                reply = Message(role=Role.ASSISTANT)
+                async for chunk in await run.reply(self.prompt(run, last=last)):
+                    reply.absorb(chunk)
+                    if (piece := reply.added(chunk)) is not None:
+                        yield piece
+                reply.usage = self.provider.charge(reply.usage)
+                await run.add(reply)
+                for part in reply.parts:
+                    if reply.summary and isinstance(part, Compaction):
+                        yield part
+                self.limit(run)
+                calls = [part for part in reply.parts if isinstance(part, ToolCall)]
+                if reply.stop is StopReason.TOOL_CALLS and calls:
                     for call in calls:
                         yield call
-                    requests = [RunTool(call, run.tools.get(call.name), run) for call in calls]
-                    results = await asyncio.gather(
-                        *(ctx.call(request, executing) for request in requests),
-                    )
-                    await run.add(Message(role=Role.USER, parts=list(results)))
-                    for result in results:
+                    for result in await run.execute(calls):
                         yield result
-                if schema is not None:
-                    raise OutputError(
-                        f"No answer fit {self.output.__name__} within {self.max_turns} turns",
-                        context={"output": self.output.__name__, "turns": self.max_turns},
-                    )
-                run.output = validate(run.text)
-            except BaseException as error:
-                failure = error
-                raise
-            finally:
-                await ctx.emit(RunEnded(run, failure))
+                    continue
+                try:
+                    run.output = self.answer(run.text)
+                    return
+                except ValidationError as error:
+                    retry = Text(text=f"The answer does not fit the output schema. {error}")
+                    await run.add(Message(role=Role.USER, parts=[retry]))
+            if self.output is not str:
+                raise OutputError(
+                    f"No answer fit {self.output.__name__} within {self.max_turns} turns",
+                    context={"output": self.output.__name__, "turns": self.max_turns},
+                )
+            run.output = self.answer(run.text)

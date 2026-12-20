@@ -60,7 +60,7 @@ async def test_a_tool_runs_with_its_validated_arguments():
 
 
 async def test_a_tool_is_made_from_the_functions_name_docstring_and_parameters():
-    spec = echo.spec()
+    spec = echo.spec
 
     assert spec.name == "echo"
     assert spec.description == "Say the words back."
@@ -70,7 +70,7 @@ async def test_a_tool_is_made_from_the_functions_name_docstring_and_parameters()
 
 
 async def test_a_tools_schema_is_closed_and_has_no_titles():
-    spec = echo.spec()
+    spec = echo.spec
     extra = ToolCall(id="1", name="echo", arguments='{"words": "hi", "loud": true}')
 
     refused = await echo.run(extra)
@@ -95,7 +95,7 @@ async def test_a_tool_takes_the_runs_deps_which_the_model_never_sees():
     result = await greet.run(call, {"user": "Ada"})
 
     assert result == ToolResult(call_id="1", content=[Text(text="Hello, Ada")])
-    assert list(greet.spec().parameters["properties"]) == ["greeting"]
+    assert list(greet.spec.parameters["properties"]) == ["greeting"]
     assert greet.takes_deps and not echo.takes_deps
 
 
@@ -129,7 +129,7 @@ async def test_a_plain_function_runs_in_a_thread_with_the_runs_deps():
     result = await where.run(call, {"user": "Ada"})
 
     assert result == ToolResult(call_id="1", content=[Text(text="Hello, Ada, from a thread")])
-    assert list(where.spec().parameters["properties"]) == ["words"]
+    assert list(where.spec.parameters["properties"]) == ["words"]
 
 
 async def test_a_plain_function_past_its_timeout_comes_back_as_an_error():

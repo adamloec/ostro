@@ -10,7 +10,7 @@ import inspect
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import cached_property, lru_cache, partial
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import BaseModel, ConfigDict, create_model
@@ -52,8 +52,9 @@ class Tool:
     takes_deps: bool = False
     timeout_seconds: float | None = None
 
+    @cached_property
     def spec(self) -> ToolSpec:
-        """Return the tool as a model sees it, its schema written once per parameters model."""
+        """The tool as a model sees it, made once."""
         parameters = self.parameters
         schema = parameters if isinstance(parameters, dict) else PromptSchema.of(parameters)
         return ToolSpec(name=self.name, description=self.description, parameters=schema)

@@ -42,7 +42,7 @@ class Local(BaseDurability[NoConfig]):
     async def specs(self, run: Run[Any]) -> list[ToolSpec]:
         self.steps.append("specs")
         async with AsyncExitStack() as servers:
-            return [tool.spec() for tool in await run.agent.toolbox(servers)]
+            return [tool.spec for tool in await run.agent.toolbox(servers)]
 
     async def load(self, run: Run[Any]) -> list[Message]:
         self.steps.append("load")

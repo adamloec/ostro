@@ -220,6 +220,18 @@ class Message(BaseModel):
         starts = [Chunk(index=index, part=part) for index, part in enumerate(self.parts)]
         return [*starts, Chunk(usage=self.usage, stop=self.stop, model=self.model)]
 
+    def added(self, chunk: Chunk) -> Text | Thinking | None:
+        """Return the text or thinking an absorbed chunk added, as a part of its own.
+
+        It holds what the chunk started its part with and the text it appended, so a reply can
+        be shown as it is written. None for a chunk that added no text or thinking.
+        """
+        opened = chunk.part.text if isinstance(chunk.part, Text | Thinking) else ""
+        if not opened and not chunk.text:
+            return None
+        part = self.parts[chunk.index]
+        return type(part)(text=opened + chunk.text) if isinstance(part, Text | Thinking) else None
+
     def absorb(self, chunk: Chunk) -> None:
         """Apply one streamed chunk to this message, in place.
 
