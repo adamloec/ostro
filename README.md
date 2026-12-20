@@ -98,6 +98,16 @@ until the model answers without calling a tool. A reply's tool calls run concurr
 results go back as one message. Before the last turn `max_turns` allows, the model is told to
 finish, and it may call no tools.
 
+`agent.preview(...)` takes the same arguments and returns the first request a run would send,
+without sending it: the system prompt as every plugin adds to it, the tools, and the
+conversation. Nothing is kept in the store.
+
+```python
+prompt = await agent.preview("Do I need a jacket in Paris?", kernel=kernel)
+print(prompt.messages[0].text)
+print([tool.name for tool in prompt.tools])
+```
+
 ## Tools
 
 `@tool` makes a tool of any function:
@@ -135,6 +145,8 @@ run = await agent.run("Where is order 42?", deps=Shop(...))
 - **Schemas:** schemas are sent without titles and closed to extra arguments. That makes them
   smaller and, on Anthropic, faster to first byte.
 - **Reuse:** a function becomes one tool, made once.
+- **Read only:** `@tool(reads_only=True)` marks a tool that changes nothing, so `Approvals` runs
+  it in every mode. The model never sees the mark.
 
 The full version is in [`examples/03_tools.py`](examples/03_tools.py).
 
@@ -155,7 +167,8 @@ agent = Agent(provider=provider, tools=[forecast, docs, notes])
 A run opens each server, lists its tools and closes it at the end. To keep one connection across
 runs, hold it open with `async with notes:`. Ostro speaks the current protocol (`2026-07-28`) and
 falls back to the `2025-11-25` handshake. It handles paged tool lists and image results. A
-server's error reaches the model like any tool error.
+server's error reaches the model like any tool error. A tool the server marks with
+`readOnlyHint` only reads, as `@tool(reads_only=True)` does.
 
 ## Typed output
 
@@ -342,7 +355,7 @@ The built-in plugins:
 
 | Plugin | From | What it does |
 |---|---|---|
-| `Approvals` | `ostro.plugins.tools` | Reviews each call; a refusal's reason goes back to the model |
+| `Approvals` | `ostro.plugins.tools` | Lets a call run as its mode allows: read, ask or auto |
 | `ResultLimits` | `ostro.plugins.tools` | Cuts a long result to its start, optionally keeping the rest somewhere |
 | `ToolSearch` | `ostro.plugins.tools` | Holds tools back behind a `search_tools` tool until the model finds them |
 | `LoopGuard` | `ostro.plugins.guards` | Refuses a call the run has repeated too often |
@@ -395,7 +408,8 @@ Kernel behavior:
 
 A harness is a plugin that turns any agent into one for a kind of work. `Coding` is the first,
 for working in a repository. It lives in this repository as its own package, `ostro-coding`,
-which `uv sync` installs. Load it beside a workspace:
+which `uv sync` installs. Its prompt is `prompt.md`, its skills are folders in `skills/`, and its
+tools are in `harness.py`, each described by its docstring. Load it beside a workspace:
 
 ```python
 from ostro.plugins.workspaces import LocalWorkspace, LocalWorkspaceConfig
@@ -416,23 +430,42 @@ async with Kernel() as kernel:
 | `edit` | Replaces text that appears exactly once, or every time when asked |
 | `run` | Runs a shell command and reads its exit code and output |
 
-- **Instructions:** every run is told how to work in the repository, then what its `AGENTS.md`
-  says, ahead of the agent's own instructions.
-- **Read only:** `CodingConfig(read_only=True)` offers only `read`, `glob` and `grep`.
-- **Asking first:** `Coding.changing` names the tools that change things, so an `Approvals`
-  review can ask before those and let the rest through.
+- **Instructions:** every run gets the harness's `prompt.md`, then what the repository's
+  `AGENTS.md` says, ahead of the agent's own instructions.
+- **Skills:** `commit`, `fix-a-failing-test`, `review-a-change` and `write-tests`, each read
+  only when the model needs it.
+- **Permissions:** `read`, `glob` and `grep` only read. `Approvals` runs them in every mode and
+  decides about the rest, so the prompt and the tools stay the same whatever is allowed.
 - **Long output:** a command's output past `output_chars` keeps its start and its end, and says
   how much was cut between them.
 - **Paths:** `glob` and `grep` refuse a path outside the repository. `run` is not confined: on a
   `LocalWorkspace` it runs as your user.
 
+### Approval modes
+
+`Approvals` has a mode, which decides what a call to a tool that changes things needs. A tool
+that only reads runs in every mode.
+
+| Mode | A tool that changes things |
+|---|---|
+| `read` | Is refused, and the model reads why |
+| `ask` | Runs once the review approves it. The default |
+| `auto` | Runs |
+
+The mode can change at any moment, even in the middle of a run: the next call uses it. Every
+tool stays listed whatever the mode, so the prompt never changes and the provider's cache keeps
+it.
+
 ```python
+from ostro.plugins.tools import ApprovalMode, Approvals, ApprovalsConfig
+
 async def ask(event: RunTool) -> str | None:
-    if event.call.name in Coding.changing and input(f"Allow {event.call.name}? ") != "y":
+    if input(f"Allow {event.call.name}? ") != "y":
         return "The user declined."
     return None
 
-await kernel.load(Approvals, ApprovalsConfig(review=ask))
+approvals = await kernel.load(Approvals, ApprovalsConfig(review=ask))
+approvals.mode = ApprovalMode.READ
 ```
 
 ## Tracing

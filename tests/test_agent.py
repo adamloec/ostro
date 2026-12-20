@@ -446,6 +446,19 @@ def haiku(tmp_path) -> Skill:
     return Skill.load(folder)
 
 
+async def test_a_preview_is_the_first_request_without_the_model_or_the_store(kernel):
+    kernel.root.on(ListInstructions, ListInstructions.offering("Work in the repo."))
+    provider = Scripted()
+    store = MemoryStore()
+    agent = Agent(provider=provider, instructions="Be kind.", tools=[city_id], store=store)
+
+    prompt = await agent.preview("Hi.", session="ada", kernel=kernel)
+
+    assert [message.text for message in prompt.messages] == ["Work in the repo.\n\nBe kind.", "Hi."]
+    assert [spec.name for spec in prompt.tools] == ["city_id"]
+    assert provider.prompts == [] and store.sessions == {}
+
+
 async def test_an_agent_lists_its_skills_and_reads_one_when_it_needs_to(weather, haiku):
     reading = calling(ToolCall(id="1", name="skill", arguments='{"name": "haiku"}'))
     agent, provider = weather(

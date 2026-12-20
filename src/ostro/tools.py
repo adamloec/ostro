@@ -43,6 +43,8 @@ class Tool:
         function: Called with the validated arguments as keywords.
         takes_deps: Whether ``function`` also takes the run's dependencies, as ``deps``.
         timeout_seconds: How long one call may run before it is stopped. None lets it run.
+        reads_only: Whether it only reads, changing nothing, so ``Approvals`` runs it in any
+            mode.
     """
 
     name: str
@@ -51,22 +53,32 @@ class Tool:
     function: ToolFunction
     takes_deps: bool = False
     timeout_seconds: float | None = None
+    reads_only: bool = False
 
     @cached_property
     def spec(self) -> ToolSpec:
-        """The tool as a model sees it, made once."""
+        """The tool as a model sees it, and whether it only reads, made once."""
         parameters = self.parameters
         schema = parameters if isinstance(parameters, dict) else PromptSchema.of(parameters)
-        return ToolSpec(name=self.name, description=self.description, parameters=schema)
+        return ToolSpec(
+            name=self.name,
+            description=self.description,
+            parameters=schema,
+            reads_only=self.reads_only,
+        )
 
     @staticmethod
     @lru_cache(maxsize=1024)
-    def of(function: ToolFunction | BlockingFunction, timeout_seconds: float | None) -> Tool:
+    def of(
+        function: ToolFunction | BlockingFunction,
+        timeout_seconds: float | None,
+        reads_only: bool = False,
+    ) -> Tool:
         """Return the tool of ``function``, made the first time it is asked for, as ``tool`` says.
 
         A tool follows from its function's signature and docstring alone, and making one builds
-        a pydantic model for its parameters, so the same function and timeout give the same
-        tool. The 1,024 asked for most recently are kept.
+        a pydantic model for its parameters, so the same function, timeout and marking give the
+        same tool. The 1,024 asked for most recently are kept.
         """
         signature = inspect.signature(function).parameters
         fields: dict[str, Any] = {
@@ -87,7 +99,13 @@ class Tool:
             else partial(asyncio.to_thread, function)
         )
         return Tool(
-            function.__name__, description, parameters, calls, "deps" in signature, timeout_seconds,
+            function.__name__,
+            description,
+            parameters,
+            calls,
+            "deps" in signature,
+            timeout_seconds,
+            reads_only,
         )
 
     def arguments(self, raw: str) -> dict[str, Any]:
@@ -135,13 +153,17 @@ class Tool:
 
 @overload
 def tool(
-    function: ToolFunction | BlockingFunction, /, *, timeout_seconds: float | None = None,
+    function: ToolFunction | BlockingFunction,
+    /,
+    *,
+    timeout_seconds: float | None = None,
+    reads_only: bool = False,
 ) -> Tool: ...
 
 
 @overload
 def tool(
-    *, timeout_seconds: float | None = None,
+    *, timeout_seconds: float | None = None, reads_only: bool = False,
 ) -> Callable[[ToolFunction | BlockingFunction], Tool]: ...
 
 
@@ -150,6 +172,7 @@ def tool(
     /,
     *,
     timeout_seconds: float | None = None,
+    reads_only: bool = False,
 ) -> Tool | Callable[[ToolFunction | BlockingFunction], Tool]:
     """Make a tool of a function, used as ``@tool`` or ``@tool(timeout_seconds=30)``.
 
@@ -166,10 +189,14 @@ def tool(
     Args:
         function: The function, when used bare as ``@tool``.
         timeout_seconds: How long one call may run before it is stopped. None lets it run.
+        reads_only: Whether the function only reads, changing nothing. ``Approvals`` runs such
+            a tool in every mode.
     """
     if function is None:
-        return lambda decorated: tool(decorated, timeout_seconds=timeout_seconds)
-    return Tool.of(function, timeout_seconds)
+        return lambda decorated: tool(
+            decorated, timeout_seconds=timeout_seconds, reads_only=reads_only,
+        )
+    return Tool.of(function, timeout_seconds, reads_only)
 
 
 @dataclass(frozen=True)

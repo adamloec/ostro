@@ -2,7 +2,7 @@
 
 import shlex
 from collections.abc import Awaitable, Callable
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Annotated, ClassVar
 
 from pydantic import BaseModel, Field
@@ -10,17 +10,13 @@ from pydantic import BaseModel, Field
 from ostro.agent import ListInstructions
 from ostro.kernel import BasePlugin, Context
 from ostro.plugins.workspaces import BaseWorkspace
+from ostro.skills import ListSkills, Skill
 from ostro.tools import ListTools, Tool
 
 
 class CodingConfig(BaseModel):
-    """How much the coding harness lets an agent do, and how much of a command it reads."""
+    """How long a command may run, and how much of its output the model reads."""
 
-    read_only: bool = Field(
-        default=False,
-        description="Offer only the tools that read: read, glob and grep. Writing, editing and "
-        "running commands are left out.",
-    )
     timeout_seconds: float = Field(
         default=300,
         description="How long a command may run before it is stopped.",
@@ -35,41 +31,34 @@ class CodingConfig(BaseModel):
 class Coding(BasePlugin[CodingConfig]):
     """A coding harness: tools that read, search, change and run what is in a workspace.
 
-    Loaded beside a workspace, it gives every run in the kernel its tools, and its instructions
-    ahead of the agent's own, then the workspace's ``AGENTS.md`` when there is one. Every path
-    is relative to the workspace's root, and glob and grep refuse one that leads outside it.
-    An ``Approvals`` review can ask before the tools named in ``changing``.
+    Loaded beside a workspace, it gives every run in the kernel its tools, its skills, and its
+    prompt ahead of the agent's own instructions, then the workspace's ``AGENTS.md`` when there
+    is one. Every path is relative to the workspace's root, and glob and grep refuse one that
+    leads outside it. read, glob and grep only read, so ``Approvals`` runs them in every mode.
 
     Attributes:
         requires: The workspace its tools act on.
-        working: How it tells a model to work, whatever it may do.
-        changing_work: How it tells a model that may change the repository and run commands.
-        reading_work: How it tells a model that may only read the repository.
-        changing: The names of the tools that change the workspace or run commands.
+        prompt: How it tells a model to work, read once from ``prompt.md``.
+        noting: What opens the repository's ``AGENTS.md`` in the instructions.
+        skills: The skills it ships, read once from ``skills/``.
         found: The most lines glob and grep return.
     """
 
     requires: ClassVar[tuple[type, ...]] = (BaseWorkspace,)
-    working: ClassVar[str] = (
-        "You work in a software repository through tools, and every path is relative to its "
-        "root. Find code with glob and grep, and read files before you change or explain them."
-    )
-    changing_work: ClassVar[str] = (
-        "Change a file with edit, and make a new one with write, keeping to what the task needs. "
-        "Run commands with run, such as the tests, to check your work. When you are done, say "
-        "what you changed and how you checked it."
-    )
-    reading_work: ClassVar[str] = "You may read the repository, but not change it or run commands."
-    changing: ClassVar[frozenset[str]] = frozenset({"write", "edit", "run"})
+    prompt: ClassVar[str] = Path(__file__).with_name("prompt.md").read_text().strip()
+    noting: ClassVar[str] = "The repository's AGENTS.md says:"
+    skills: ClassVar[list[Skill]] = [
+        Skill.load(folder) for folder in sorted(Path(__file__).with_name("skills").iterdir())
+    ]
     found: ClassVar[int] = 200
 
     async def apply(self, ctx: Context, config: CodingConfig) -> None:
-        """Offer the tools and the instructions to every run in the kernel."""
+        """Offer the tools, the skills and the instructions to every run in the kernel."""
         self.workspace = ctx.get(BaseWorkspace)
-        tools = [self.read, self.glob, self.grep]
-        if not config.read_only:
-            tools += [self.write, self.edit, self.run]
-        ctx.on(ListTools, ListTools.offering(*(Tool.of(function, None) for function in tools)))
+        reading = [Tool.of(function, None, True) for function in (self.read, self.glob, self.grep)]
+        changing = [Tool.of(function, None) for function in (self.write, self.edit, self.run)]
+        ctx.on(ListTools, ListTools.offering(*reading, *changing))
+        ctx.on(ListSkills, ListSkills.offering(*self.skills))
         ctx.on(ListInstructions, self.instruct)
 
     async def instruct(
@@ -77,14 +66,12 @@ class Coding(BasePlugin[CodingConfig]):
         event: ListInstructions,
         proceed: Callable[[ListInstructions], Awaitable[list[str]]],
     ) -> list[str]:
-        """List the harness's instructions, then the workspace's AGENTS.md when it has one."""
-        work = self.reading_work if self.config.read_only else self.changing_work
-        told = [f"{self.working} {work}"]
+        """List the harness's prompt, then the workspace's AGENTS.md when it has one."""
         try:
             agents = (await self.workspace.read("AGENTS.md")).decode(errors="replace").strip()
         except FileNotFoundError:
-            return [*told, *await proceed(event)]
-        return [*told, f"The repository's AGENTS.md says:\n\n{agents}", *await proceed(event)]
+            return [self.prompt, *await proceed(event)]
+        return [self.prompt, f"{self.noting}\n\n{agents}", *await proceed(event)]
 
     async def read(
         self,

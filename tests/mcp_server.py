@@ -18,6 +18,7 @@ class Server:
             {
                 "name": "add",
                 "description": "Add two numbers.",
+                "annotations": {"readOnlyHint": True},
                 "inputSchema": {
                     "type": "object",
                     "properties": {"a": {"type": "number"}, "b": {"type": "number"}},

@@ -4,6 +4,7 @@ import pytest
 
 from ostro import Agent
 from ostro.messages import Text, ToolCall, ToolResult
+from ostro.plugins.tools import ApprovalMode, Approvals, ApprovalsConfig
 from ostro.plugins.workspaces import LocalWorkspace, LocalWorkspaceConfig
 from ostro_coding import Coding, CodingConfig
 from tests.scripted import Scripted, answering, calling
@@ -24,9 +25,7 @@ async def repo(kernel, tmp_path):
     return load
 
 
-async def test_every_run_gets_the_tools_and_the_instructions_then_agents_md(
-    kernel, repo, tmp_path,
-):
+async def test_every_run_gets_the_prompt_agents_md_skills_and_tools(kernel, repo, tmp_path):
     (tmp_path / "AGENTS.md").write_text("Run the tests with make test.\n")
     await repo()
     provider = Scripted(replies=[answering("Done.")])
@@ -34,22 +33,33 @@ async def test_every_run_gets_the_tools_and_the_instructions_then_agents_md(
     await Agent(provider=provider, instructions="Be brief.").run("Fix it.", kernel=kernel)
 
     prompt = provider.prompts[0]
-    assert [spec.name for spec in prompt.tools] == ["read", "glob", "grep", "write", "edit", "run"]
-    told = prompt.messages[0].text.split("\n\n")
-    assert told[0] == f"{Coding.working} {Coding.changing_work}"
-    agents = ["The repository's AGENTS.md says:", "Run the tests with make test.", "Be brief."]
-    assert told[1:] == agents
+    briefing = prompt.messages[0].text
+    noted = f"{Coding.noting}\n\nRun the tests with make test."
+    assert briefing.startswith(f"{Coding.prompt}\n\n{noted}\n\nBe brief.\n\nYou have these skills")
+    assert [skill.name for skill in Coding.skills] == [
+        "commit", "fix-a-failing-test", "review-a-change", "write-tests",
+    ]
+    assert all(f"- {skill.name}: {skill.description}" in briefing for skill in Coding.skills)
+    named = [(spec.name, spec.reads_only) for spec in prompt.tools]
+    assert named == [
+        ("read", True), ("glob", True), ("grep", True),
+        ("write", False), ("edit", False), ("run", False), ("skill", True),
+    ]
 
 
-async def test_read_only_offers_only_the_tools_that_read(kernel, repo):
-    await repo(read_only=True)
-    provider = Scripted(replies=[answering("It doubles the sum.")])
+async def test_read_mode_lets_the_harness_read_but_not_change_anything(kernel, repo, tmp_path):
+    await repo()
+    await kernel.load(Approvals, ApprovalsConfig(mode=ApprovalMode.READ))
+    reading = ToolCall(id="1", name="read", arguments='{"path": "src/tax.py"}')
+    writing = ToolCall(id="2", name="write", arguments='{"path": "src/tax.py", "content": ""}')
+    provider = Scripted(replies=[calling(reading, writing), answering("RATE is 0.2.")])
 
-    await Agent(provider=provider).run("What does total do?", kernel=kernel)
+    run = await Agent(provider=provider).run("Empty tax.py.", kernel=kernel)
 
-    prompt = provider.prompts[0]
-    assert [spec.name for spec in prompt.tools] == ["read", "glob", "grep"]
-    assert prompt.messages[0].text == f"{Coding.working} {Coding.reading_work}"
+    read = ToolResult(call_id="1", content=[Text(text="     1\tRATE = 0.2")])
+    refused = ToolResult(call_id="2", content=[Text(text=Approvals.refused)], is_error=True)
+    assert run.added[2].parts == [read, refused]
+    assert (tmp_path / "src" / "tax.py").read_text() == "RATE = 0.2\n"
 
 
 async def test_read_numbers_each_line_and_reads_a_long_file_in_parts(repo, tmp_path):

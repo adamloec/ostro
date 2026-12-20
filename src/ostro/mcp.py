@@ -127,7 +127,10 @@ class BaseServer(BaseModel, ABC):
         return result
 
     async def tools(self) -> list[Tool]:
-        """Return the server's tools, each calling the server when the model uses it."""
+        """Return the server's tools, each calling the server when the model uses it.
+
+        A tool the server annotates with ``readOnlyHint`` only reads.
+        """
         listed: list[dict[str, Any]] = []
         cursor = None
         while True:
@@ -142,6 +145,7 @@ class BaseServer(BaseModel, ABC):
                 entry.get("description", ""),
                 entry.get("inputSchema") or {"type": "object", "properties": {}},
                 partial(self.call, entry["name"]),
+                reads_only=bool((entry.get("annotations") or {}).get("readOnlyHint")),
             )
             for entry in listed
         ]

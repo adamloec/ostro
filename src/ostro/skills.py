@@ -79,7 +79,7 @@ class Skill(BaseModel):
     def tool(skills: Sequence[Skill]) -> Tool:
         """Return the ``skill`` tool, which reads ``skills`` and the files in their folders."""
         description = "Read a skill's instructions, or another file in its folder."
-        return Tool("skill", description, SkillFile, partial(Skill.read, skills))
+        return Tool("skill", description, SkillFile, partial(Skill.read, skills), reads_only=True)
 
     @staticmethod
     async def read(skills: Sequence[Skill], name: str, file: str = "SKILL.md") -> str:

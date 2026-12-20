@@ -56,6 +56,10 @@ class Run[T]:
         context: The kernel scope the run happens in, once it is open.
         parts: What the run yields as it goes.
         output: The final answer as the agent's output type, set when the run is done.
+
+    Raises:
+        ValueError: It has a session but its agent has no store, or both a session and a
+            history, or its agent has a cost budget and no price for its model.
     """
 
     agent: Agent[T] = field(repr=False)
@@ -72,6 +76,13 @@ class Run[T]:
     context: Context = field(init=False, repr=False)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Refuse a run its agent cannot keep or pay for."""
+        if self.session is not None and (self.agent.store is None or self.history):
+            raise ValueError("A session needs an agent with a store, and takes no history")
+        if self.agent.cost_budget_usd is not None and self.agent.provider.price is None:
+            raise ValueError(f"A cost budget needs a price for {self.agent.provider.model}")
 
     def __aiter__(self) -> AsyncIterator[Part]:
         return self.parts
@@ -395,13 +406,40 @@ class Agent[T = str](BaseModel):
             ValueError: A session was given to an agent with no store, or with a history, or
                 the agent has a cost budget and no price for its model.
         """
-        if session is not None and (self.store is None or history):
-            raise ValueError("A session needs an agent with a store, and takes no history")
-        if self.cost_budget_usd is not None and self.provider.price is None:
-            raise ValueError(f"A cost budget needs a price for {self.provider.model}")
         run: Run[T] = Run(self, prompt, list(history), deps, session)
         run.parts = self.loop(run, kernel)
         return run
+
+    async def preview(
+        self,
+        prompt: str,
+        *,
+        history: Sequence[Message] = (),
+        session: str | None = None,
+        deps: Any = None,
+        kernel: Kernel | None = None,
+    ) -> Prompt:
+        """Return the first request a run on ``prompt`` would send the model, without sending it.
+
+        The run starts as a real one does: the kernel's plugins add their instructions, skills
+        and tools, and a session's history loads. Nothing is kept in the store, the model is not
+        called, and the conversation is not compacted. It takes the same arguments as ``stream``.
+
+        Raises:
+            ValueError: A session was given to an agent with no store, or with a history, or
+                the agent has a cost budget and no price for its model.
+        """
+        run: Run[T] = Run(self, prompt, list(history), deps, session)
+        last = self.max_turns == 1
+        async with (
+            nullcontext(kernel) if kernel else Kernel() as host,
+            host.root.scope() as ctx,
+            run.opened(ctx),
+        ):
+            run.added.append(Message(role=Role.USER, parts=[Text(text=prompt)]))
+            if last:
+                run.added.append(Message(role=Role.USER, parts=[Text(text=self.wrapping_up)]))
+            return self.prompt(run, last=last)
 
     async def run(
         self,

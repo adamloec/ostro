@@ -69,7 +69,13 @@ class BaseDurability[C: BaseModel](BasePlugin[C], ABC):
         again on a worker, so it never runs here.
         """
         return [
-            Tool(spec.name, spec.description, spec.parameters, BaseDurability.elsewhere)
+            Tool(
+                spec.name,
+                spec.description,
+                spec.parameters,
+                BaseDurability.elsewhere,
+                reads_only=spec.reads_only,
+            )
             for spec in await self.specs(run)
         ]
 

@@ -83,6 +83,7 @@ async def test_a_server_lists_every_page_of_tools(server):
     tools = await server.tools()
 
     assert [tool.name for tool in tools] == ["add", "fail", "picture"]
+    assert [tool.reads_only for tool in tools] == [True, False, False]
     assert tools[0].spec.parameters["required"] == ["a", "b"]
     assert tools[1].spec.parameters == {"type": "object", "properties": {}}
 

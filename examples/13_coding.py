@@ -3,11 +3,11 @@
     ANTHROPIC_API_KEY=... uv run examples/13_coding.py
 
 Load a workspace and ``Coding`` into the kernel, and every run in it can read, search, edit and
-run what is in the repository. It is told how to work there, then what the repository's
-``AGENTS.md`` says, ahead of the agent's own instructions. This one makes a small repository
-with a failing test in a temporary folder, asks the agent to fix it, and prints each tool call
-as the model makes it. ``CodingConfig(read_only=True)`` offers only the tools that read, and an
-``Approvals`` review can ask before each tool in ``Coding.changing``.
+run what is in the repository. It gets the harness's prompt, then what the repository's
+``AGENTS.md`` says, ahead of the agent's own instructions, and the harness's skills. This one
+makes a small repository with a failing test in a temporary folder, asks the agent to fix it,
+and prints each tool call as the model makes it. ``Approvals`` in read mode would let it read
+but not change anything.
 """
 
 import asyncio

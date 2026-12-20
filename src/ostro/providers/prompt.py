@@ -27,6 +27,11 @@ class ToolSpec(BaseModel):
         default_factory=lambda: {"type": "object", "properties": {}},
         description="The JSON schema of the tool's arguments.",
     )
+    reads_only: bool = Field(
+        default=False,
+        description="Whether the tool only reads, changing nothing. No provider sends it: it "
+        "tells a review, such as Approvals, that a call can run in any mode.",
+    )
 
 
 class Settings(BaseModel):

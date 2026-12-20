@@ -89,6 +89,17 @@ def test_a_function_is_made_into_a_tool_once():
     assert tool(look) is not tool(look, timeout_seconds=5)
 
 
+def test_a_tool_that_only_reads_says_so_beside_its_spec():
+    async def look(city: str) -> str:
+        """Look at a city."""
+        return city
+
+    marked = tool(look, reads_only=True)
+
+    assert marked.reads_only and marked.spec.reads_only
+    assert not tool(look).reads_only
+
+
 async def test_a_tool_takes_the_runs_deps_which_the_model_never_sees():
     call = ToolCall(id="1", name="greet", arguments='{"greeting": "Hello"}')
 
