@@ -14,6 +14,7 @@ from ostro.lib.schema import PromptSchema
 from ostro.mcp import BaseServer
 from ostro.messages import (
     Chunk,
+    Compaction,
     Message,
     Part,
     Role,
@@ -24,7 +25,7 @@ from ostro.messages import (
     Usage,
 )
 from ostro.plugins.durability.base import BaseDurability
-from ostro.providers import BaseProvider, Prompt, Settings
+from ostro.providers import BaseProvider, Capability, Prompt, Settings
 from ostro.skills import Skill
 from ostro.stores import BaseStore
 from ostro.tools import ListTools, RunTool, Tool
@@ -102,14 +103,15 @@ class Run[T]:
     def context_tokens(self) -> int:
         """About how many tokens the next request starts from.
 
-        It is the latest reply's prompt and answer, or after a compaction with no reply since,
-        the summary's length. Tool results added after the latest reply are not counted yet.
+        It is the latest reply's prompt and answer, or after Ostro's own compaction with no reply
+        since, the summary's length. A reply in which the provider compacted counts the
+        compaction's tokens too. Tool results added after the latest reply are not counted yet.
         """
         for message in reversed(self.window):
-            if message.summary and message.usage:
-                return message.usage.output_tokens
             if message.role is Role.ASSISTANT and message.usage:
                 return message.usage.total
+            if message.summary and message.usage:
+                return message.usage.output_tokens
         return 0
 
 
@@ -208,8 +210,10 @@ class Agent[T = str](BaseModel):
     )
     compact_at_tokens: int | None = Field(
         default=None,
-        description="The size, in tokens, at which the conversation is compacted: the model "
-        "sums it up, and later prompts start from the summary. None never compacts.",
+        description="The size, in tokens, at which the conversation is compacted, and later "
+        "prompts start from the summary. A provider that compacts natively does it itself when "
+        "this is at least its compaction_floor; otherwise the model is asked to sum the "
+        "conversation up first. None never compacts.",
     )
     cost_budget_usd: float | None = Field(
         default=None,
@@ -301,12 +305,14 @@ class Agent[T = str](BaseModel):
         through ``RunTool``; their results go back as one message and are yielded in the order
         of the calls. A call to a tool nobody offers comes back as an error the model reads. A
         reply without calls is the answer, validated as ``output``; one that does not fit goes
-        back with the error. Before each request, a conversation past ``compact_at_tokens`` is
-        summed up first, and after each reply a run past ``token_budget`` or ``cost_budget_usd``
-        stops. Each reply's usage carries its cost when the provider has a price. The MCP
-        servers among the tools stay open until the run ends. When the kernel has a
-        ``BaseDurability`` plugin, it runs each reply and each tool call as a durable step,
-        inside whatever wrappers the calls have, and each reply comes back whole.
+        back with the error. A conversation past ``compact_at_tokens`` is compacted by the
+        provider as it replies when it compacts natively, and its compaction is yielded once the
+        reply is whole; otherwise it is summed up before the request. After each reply, a run
+        past ``token_budget`` or ``cost_budget_usd`` stops. Each reply's usage carries its cost
+        when the provider has a price. The MCP servers among the tools stay open until the run
+        ends. When the kernel has a ``BaseDurability`` plugin, it runs each reply and each tool
+        call as a durable step, inside whatever wrappers the calls have, and each reply comes
+        back whole.
 
         Args:
             run: The run to drive. A session's history is loaded into it first. The prompt,
@@ -343,6 +349,11 @@ class Agent[T = str](BaseModel):
             typed = self.output is not str
             schema = PromptSchema.of(self.output) if typed else None
             validate = adapter.validate_python if schema is None else adapter.validate_json
+            native = (
+                self.compact_at_tokens is not None
+                and Capability.COMPACTION in self.provider.capabilities
+                and self.compact_at_tokens >= self.provider.compaction_floor
+            )
             if self.store is not None and run.session is not None:
                 loading = durability.load(run) if durability else self.store.load(run.session)
                 run.history = await loading
@@ -350,7 +361,11 @@ class Agent[T = str](BaseModel):
             for turn in range(self.max_turns):
                 window = run.window
                 size = run.context_tokens
-                if self.compact_at_tokens is not None and size >= self.compact_at_tokens:
+                if (
+                    not native
+                    and self.compact_at_tokens is not None
+                    and size >= self.compact_at_tokens
+                ):
                     asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
                     recap = Message(role=Role.ASSISTANT)
                     summing = Prompt(messages=[*lead, *window, asking], **dict(self.settings))
@@ -371,6 +386,7 @@ class Agent[T = str](BaseModel):
                     tools=specs,
                     use_tools=not last,
                     output=schema,
+                    compact_at_tokens=self.compact_at_tokens if native else None,
                     **dict(self.settings),
                 )
                 reply = Message(role=Role.ASSISTANT)
@@ -382,6 +398,10 @@ class Agent[T = str](BaseModel):
                         yield type(piece)(text=opened + chunk.text)
                 reply.usage = self.provider.charge(reply.usage)
                 await run.add(reply)
+                if reply.summary:
+                    for part in reply.parts:
+                        if isinstance(part, Compaction):
+                            yield part
                 used = run.usage
                 if self.token_budget is not None and used.total > self.token_budget:
                     raise LimitError(

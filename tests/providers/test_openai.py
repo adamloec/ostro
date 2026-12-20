@@ -5,6 +5,7 @@ import os
 import pytest
 
 from ostro.messages import (
+    Compaction,
     Message,
     Part,
     Role,
@@ -141,3 +142,20 @@ async def test_a_reasoning_tool_call_streams_in_and_goes_back_whole(openai, fold
     assert all("item" in part.provider_data["openai"] for part in reply.parts)
     assert answer.stop is StopReason.END_TURN and "city_042" in answer.text
     assert answer.usage is not None and answer.usage.output_tokens > 0
+
+
+def test_compaction_asks_for_a_threshold_and_its_item_goes_back_whole():
+    provider = OpenAI(model="gpt-5.4-nano", api_key="unused")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+    item = {"type": "compaction", "id": "cmp_1", "encrypted_content": "sealed"}
+    reply = Message(role=Role.ASSISTANT)
+    positions: dict[str, int] = {}
+
+    body = provider.body(Prompt(messages=[hello], compact_at_tokens=2_000))
+    for kind in ("response.output_item.added", "response.output_item.done"):
+        for chunk in provider.chunks({"type": kind, "item": item}, positions):
+            reply.absorb(chunk)
+
+    assert body["context_management"] == [{"type": "compaction", "compact_threshold": 2_000}]
+    assert isinstance(reply.parts[0], Compaction) and reply.summary
+    assert provider.items(reply) == [item]

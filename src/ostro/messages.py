@@ -12,7 +12,9 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-type Part = Annotated[Text | File | ToolCall | ToolResult | Thinking, Field(discriminator="kind")]
+type Part = Annotated[
+    Text | File | ToolCall | ToolResult | Thinking | Compaction, Field(discriminator="kind"),
+]
 """Any part of a message, told apart by its ``kind``."""
 
 
@@ -109,6 +111,22 @@ class Thinking(BasePart):
     )
 
 
+class Compaction(BasePart):
+    """A provider's own summary of the conversation before it, which the reply opens with.
+
+    A provider that compacts natively writes it once the prompt passes the agent's
+    ``compact_at_tokens``; it stands in for everything before it on later requests. Only the
+    provider that wrote it reads it back: others leave it out.
+    """
+
+    kind: Literal["compaction"] = "compaction"
+    text: str = Field(
+        default="",
+        description="The summary, or empty when the provider returns it only in an opaque form "
+        "kept in provider_data.",
+    )
+
+
 class Usage(BaseModel):
     """Tokens one model reply used, and what they cost."""
 
@@ -174,7 +192,7 @@ class Message(BaseModel):
     """One message of a transcript.
 
     The usage, stop and model fields are set on an assistant message a model wrote, and usage on
-    a summary too, for the reply that wrote it.
+    a summary too, for the reply that wrote it. A reply that holds a compaction is a summary.
     """
 
     role: Role = Field(description="Who the message is from.")
@@ -206,8 +224,9 @@ class Message(BaseModel):
         """Apply one streamed chunk to this message, in place.
 
         A part in the chunk starts at its index; text and provider data join the part at that
-        index; usage, stop reason and model replace what was there. Folding a stream's chunks
-        in order gives the same message as the complete reply.
+        index; usage, stop reason and model replace what was there. A compaction that holds a
+        summary, readable or opaque, makes the message a summary. Folding a stream's chunks in
+        order gives the same message as the complete reply.
 
         Raises:
             ValueError: The chunk adds text to a part that holds none.
@@ -219,12 +238,16 @@ class Message(BaseModel):
             match part:
                 case ToolCall():
                     part.arguments += chunk.text
-                case Text() | Thinking():
+                case Text() | Thinking() | Compaction():
                     part.text += chunk.text
                 case _ if chunk.text:
                     raise ValueError(f"A {part.kind} part takes no streamed text")
             for provider, data in chunk.provider_data.items():
                 part.provider_data.setdefault(provider, {}).update(data)
+        if chunk.part is not None or chunk.text or chunk.provider_data:
+            part = self.parts[chunk.index]
+            if isinstance(part, Compaction) and (part.text or part.provider_data):
+                self.summary = True
         if chunk.usage is not None:
             self.usage = chunk.usage
         if chunk.stop is not None:

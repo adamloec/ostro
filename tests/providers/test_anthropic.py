@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import (
+    Compaction,
     File,
     Message,
     Role,
@@ -230,3 +231,81 @@ def test_tools_off_keeps_them_and_asks_for_no_call():
 
     assert [tool["name"] for tool in body["tools"]] == ["look"]
     assert body["tool_choice"] == {"type": "none"}
+
+
+def test_compaction_asks_for_the_edit_and_its_block_goes_back_unchanged():
+    provider = Anthropic(model="claude-haiku-5-5", api_key="unused")
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+    compacted = Message(
+        role=Role.ASSISTANT,
+        parts=[
+            Compaction(text="The code is 4417.", provider_data={"anthropic": {"sealed": "x"}}),
+            Text(text="Noted."),
+        ],
+    )
+
+    asked = provider.body(Prompt(messages=[hello], compact_at_tokens=60_000))
+    going_on = provider.body(Prompt(messages=[compacted, hello]))
+
+    trigger = {"type": "input_tokens", "value": 60_000}
+    assert asked["context_management"] == {
+        "edits": [{"type": "compact_20260112", "trigger": trigger}],
+    }
+    assert going_on["messages"][0]["content"][0] == {
+        "type": "compaction", "content": "The code is 4417.", "sealed": "x",
+    }
+    assert going_on["context_management"] == {"edits": [{"type": "compact_20260112"}]}
+
+
+async def test_a_compacting_reply_streams_its_summary_and_bills_every_step(fold):
+    events = [
+        {"type": "message_start", "message": {"model": "claude-haiku-5-5", "usage": {}}},
+        {
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {"type": "compaction", "content": None, "encrypted_content": None},
+        },
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "compaction_delta", "content": "The code is 4417."},
+        },
+        {"type": "content_block_start", "index": 1, "content_block": {"type": "text"}},
+        {
+            "type": "content_block_delta",
+            "index": 1,
+            "delta": {"type": "text_delta", "text": "4417"},
+        },
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn"},
+            "usage": {
+                "input_tokens": 300,
+                "output_tokens": 5,
+                "iterations": [
+                    {"type": "compaction", "input_tokens": 60_000, "output_tokens": 200},
+                    {"type": "message", "input_tokens": 300, "output_tokens": 5},
+                ],
+            },
+        },
+    ]
+    stream = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+    sent: list[httpx2.Request] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        sent.append(request)
+        return httpx2.Response(200, text=stream, headers={"content-type": "text/event-stream"})
+
+    provider = Anthropic(model="claude-haiku-5-5", api_key="unused")
+    provider.open(
+        httpx2.AsyncClient(base_url=provider.base_url, transport=httpx2.MockTransport(answer)),
+    )
+    hello = Message(role=Role.USER, parts=[Text(text="hi")])
+
+    reply = await fold(provider, Prompt(messages=[hello], compact_at_tokens=50_000))
+
+    assert sent[0].headers["anthropic-beta"] == "compact-2026-01-12"
+    assert reply.parts[0] == Compaction(text="The code is 4417.")
+    assert reply.summary and reply.text == "4417"
+    assert reply.usage is not None
+    assert (reply.usage.input_tokens, reply.usage.output_tokens) == (60_300, 205)

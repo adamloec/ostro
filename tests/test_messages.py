@@ -3,6 +3,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from ostro.messages import (
     Chunk,
+    Compaction,
     File,
     Message,
     Role,
@@ -154,3 +155,22 @@ def test_a_messages_text_joins_its_text_parts_only():
     )
 
     assert message.text == "It is sunny."
+
+
+def test_a_reply_that_holds_a_compaction_is_a_summary():
+    reply = Message(role=Role.ASSISTANT)
+
+    reply.absorb(Chunk(index=0, part=Compaction()))
+    started = reply.summary
+    reply.absorb(Chunk(index=0, text="The user asked for the reset code."))
+
+    assert not started and reply.summary
+
+
+def test_a_compaction_that_wrote_nothing_is_no_summary():
+    reply = Message(role=Role.ASSISTANT)
+
+    for chunk in [Chunk(index=0, part=Compaction()), Chunk(index=1, part=Text(text="Hi."))]:
+        reply.absorb(chunk)
+
+    assert not reply.summary

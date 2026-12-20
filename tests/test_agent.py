@@ -6,7 +6,7 @@ looked up before its forecast can be asked for.
 
 import asyncio
 import os
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 import pytest
 from pydantic import BaseModel, Field
@@ -16,6 +16,7 @@ from ostro.kernel import BasePlugin, Context, NoConfig
 from ostro.lib.exceptions import LimitError, OutputError
 from ostro.lib.schema import PromptSchema
 from ostro.messages import (
+    Compaction,
     Message,
     Role,
     StopReason,
@@ -25,9 +26,24 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers import Anthropic, BaseProvider, Effort, OpenAI, Price, Settings
+from ostro.providers import (
+    Anthropic,
+    BaseProvider,
+    Capability,
+    Effort,
+    OpenAI,
+    Price,
+    Settings,
+)
 from ostro.tools import ListTools, RunTool
 from tests.scripted import Scripted, answering, calling
+
+
+class Compacting(Scripted):
+    """A scripted provider that compacts natively from 1,000 tokens up."""
+
+    capabilities: ClassVar[frozenset[Capability]] = frozenset({Capability.COMPACTION})
+    compaction_floor: ClassVar[int] = 1_000
 
 
 @tool
@@ -528,7 +544,9 @@ async def test_an_agent_with_tools_gives_a_typed_answer(recorded, name):
 
 
 @pytest.mark.parametrize("name", ["anthropic", "openai"])
-async def test_a_long_session_compacts_once_and_still_finishes_the_task(recorded, name):
+async def test_below_the_native_floor_ostro_compacts_once_and_still_finishes_the_task(
+    recorded, name,
+):
     if name == "anthropic":
         key = os.environ.get("ANTHROPIC_API_KEY", "replayed")
         provider: BaseProvider = Anthropic(model="claude-opus-5-5", api_key=key)
@@ -540,7 +558,7 @@ async def test_a_long_session_compacts_once_and_still_finishes_the_task(recorded
         provider=provider,
         instructions="Answer with the tools. Look up a city's id before its forecast.",
         tools=[city_id, forecast],
-        compact_at_tokens=5_000,
+        compact_at_tokens=min(5_000, provider.compaction_floor - 1),
     )
     oslo = Message(
         role=Role.ASSISTANT,
@@ -555,3 +573,30 @@ async def test_a_long_session_compacts_once_and_still_finishes_the_task(recorded
     summaries = [message for message in run.added if message.summary]
     assert len(summaries) == 1 and run.added[1] is summaries[0]
     assert "18" in run.text
+
+
+async def test_a_provider_that_compacts_natively_does_it_and_later_prompts_start_there():
+    summing = Compaction(text="Oslo has 3C and rain.")
+    compacted = Message(
+        role=Role.ASSISTANT, parts=[summing, Text(text="Paris has 18C.")], stop=StopReason.END_TURN,
+    )
+    provider = Compacting(replies=[compacted, answering("3C.")])
+    agent = Agent(provider=provider, compact_at_tokens=2_000)
+
+    stream = agent.stream("And Paris?", history=[asking("Oslo?"), answering("3C and rain.")])
+    pieces = [piece async for piece in stream]
+    later = await agent.run("Oslo again?", history=stream.messages)
+
+    assert provider.prompts[0].compact_at_tokens == 2_000
+    assert summing in pieces and stream.added[-1].summary
+    assert provider.prompts[1].messages[0] == stream.added[-1]
+    assert later.text == "3C."
+
+
+async def test_below_the_floor_the_provider_is_not_asked_to_compact():
+    provider = Compacting(replies=[answering("Hi.")])
+    agent = Agent(provider=provider, compact_at_tokens=500)
+
+    await agent.run("Hi.")
+
+    assert provider.prompts[0].compact_at_tokens is None

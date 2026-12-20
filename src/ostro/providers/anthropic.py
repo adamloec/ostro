@@ -13,6 +13,7 @@ from ostro.lib.sse import server_events
 from ostro.messages import (
     BasePart,
     Chunk,
+    Compaction,
     File,
     Role,
     StopReason,
@@ -51,7 +52,10 @@ class Anthropic(BaseProvider):
     ``provider_data["anthropic"]``, so it goes back unchanged on the next request. A thinking
     part from another provider has neither and is left out. System messages at the start of the
     transcript become the ``system`` prompt; later ones stay in place as mid-conversation system
-    messages. A cache point puts ``cache_control`` on the message's last block.
+    messages. A cache point puts ``cache_control`` on the message's last block. Given
+    ``compact_at_tokens``, the API compacts the conversation itself once the prompt passes it
+    (beta ``compact-2026-01-12``): the reply opens with a compaction block, which goes back
+    unchanged on later requests, and the reply's usage counts the compaction's tokens too.
 
     Attributes:
         version: The ``anthropic-version`` the requests are written against.
@@ -61,6 +65,8 @@ class Anthropic(BaseProvider):
         prices: Each Claude model's price, as ``scripts/model_lists.py`` last wrote it.
         capabilities: What it supports, with its reference model, claude-haiku-5-5. Sampling is
             not among them: the API version it writes against refuses it.
+        compaction_floor: The smallest compaction threshold the API takes.
+        compacting: The beta that native compaction needs.
     """
 
     capabilities: ClassVar[frozenset[Capability]] = frozenset(
@@ -70,10 +76,13 @@ class Anthropic(BaseProvider):
             Capability.READABLE_THINKING,
             Capability.STOP_SEQUENCES,
             Capability.PROMPT_CACHE,
+            Capability.COMPACTION,
         },
     )
+    compaction_floor: ClassVar[int] = 50_000
 
     version: ClassVar[str] = "2026-10-21"
+    compacting: ClassVar[str] = "compact-2026-01-12"
     unenforced: ClassVar[frozenset[str]] = frozenset(
         {
             "minimum",
@@ -126,6 +135,8 @@ class Anthropic(BaseProvider):
         """
         headers = {"x-api-key": self.api_key, "anthropic-version": self.version}
         body = self.body(prompt)
+        if "context_management" in body:
+            headers["anthropic-beta"] = self.compacting
         async with self.send("/v1/messages", body, headers) as response:
             positions: dict[int, int] = {}
             usage = Usage()
@@ -221,6 +232,14 @@ class Anthropic(BaseProvider):
             body["stop_sequences"] = prompt.stop_sequences
         if prompt.cache:
             body["cache_control"] = {"type": "ephemeral"}
+        compacted = any(
+            block["type"] == "compaction" for message in messages for block in message["content"]
+        )
+        if prompt.compact_at_tokens is not None or compacted:
+            edit: dict[str, Any] = {"type": "compact_20260112"}
+            if prompt.compact_at_tokens is not None:
+                edit["trigger"] = {"type": "input_tokens", "value": prompt.compact_at_tokens}
+            body["context_management"] = {"edits": [edit]}
         return body
 
     def block(self, part: BasePart) -> dict[str, Any] | None:
@@ -254,6 +273,10 @@ class Anthropic(BaseProvider):
                     "content": [self.block(item) for item in part.content],
                     "is_error": part.is_error,
                 }
+            case Compaction():
+                kept = part.provider_data.get("anthropic", {})
+                if part.text or kept:
+                    return {"type": "compaction", "content": part.text or None, **kept}
             case Thinking():
                 kept = part.provider_data.get("anthropic", {})
                 if "redacted" in kept:
@@ -264,9 +287,15 @@ class Anthropic(BaseProvider):
                     }
         return None
 
-    def part(self, block: dict[str, Any]) -> Text | Thinking | ToolCall | None:
+    def part(self, block: dict[str, Any]) -> Text | Thinking | ToolCall | Compaction | None:
         """Return the message part a streamed content block starts, or None for one it skips."""
         match block["type"]:
+            case "compaction":
+                sealed = block.get("encrypted_content")
+                return Compaction(
+                    text=block.get("content") or "",
+                    provider_data={"anthropic": {"encrypted_content": sealed}} if sealed else {},
+                )
             case "text":
                 return Text(text=block.get("text", ""))
             case "thinking":
@@ -293,11 +322,25 @@ class Anthropic(BaseProvider):
             case "signature_delta":
                 signature = {"anthropic": {"signature": delta["signature"]}}
                 return Chunk(index=index, provider_data=signature)
+            case "compaction_delta":
+                sealed = delta.get("encrypted_content")
+                return Chunk(
+                    index=index,
+                    text=delta.get("content") or "",
+                    provider_data={"anthropic": {"encrypted_content": sealed}} if sealed else {},
+                )
         return Chunk(index=index)
 
     @staticmethod
     def usage(raw: dict[str, Any], previous: Usage) -> Usage:
-        """Return ``previous`` updated with the token counts ``raw`` reports."""
+        """Return ``previous`` updated with the token counts ``raw`` reports.
+
+        When the reply compacted the conversation, ``raw`` counts each step in ``iterations``
+        and only the last at its top level; every step is billed, so they are added up.
+        """
+        if raw.get("iterations"):
+            steps = [Anthropic.usage(step, Usage()) for step in raw["iterations"]]
+            return sum(steps[1:], steps[0])
         return Usage(
             input_tokens=raw.get("input_tokens") or previous.input_tokens,
             output_tokens=raw.get("output_tokens") or previous.output_tokens,

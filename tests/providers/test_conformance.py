@@ -108,6 +108,7 @@ def make(request, recorded) -> Callable[..., BaseProvider]:
         (Capability.SAMPLING, {"temperature": 0.5, "top_p": 0.9}),
         (Capability.STOP_SEQUENCES, {"stop_sequences": ["END"]}),
         (Capability.STRUCTURED_OUTPUT, {"output": Report.model_json_schema()}),
+        (Capability.COMPACTION, {"compact_at_tokens": 60_000}),
     ],
 )
 @pytest.mark.parametrize("name", list(Reference.models))
@@ -221,3 +222,26 @@ async def test_a_stop_sequence_ends_the_reply(make):
 
     assert "6" in run.text and "8" not in run.text
     assert run.added[-1].stop in (StopReason.STOP_SEQUENCE, StopReason.END_TURN)
+
+
+async def test_a_compacted_conversation_still_knows_what_came_before(make):
+    provider = make("compaction", Capability.COMPACTION)
+    floor = provider.compaction_floor
+    log = "\n".join(
+        f"Line {number}: the archive notes that shelf {number % 97} holds box {number * 7 % 1013}."
+        for number in range(floor // 20 + 100)
+    )
+    agent = Agent(provider=provider, compact_at_tokens=floor)
+
+    first = await agent.run(
+        "Remember this for later: the reset code for the X200 router is 4417.\n\n"
+        f"Here is the archive log.\n\n{log}\n\nReply with the single word: noted",
+    )
+    second = await agent.run(
+        "What is the reset code for the X200 router? Reply with the code only.",
+        history=first.messages,
+    )
+
+    assert any(message.summary for message in first.added)
+    assert not any(log in message.text for message in second.window)
+    assert "4417" in second.text

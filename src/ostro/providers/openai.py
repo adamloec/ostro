@@ -12,6 +12,7 @@ from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
 from ostro.messages import (
     Chunk,
+    Compaction,
     File,
     Message,
     Role,
@@ -88,10 +89,13 @@ class OpenAI(BaseProvider):
     output schema is held to strictly when every object in it is closed and requires all its
     fields; otherwise it guides the answer, and the agent validates it. Sampling goes only
     with a request that names no effort, since a reasoning model refuses the two together.
+    Given ``compact_at_tokens``, the API compacts the conversation itself once the prompt
+    passes it: the reply carries an opaque compaction item, kept and sent back like the rest.
 
     Attributes:
         capabilities: What it supports, with its reference model, gpt-5.4-nano. Stop sequences
             are not among them: the Responses API takes none.
+        compaction_floor: The smallest compaction threshold the API takes.
         prices: Each OpenAI model's price, as ``scripts/model_lists.py`` last wrote it.
     """
 
@@ -102,8 +106,10 @@ class OpenAI(BaseProvider):
             Capability.READABLE_THINKING,
             Capability.SAMPLING,
             Capability.PROMPT_CACHE,
+            Capability.COMPACTION,
         },
     )
+    compaction_floor: ClassVar[int] = 1_000
     prices: ClassVar[dict[str, Price]] = Price.table("openai")
 
     name: str = Field(default="openai", description="The provider's name, as its errors report it.")
@@ -146,10 +152,11 @@ class OpenAI(BaseProvider):
             return [Chunk(model=event["response"]["model"])]
         if kind == "response.output_item.added":
             item = event["item"]
-            starts: dict[str, Text | Thinking | ToolCall] = {
+            starts: dict[str, Text | Thinking | ToolCall | Compaction] = {
                 "message": Text(),
                 "reasoning": Thinking(),
                 "function_call": ToolCall(id=item.get("call_id", ""), name=item.get("name", "")),
+                "compaction": Compaction(),
             }
             if item["type"] not in starts:
                 return []
@@ -220,6 +227,9 @@ class OpenAI(BaseProvider):
             body["temperature"] = prompt.temperature
         if prompt.effort is None and prompt.top_p is not None:
             body["top_p"] = prompt.top_p
+        if prompt.compact_at_tokens is not None:
+            threshold = prompt.compact_at_tokens
+            body["context_management"] = [{"type": "compaction", "compact_threshold": threshold}]
         return body
 
     def items(self, message: Message) -> list[dict[str, Any]]:

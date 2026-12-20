@@ -37,6 +37,8 @@ class Capability(StrEnum):
     """It ends a reply at a stop sequence."""
     PROMPT_CACHE = "prompt_cache"
     """A prompt's repeated start is read from a cache, at a lower price, once caching is on."""
+    COMPACTION = "compaction"
+    """It compacts a long conversation itself, past a threshold, and the reply carries it."""
 
 
 class Price(BaseModel):
@@ -102,6 +104,8 @@ class BaseProvider(BaseModel, ABC):
         clients: The shared HTTP clients, by event loop, then by address and timeout. A loop's
             go when the loop does.
         capabilities: What its API does natively. None here; each provider names its own.
+        compaction_floor: The smallest threshold, in tokens, its native compaction takes. Below
+            it, the agent compacts the conversation itself.
         prices: The price of each model the provider knows, by id: none here, and each
             provider's from ``Price.table``.
     """
@@ -109,6 +113,7 @@ class BaseProvider(BaseModel, ABC):
     retryable: ClassVar[frozenset[int]] = frozenset({408, 429, 500, 502, 503, 504, 529})
     prices: ClassVar[dict[str, Price]] = {}
     capabilities: ClassVar[frozenset[Capability]] = frozenset()
+    compaction_floor: ClassVar[int] = 0
     clients: ClassVar[
         WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, float], httpx2.AsyncClient]]
     ] = WeakKeyDictionary()
