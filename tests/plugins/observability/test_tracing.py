@@ -1,16 +1,23 @@
 """Tracing: runs, replies and tool calls become OpenTelemetry spans under one another."""
 
 import json
+import uuid
 
 import pytest
+from opentelemetry import trace
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import SpanContext, StatusCode
+from temporalio.contrib.opentelemetry import OpenTelemetryPlugin, create_tracer_provider
+from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Worker
 
 from ostro import Agent, tool
 from ostro.messages import ToolCall, Usage
+from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.observability import Tracing, TracingConfig
+from tests.plugins.durability.workflows import TracedForecast, weather
 from tests.scripted import Scripted, answering, calling
 
 
@@ -37,6 +44,16 @@ async def traced(kernel, exported):
         return await kernel.load(Tracing, TracingConfig(tracer_provider=provider, content=content))
 
     return load
+
+
+@pytest.fixture(scope="module")
+def replay_safe() -> InMemorySpanExporter:
+    """Set Temporal's replay-safe tracer provider as the global one, exporting to memory."""
+    exported = InMemorySpanExporter()
+    provider = create_tracer_provider()
+    provider.add_span_processor(SimpleSpanProcessor(exported))
+    trace.set_tracer_provider(provider)
+    return exported
 
 
 def named(spans: tuple[ReadableSpan, ...], name: str) -> list[ReadableSpan]:
@@ -149,3 +166,28 @@ async def test_an_agent_run_inside_a_tool_nests_under_the_call(kernel, traced, e
     [called] = named(spans, "execute_tool ask_helper")
     [helping] = named(spans, "invoke_agent helper")
     assert under(helping, called)
+
+
+async def test_a_durable_run_is_traced_once_however_often_it_replays(replay_safe):
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
+    on_worker = weather.model_copy(update={"provider": provider, "store": None})
+    plugins = [OstroPlugin(agent=lambda name, deps: on_worker), OpenTelemetryPlugin()]
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(plugins=plugins) as env,
+        Worker(env.client, task_queue=queue, workflows=[TracedForecast], max_cached_workflows=0),
+    ):
+        await env.client.execute_workflow(
+            TracedForecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+
+    spans = replay_safe.get_finished_spans()
+    [run] = named(spans, "invoke_agent weather")
+    replies = named(spans, "chat test")
+    [looked] = named(spans, "execute_tool city_id")
+    assert len(replies) == 2
+    assert all(under(span, run) for span in replies) and under(looked, run)
+    sent = [prompt.headers["traceparent"].split("-")[2] for prompt in provider.prompts]
+    assert sent == [f"{identity(span).span_id:016x}" for span in replies]

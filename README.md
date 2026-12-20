@@ -407,9 +407,34 @@ invoke_agent forecaster        2325.8 ms  977 in / 194 out  $0.00779
   `propagate=False`.
 - **Setup:** Ostro uses only the OpenTelemetry API. Your application sets up the SDK and the
   exporter, or passes `tracer_provider=`.
-- **Durable runs:** `Tracing` doesn't cover them yet. In a workflow, a replay would trace the
-  run again, and a worker's activities run outside any kernel. Use Temporal's OpenTelemetry
-  interceptor (`temporalio.contrib.opentelemetry`), which traces the workflow and each activity.
+- **Durable runs:** load `Tracing` in the workflow's kernel beside `Temporal`, and give the
+  client Temporal's `OpenTelemetryPlugin` with a tracer provider from its
+  `create_tracer_provider`. Spans made in the workflow then survive replays without repeating.
+  Each reply's and tool call's activity runs under its span:
+
+```python
+from temporalio.contrib.opentelemetry import OpenTelemetryPlugin, create_tracer_provider
+
+provider = create_tracer_provider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+opentelemetry.trace.set_tracer_provider(provider)
+client = await Client.connect("localhost:7233", plugins=[OstroPlugin(...), OpenTelemetryPlugin()])
+
+# in the workflow
+await kernel.load(Temporal)
+await kernel.load(Tracing)
+```
+
+```
+RunWorkflow:Forecast                     2014 ms
+  invoke_agent forecaster                2013 ms
+    chat claude-opus-5-5                 1062 ms
+      RunActivity:ostro.reply            1055 ms
+    execute_tool forecast                   9 ms
+      RunActivity:ostro.tool                0 ms
+    chat claude-opus-5-5                  939 ms
+      RunActivity:ostro.reply             934 ms
+```
 
 ## Durable runs
 
@@ -433,7 +458,7 @@ client = await Client.connect("localhost:7233", plugins=[plugin])
 ```
 
 The activities find the worker's copy of the agent by name, so the API key stays on the worker
-and never enters the workflow's history. `OstroPlugin(publish=...)` streams each reply's chunks
+and never enters the workflow's history. To trace durable runs, see [Tracing](#tracing). `OstroPlugin(publish=...)` streams each reply's chunks
 out as they arrive. See [`examples/11_durable.py`](examples/11_durable.py).
 
 ## Messages

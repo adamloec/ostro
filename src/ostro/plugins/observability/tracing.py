@@ -69,22 +69,28 @@ class Tracing(BasePlugin[TracingConfig]):
     A run or reply that fails records its error, and a tool call that fails sets its span's
     status to error. A run stopped early, its stream closed or its task cancelled, is no error.
 
-    It does not trace a durable run: in the workflow's kernel a replay would trace the run
-    again, and a worker's activities run outside any kernel. Temporal's own OpenTelemetry
-    interceptor traces the workflow and each activity.
+    A reply's span is current while the reply is asked for. In a durable run, that is when
+    its activity is scheduled, so the activity, and the provider's request in it, run under it;
+    a tool call's activity likewise runs under the call's span. To trace a durable run, load it
+    in the workflow's kernel beside ``Temporal``, give the client Temporal's
+    ``OpenTelemetryPlugin``, and make spans with a provider from Temporal's
+    ``create_tracer_provider``, which keeps spans made in a workflow from repeating when the
+    workflow replays.
 
     Attributes:
         scope: The instrumentation scope spans are made under.
+        release: Ostro's version, read once on import, never from inside a workflow.
         stopped: What ends a run early without failing it.
     """
 
     scope: ClassVar[str] = "ostro"
+    release: ClassVar[str] = version("ostro")
     stopped: ClassVar[tuple[type[BaseException], ...]] = (GeneratorExit, asyncio.CancelledError)
 
     async def apply(self, ctx: Context, config: TracingConfig) -> None:
         """Trace every run, reply and tool call in the kernel."""
         provider = config.tracer_provider
-        self.tracer = trace.get_tracer(self.scope, version("ostro"), tracer_provider=provider)
+        self.tracer = trace.get_tracer(self.scope, self.release, tracer_provider=provider)
         self.runs: dict[int, Span] = {}
         ctx.on(RunStarted, self.started)
         ctx.on(RunEnded, self.ended)
@@ -120,7 +126,10 @@ class Tracing(BasePlugin[TracingConfig]):
         event: StreamReply,
         proceed: Callable[[StreamReply], Awaitable[AsyncIterator[Chunk]]],
     ) -> AsyncIterator[Chunk]:
-        """Open a span for the reply, send its context along, and close it after the reply."""
+        """Open a span for the reply, current while it is asked for, and close it after it.
+
+        The span's context goes along with the request, as ``traceparent``.
+        """
         provider = event.run.agent.provider
         span = self.tracer.start_span(
             f"chat {provider.model}",
@@ -134,7 +143,8 @@ class Tracing(BasePlugin[TracingConfig]):
             headers = {**event.prompt.headers, **carrier}
             event = replace(event, prompt=event.prompt.model_copy(update={"headers": headers}))
         try:
-            chunks = await proceed(event)
+            with trace.use_span(span, record_exception=False, set_status_on_exception=False):
+                chunks = await proceed(event)
         except BaseException as error:
             Tracing.failed(span, error)
             span.end()
