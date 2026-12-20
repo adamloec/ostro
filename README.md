@@ -1,3 +1,495 @@
 # Ostro
 
-An agent framework in which everything is a plugin.
+An agent framework built to get the most out of models: fast, accurate, on any provider, and
+plugin-based throughout.
+
+- **Fast.** A run spends 0.2–5 ms of its own time, about 20–30× less than pydantic-ai on the same
+  tasks. It sends its first request in under a millisecond.
+- **Accurate.** What each model is sent is tuned against measured pass rates, including the wording
+  of a tool error and how a reply goes back.
+- **Any provider.** Anthropic, OpenAI and any OpenAI-compatible server, over raw HTTP with no vendor
+  SDK. Each provider declares what it does natively, and Ostro fills the gaps.
+- **Plugins.** Approvals, guards, tool search, effort tuning and durability are all plugins in a
+  kernel, and your own work the same way.
+
+```python
+import asyncio, os
+from ostro import Agent, tool
+from ostro.providers import Anthropic
+
+@tool
+async def forecast(city: str) -> str:
+    """Get today's forecast for a city."""
+    return "18C and sunny"
+
+agent = Agent(
+    provider=Anthropic(model="claude-opus-5-5", api_key=os.environ["ANTHROPIC_API_KEY"]),
+    tools=[forecast],
+)
+print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
+```
+
+## Contents
+
+- [Install](#install)
+- [Agents and runs](#agents-and-runs)
+- [Tools](#tools)
+- [MCP servers](#mcp-servers)
+- [Typed output](#typed-output)
+- [Conversations and sessions](#conversations-and-sessions)
+- [Providers](#providers)
+- [Settings](#settings)
+- [Limits, cost and compaction](#limits-cost-and-compaction)
+- [Skills](#skills)
+- [Plugins](#plugins)
+- [Durable runs](#durable-runs)
+- [Messages](#messages)
+- [Errors](#errors)
+- [Benchmarks](#benchmarks)
+- [Examples](#examples)
+- [Development](#development)
+
+## Install
+
+Ostro needs Python 3.15. It is not on PyPI yet, so install it from GitHub:
+
+```bash
+uv add "ostro @ git+https://github.com/adamloec/ostro"
+uv add "ostro[temporal] @ git+https://github.com/adamloec/ostro"   # with durable runs
+```
+
+It depends only on `httpx2` and `pydantic`.
+
+## Agents and runs
+
+An `Agent` is a provider, the instructions, the tools, and the loop. It keeps no state between
+runs.
+
+```python
+agent = Agent(provider=provider, instructions="Answer briefly.", tools=[forecast])
+
+run = await agent.run("Do I need a jacket in Paris?")
+run.text       # the answer
+run.output     # the answer as the agent's output type (str unless you set one)
+run.added      # every message this run added: the prompt, replies, tool results
+run.messages   # the whole conversation, to go on from
+run.usage      # tokens, and cost in dollars when the model's price is known
+```
+
+`agent.stream(...)` starts the same run and yields what happens as it happens. Text and thinking
+arrive in pieces. A tool call arrives whole, followed by its result.
+
+```python
+from ostro.messages import Text, ToolCall
+
+stream = agent.stream("Do I need a jacket in Paris?")
+async for piece in stream:
+    match piece:
+        case Text():
+            print(piece.text, end="")
+        case ToolCall():
+            print(f"[{piece.name}({piece.arguments})]")
+```
+
+Both take `history=`, `session=`, `deps=` and `kernel=`, each described below. The loop runs
+until the model answers without calling a tool. A reply's tool calls run concurrently, and their
+results go back as one message. Before the last turn `max_turns` allows, the model is told to
+finish, and it may call no tools.
+
+## Tools
+
+`@tool` makes a tool of any function:
+- The function's name names the tool.
+- Its docstring describes the tool to the model.
+- Its annotated parameters are the arguments, validated before it runs.
+
+```python
+from typing import Annotated
+from pydantic import Field
+
+@tool(timeout_seconds=10)
+async def order_status(
+    order: Annotated[str, Field(description="The order's id, such as ORD-0042.")],
+    deps: Shop,
+) -> str:
+    """Get an order's status."""
+    if order not in deps.orders:
+        raise ValueError(f"No order {order!r}. An id is ORD- and four digits: 42 is ORD-0042.")
+    return deps.orders[order]
+
+@tool
+def shipping_days(country: str) -> str:
+    """A plain function runs in a thread, so a blocking call holds up nothing."""
+    ...
+
+run = await agent.run("Where is order 42?", deps=Shop(...))
+```
+
+- **`deps`:** a parameter named `deps` receives what the run was given, such as a database or the
+  signed-in user. It is not shown to the model.
+- **Errors:** an error a tool raises goes back to the model as `TypeName: message`, so it can fix
+  its call. In measured runs on GPT-5.4 nano, this wording got far more calls fixed than a JSON
+  error object.
+- **Schemas:** schemas are sent without titles and closed to extra arguments. That makes them
+  smaller and, on Anthropic, faster to first byte.
+- **Reuse:** a function becomes one tool, made once.
+
+The full version is in [`examples/03_tools.py`](examples/03_tools.py).
+
+## MCP servers
+
+An MCP server goes in the same `tools` list as your functions. A tool is a tool wherever it comes
+from.
+
+```python
+from ostro.mcp import HttpServer, StdioServer
+
+docs = HttpServer(url="https://example.com/mcp", headers={"authorization": "Bearer ..."})
+notes = StdioServer(command=["python", "notes_server.py"])
+
+agent = Agent(provider=provider, tools=[forecast, docs, notes])
+```
+
+A run opens each server, lists its tools and closes it at the end. To keep one connection across
+runs, hold it open with `async with notes:`. Ostro speaks the current protocol (`2026-07-28`) and
+falls back to the `2025-11-25` handshake. It handles paged tool lists and image results. A
+server's error reaches the model like any tool error.
+
+## Typed output
+
+```python
+from pydantic import BaseModel
+
+class Invoice(BaseModel):
+    vendor: str
+    total_usd: float
+
+agent = Agent[Invoice](provider=provider, output=Invoice)
+run = await agent.run("ACME Supplies, due $57.50")
+run.output.total_usd   # 57.5
+```
+
+A provider with native structured output is held to the schema. Every answer is validated, and
+one that does not fit goes back to the model with the error until it does, within `max_turns`.
+If it never fits, the run raises `OutputError`.
+
+## Conversations and sessions
+
+To go on from an earlier run, pass its messages:
+
+```python
+first = await agent.run("My name is Ada.")
+second = await agent.run("What is my name?", history=first.messages)
+```
+
+Or give the agent a store and each run a session. The run loads the session and keeps each
+message the moment it completes:
+
+```python
+from ostro import FileStore, MemoryStore
+
+agent = Agent(provider=provider, store=FileStore(directory=Path("sessions")))
+await agent.run("Remember: my favorite color is green.", session="ada")
+await agent.run("What is my favorite color?", session="ada")
+```
+
+`FileStore` writes one JSON Lines file per session and only ever appends to it. `MemoryStore`
+keeps sessions in memory. A store of your own subclasses `BaseStore` with `load` and `append`.
+
+## Providers
+
+A provider holds its model and its API key. Ostro never reads a key from the environment: you
+pass it.
+
+```python
+from ostro.providers import Anthropic, OpenAI, OpenAIChat
+
+Anthropic(model="claude-opus-5-5", api_key=...)
+OpenAI(model="gpt-6-luna", api_key=...)                    # the Responses API, stateless
+OpenAIChat(model="llama3.3", api_key="unused", base_url="http://localhost:11434/v1")
+```
+
+- **`Anthropic`** is the Messages API.
+- **`OpenAI`** is the Responses API, run statelessly (`store: false`). Each output item OpenAI
+  streams, encrypted reasoning included, goes back unchanged.
+- **`OpenAIChat`** is Chat Completions, which most other servers copy. Point its `base_url` at
+  Ollama, vLLM, OpenRouter or a gateway.
+
+Providers made for the same address share one HTTP client per event loop, so a provider made for
+each run opens no connection of its own. `provider.open(client)` gives one a client of your own.
+Transient failures (408, 429, 5xx, 529 and network errors) are retried, honoring `retry-after`.
+
+Each provider lists what its API does natively. A setting goes only to a provider that lists its
+capability; otherwise it is left out, and Ostro's own fallback does the work where one exists.
+Each provider is listed for its reference model:
+
+| Capability | Anthropic | OpenAI | OpenAIChat |
+|---|---|---|---|
+| `structured_output` | yes | yes | yes |
+| `effort` | yes | yes | |
+| `readable_thinking` | yes | yes | |
+| `sampling` | | yes | yes |
+| `stop_sequences` | yes | | yes |
+| `prompt_cache` | yes | yes | yes |
+| `compaction` | yes | yes | |
+
+A conformance suite (`tests/providers/test_conformance.py`) runs every provider through the same
+recorded tests. A new provider is ready when it passes them.
+
+## Settings
+
+`Settings` shape each reply:
+
+```python
+from ostro.providers import Effort, Settings
+
+agent = Agent(
+    provider=provider,
+    settings=Settings(effort=Effort.HIGH, show_thinking=True, cache=True, max_tokens=8_000),
+)
+```
+
+| Setting | What it does | Needs |
+|---|---|---|
+| `max_tokens` | The longest reply | |
+| `effort` | `low` … `max`: how hard the model works | `effort` |
+| `temperature`, `top_p` | Sampling | `sampling` |
+| `show_thinking` | Readable thinking, or a summary of it | `readable_thinking` |
+| `stop_sequences` | Text that ends a reply | `stop_sequences` |
+| `cache` | Cache each prompt, so the next request reads what it repeats | `prompt_cache` |
+
+## Limits, cost and compaction
+
+```python
+agent = Agent(
+    provider=provider,
+    max_turns=50,              # the most replies a run asks for
+    token_budget=200_000,      # a run past it raises LimitError
+    cost_budget_usd=1.00,      # likewise, in dollars
+    compact_at_tokens=150_000, # compact a long conversation past this size
+)
+```
+
+- **Cost:** each reply's usage carries its cost, from a price table built from OpenRouter's public
+  model list (`scripts/model_lists.py`). It counts cache reads and writes and long-prompt rates.
+  Pass `price=` to a provider for a model the table lacks.
+- **Native compaction:** `compact_at_tokens` uses the provider's own compaction when it lists
+  `compaction` and the threshold is at least its `compaction_floor`: 50,000 tokens on Anthropic,
+  1,000 on OpenAI. The reply then opens with a `Compaction` part, Anthropic's readable summary or
+  OpenAI's opaque item, and later requests start from it.
+- **Ostro's own compaction:** anywhere else, Ostro asks the model to sum the conversation up and
+  continues from that summary.
+- **History:** either way, the whole history stays in `run.messages`, and requests send only what
+  follows the latest summary.
+
+## Skills
+
+A skill is a folder whose `SKILL.md` frontmatter names it and says when to use it. The model sees
+each skill's name and description, and reads the skill and any other file in its folder only when
+a task calls for it.
+
+```markdown
+---
+name: release-notes
+description: Write release notes from a list of changes. Use when asked for release notes.
+---
+Write the notes in this shape ...
+```
+
+```python
+from ostro import Skill
+
+agent = Agent(provider=provider, skills=[Skill.load("skills/release-notes")])
+```
+
+## Plugins
+
+A `Kernel` holds plugins, and a run given the kernel applies every one. A plugin registers
+handlers on the events a run emits, and wraps them the way middleware does:
+
+| Event | When | A wrapper can |
+|---|---|---|
+| `StreamReply` | each model reply | change the prompt, watch or replace the reply |
+| `RunTool` | each tool call | refuse it, change it, change its result |
+| `ListTools` | once per run | offer tools, hide tools |
+
+```python
+from ostro.kernel import Kernel
+from ostro.plugins.guards import LoopGuard
+from ostro.plugins.tools import Approvals, ApprovalsConfig
+from ostro.tools import RunTool
+
+async def on_call_only(event: RunTool) -> str | None:
+    if event.call.name == "restart" and event.run.deps != "on-call":
+        return "Only the engineer on call may restart a service."
+    return None
+
+async with Kernel() as kernel:
+    await kernel.load(Approvals, ApprovalsConfig(review=on_call_only))
+    await kernel.load(LoopGuard)
+    run = await agent.run("Restart billing.", deps="intern", kernel=kernel)
+```
+
+The built-in plugins:
+
+| Plugin | From | What it does |
+|---|---|---|
+| `Approvals` | `ostro.plugins.tools` | Reviews each call; a refusal's reason goes back to the model |
+| `ResultLimits` | `ostro.plugins.tools` | Cuts a long result to its start, optionally keeping the rest somewhere |
+| `ToolSearch` | `ostro.plugins.tools` | Holds tools back behind a `search_tools` tool until the model finds them |
+| `LoopGuard` | `ostro.plugins.guards` | Refuses a call the run has repeated too often |
+| `InjectionScreen` | `ostro.plugins.guards` | A judge model screens results of chosen tools and withholds planted instructions |
+| `AdaptiveEffort` | `ostro.plugins.tuning` | High effort to plan, low after clean tool results, higher again after a failure |
+| `InheritedHistory` | `ostro.plugins.context` | Tells the model when earlier replies came from other models |
+| `Temporal` | `ostro.plugins.durability.temporal` | Makes each reply and tool call a durable activity |
+
+A plugin of your own is a class with an `apply` method:
+
+```python
+from ostro.kernel import BasePlugin, Context, NoConfig
+
+class Timing(BasePlugin[NoConfig]):
+    async def apply(self, ctx: Context, config: NoConfig) -> None:
+        ctx.on(RunTool, self.timed)
+
+    async def timed(self, event: RunTool, proceed) -> ToolResult:
+        started = time.perf_counter()
+        result = await proceed(event)
+        print(event.call.name, time.perf_counter() - started)
+        return result
+```
+
+Kernel behavior:
+- **Configuration:** a plugin's config is a pydantic model.
+- **Services:** plugins share services through `ctx.provide` and `ctx.get`, and declare them in
+  `requires` and `provides`. The kernel starts plugins in dependency order and refuses cycles.
+- **Reload:** `kernel.reload(plugin)` re-imports an edited plugin and swaps it in without a
+  restart. If the edit fails to start, the previous version runs again.
+
+## Durable runs
+
+With the `temporal` extra, run the agent inside a Temporal workflow, in a kernel with the
+`Temporal` plugin. Each model reply, each tool call, the tool listing and each session write
+becomes an activity. Activities are retried on failure and never run twice once they finish, so
+a worker restarted mid-run picks up where it stopped.
+
+```python
+@workflow.defn
+class Forecast:
+    @workflow.run
+    async def run(self, prompt: str) -> str:
+        async with Kernel() as kernel:
+            await kernel.load(Temporal)
+            run = await forecaster().run(prompt, kernel=kernel)
+        return run.text
+
+plugin = OstroPlugin(agent=lambda name, deps: worker_agent)
+client = await Client.connect("localhost:7233", plugins=[plugin])
+```
+
+The activities find the worker's copy of the agent by name, so the API key stays on the worker
+and never enters the workflow's history. `OstroPlugin(publish=...)` streams each reply's chunks
+out as they arrive. See [`examples/11_durable.py`](examples/11_durable.py).
+
+## Messages
+
+A transcript is a list of `Message`, each with a role and typed parts. Every provider translates
+to and from this one format:
+
+| Part | Holds |
+|---|---|
+| `Text` | text |
+| `File` | an image, PDF or other file, inline or by URL |
+| `ToolCall` | a call the model made: id, name, arguments as JSON text |
+| `ToolResult` | what a tool returned, and whether it failed |
+| `Thinking` | the model's reasoning, or an opaque form of it |
+| `Compaction` | a provider's own summary of the conversation before it |
+
+A part keeps what a provider needs back on a later request, such as a thinking signature, in
+`provider_data`. A streamed reply arrives as `Chunk`s that `Message.absorb` folds into the same
+message a complete reply would be. Messages are pydantic models and round-trip through JSON.
+
+## Errors
+
+Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions`) and carries a
+`context` dict:
+
+| Error | When |
+|---|---|
+| `ProviderError` | the API refused the request after retries, or broke off a reply |
+| `OutputError` | no answer fit the output type within `max_turns` |
+| `LimitError` | a run went past `token_budget` or `cost_budget_usd` |
+| `MCPError` | an MCP server refused or failed |
+
+## Benchmarks
+
+`benchmarks/` compares Ostro with other frameworks on the same tasks, tools, prompts and model,
+each framework run the way its own documentation runs it:
+- **Live runs** go against the real APIs.
+- **Overhead runs** replay recorded replies with no network, to measure each framework's own time.
+
+There are 87 tasks in 9 suites: basics, tool selection, chains, parallel calls, structured
+output, error recovery, long memory, large results and long streaming replies. Measured against
+pydantic-ai 2.83, both on its defaults and tuned to match what Ostro does by default:
+
+| | Ostro | pydantic-ai tuned | pydantic-ai defaults |
+|---|---|---|---|
+| Passed, Claude Haiku 5.5 | 100% | 99.6% | 99.6% |
+| Passed, GPT-5.4 nano | 96.9% | 94.6% | 92.3% |
+| Live run time vs Ostro, nano | 1.00× | 1.04× | 1.76× |
+| Own time per run | 0.2–5 ms | 4–150 ms | 4–152 ms |
+| First request sent after | 0.6–0.8 ms | 20–23 ms | 22–25 ms |
+| Runs/s, 1,000 at once (Claude) | 335 | 26 | 26 |
+
+On a single live run, the network and the model take most of the time, so Ostro is about 3–4%
+faster than tuned pydantic-ai. The difference grows under load. Results are kept in
+`benchmarks/results/`. To run the benchmarks:
+
+```bash
+uv run --group bench python -m benchmarks live --model anthropic:claude-haiku-5-5 \
+    --model openai:gpt-5.4-nano --rounds 3
+uv run --group bench python -m benchmarks overhead --model anthropic:claude-haiku-5-5
+```
+
+To add a framework, write an adapter in `benchmarks/frameworks/`.
+
+## Examples
+
+Each example runs on its own, with the API key it names in the environment:
+
+| Example | Shows |
+|---|---|
+| [`01_hello.py`](examples/01_hello.py) | An agent, a run, its usage and cost |
+| [`02_streaming.py`](examples/02_streaming.py) | Text, tool calls and results as they happen |
+| [`03_tools.py`](examples/03_tools.py) | Async and plain tools, `deps`, timeouts, an error the model fixes |
+| [`04_typed_output.py`](examples/04_typed_output.py) | A pydantic model as the answer |
+| [`05_conversations.py`](examples/05_conversations.py) | History, and sessions in a `FileStore` |
+| [`06_settings_and_limits.py`](examples/06_settings_and_limits.py) | Effort, thinking, caching, budgets, compaction |
+| [`07_providers.py`](examples/07_providers.py) | One agent on Anthropic, OpenAI and Chat Completions |
+| [`08_mcp.py`](examples/08_mcp.py) | An MCP server beside your own tools |
+| [`09_skills.py`](examples/09_skills.py) | A skill the model reads when it needs it |
+| [`10_plugins.py`](examples/10_plugins.py) | Approvals, limits, a loop guard, and a plugin of your own |
+| [`11_durable.py`](examples/11_durable.py) | A durable run on Temporal |
+
+```bash
+ANTHROPIC_API_KEY=... uv run examples/01_hello.py
+```
+
+## Development
+
+```bash
+uv sync --group dev
+uv run pytest            # offline: model calls replay from recorded cassettes
+uv run ruff check
+```
+
+Tests that call a model replay exchanges recorded in `cassettes/` folders. A replay fails when a
+request differs from the recorded one. To record again against the real APIs:
+
+```bash
+OSTRO_RECORD=1 ANTHROPIC_API_KEY=... OPENAI_API_KEY=... uv run pytest tests/providers
+```
+
+## License
+
+MIT.

@@ -1,4 +1,4 @@
-"""Ostro, an agent framework in which everything is a plugin."""
+"""Ostro, an agent framework built to get the most out of models."""
 
 from ostro.agent import Agent, Run
 from ostro.skills import Skill

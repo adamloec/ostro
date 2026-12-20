@@ -1,7 +1,7 @@
 [project]
 name = "ostro"
 version = "0.0.1"
-description = "An agent framework in which everything is a plugin."
+description = "An agent framework built to get the most out of models: fast, accurate, any provider."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
