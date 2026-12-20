@@ -1,0 +1,1536 @@
+[
+  {
+    "request": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Summarize order ORD-0047."
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Answer the user's question with the tools. Never ask the user for anything."
+        }
+      ],
+      "tools": [
+        {
+          "name": "city_id",
+          "description": "Find a city's id by its name. The weather, sunrise, hotel and flight tools take it.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "forecast",
+          "description": "Get today's forecast for a city, by the id city_id returns. Temperatures are Celsius.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "air_quality",
+          "description": "Get a city's air quality index, by the id city_id returns.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "sunrise",
+          "description": "Get tomorrow's sunrise in a city, local time, by the id city_id returns.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "hotel_rate",
+          "description": "Get the average hotel rate in a city, in EUR a night, by the id city_id returns.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "company_ticker",
+          "description": "Find a company's stock ticker by its name.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "company": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "company"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "stock_price",
+          "description": "Get a stock's latest share price in USD, by its ticker.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "ticker": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ticker"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "exchange_rate",
+          "description": "Get how many units of the quote currency one unit of the base buys, by ISO code.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "base",
+              "quote"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "find_customer",
+          "description": "Find a customer's id by their email address.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "email"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "customer_orders",
+          "description": "List a customer's orders and when each was placed, by the customer's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "customer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "customer"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "order_details",
+          "description": "Get an order's items, total and status, by its id, such as ORD-0042.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "order": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "order"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "shipment",
+          "description": "Get an order's shipment tracking id, by the order's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "order": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "order"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "tracking_status",
+          "description": "Get where a shipment is and when it arrives, by its tracking id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "tracking": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tracking"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "refund_policy",
+          "description": "Get the refund policy of a product category, such as electronics.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "category"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "list_warehouses",
+          "description": "List every warehouse's id and city.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "sku_for",
+          "description": "Find a product's SKU by its name, such as headphones.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "product": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "product"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "stock_level",
+          "description": "Get how many units of a SKU one warehouse holds, by the warehouse id and the SKU.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "warehouse": {
+                "type": "string"
+              },
+              "sku": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "warehouse",
+              "sku"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "employee_id",
+          "description": "Find an employee's id by their full name.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "manager_of",
+          "description": "Get the id of an employee's manager, by the employee's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "employee": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "employee"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "team_of",
+          "description": "Get an employee's team, by the employee's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "employee": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "employee"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "employee_email",
+          "description": "Get an employee's email address, by the employee's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "employee": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "employee"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "employee_name",
+          "description": "Get an employee's full name, by the employee's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "employee": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "employee"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "events_on",
+          "description": "List the events on a day of the user's calendar. The date is YYYY-MM-DD.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "convert",
+          "description": "Convert a value between units: km and mi, c and f, kg and lb.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "unit",
+              "to"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "translate",
+          "description": "Translate a short phrase into a language, such as Spanish.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "language"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "flights",
+          "description": "List the flights between two cities, by the ids city_id returns.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "origin": {
+                "type": "string"
+              },
+              "destination": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "origin",
+              "destination"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "flight_fare",
+          "description": "Get a flight's fare in USD, by its flight id, such as FL-301.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "flight": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "flight"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "search_docs",
+          "description": "Search the company's documents, and list the ids and titles of those that match.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "read_doc",
+          "description": "Read a document in full, by its id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "document": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "document"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "lottery_numbers",
+          "description": "Get this week's winning lottery numbers.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "horoscope",
+          "description": "Get today's horoscope for a star sign.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "sign": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sign"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "recipe_search",
+          "description": "Find recipes for a dish.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "dish": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dish"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "movie_times",
+          "description": "List tonight's movie showtimes in a city.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "parking_spots",
+          "description": "Count the free parking spots downtown in a city.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "dog_breed",
+          "description": "Describe a dog breed.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "breed": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "breed"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "pizza_menu",
+          "description": "Get the office pizza place's menu.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "bus_schedule",
+          "description": "Get the next buses at a stop.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "stop": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stop"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "news_headlines",
+          "description": "Get today's headlines on a topic.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "topic": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "topic"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "sports_score",
+          "description": "Get a team's latest score.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "team": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "team"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        }
+      ],
+      "output_config": {
+        "format": {
+          "type": "json_schema",
+          "schema": {
+            "$defs": {
+              "Line": {
+                "description": "One line of an order.",
+                "properties": {
+                  "sku": {
+                    "description": "The product's SKU, such as SKU-1001.",
+                    "type": "string"
+                  },
+                  "quantity": {
+                    "description": "How many units.",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "sku",
+                  "quantity"
+                ],
+                "type": "object",
+                "additionalProperties": false
+              }
+            },
+            "description": "An order's lines and total.",
+            "properties": {
+              "order": {
+                "description": "The order's id, such as ORD-0042.",
+                "type": "string"
+              },
+              "lines": {
+                "description": "Each line of the order, in the order listed.",
+                "items": {
+                  "$ref": "#/$defs/Line"
+                },
+                "type": "array"
+              },
+              "total": {
+                "description": "The total, in USD.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "order",
+              "lines",
+              "total"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          }
+        }
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      }
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiCTRwZvGWPnDWWS2YJUp\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":4,\"cache_creation_input_tokens\":4424,\"cache_read_input_tokens\":0,\"cache_creation\":{\"ephemeral_5m_input_tokens\":4424,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":2,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}      }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"}         }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}              }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSuwYKEAgkGAI4AUIIdGhpbmtpbmcSDOlZ6gC/kiE3Jsi9OBoMV4obkpWFkygvBtZ8IjCkHI0USPcURqbIyepY+vhG6BHqRReoEj+9uoi6u5VUe6dEXWhnZhQoobr5SKe+afEq2AVH7p2ph9v7uqW+qSVE+Ws8qo8wzMfp2YUN28LMKPom9EQaROuc03rDhXopyqnuaZGKGjP/aTEnohNIkOklWGJGAMkbDjqGM7y1vTeww4M0Cq5n8eDzZUgVrgFcDOocGukAZ5yCZ1B5jIDvO2855/wZtWWlyMka9tuav7aI0HmdviO8ys4Av1whcEgSw9Vg9QgiuRLX1a2jVwDDc9++a8DLtVnrZBRcUf3rRcZMZ97hy+SwRs+GudHgDHTSKtVAtQV3QWCNtcn6CjXIQH4toyEFBHC3626BRkkK5xN35wSL+89XbjYttcHMfXQzZUQP7tusWdeq04LZoLJmtGkzLxrUrk/d+lROUthanOVj5n3XAWPOk2HlD2ofrpBnbBWzCIj/kaxUDfUQwUgkVasz2UJJQFaj8LVkRBKOx0k32F5eEIEWh251tzHuq3CN5YxVaVurbJSYh5bqE2lZvHxpEKy7Urr4/PvnKpRtB17egPigFH7n4rnqyMMuZpItyBx/Qp9uMMcp5/xV9goIN5DBPXTtUfFREW8sXqoqN2raIRxtmgw75h5mgWgU2fO0AAUkKTIAIsnnKsVM4GDbuHCdBynGI7ixyAjZn9HwreV3M9Oom+sEGGMcADQpcQfxnj9lbfmnPcQIHamQBmOix9lMClriZZmT5p/xCbmxq3dKISVLMo0X9gGmp62oBTDwiFy0FrUUSm3kw/xvcswR4nTxkaMgzg49jthOyBs2XfeMox5Ul4722D7YAHC40qqILbKZN+2kPMcqtTGiD54bpDDsa7zWNb8aTFHk1aPFGsIFVnfO04xXfrIZK/UPTBJn8eITl3SF7SQ+QaM8tnP8B7e1ww7Hwli0BF9zgWV9iXk+rhCwkJenUUxjT9+i8bci8wr3u3UqBX0GZaW/7WRfPQSi/ij5uFbJHo9kjkZDykzGDEPFKgzHgd3brB3Tb2FrKG2qUI2R6xmfgjc4HBgB\"} }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0    }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_01Fd4SxTVQQFVh2Mebvv9JnV\",\"name\":\"order_details\",\"input\":{},\"caller\":{\"type\":\"direct\"}}  }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}         }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"order\\\": \\\"ORD-0047\"}            }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"}\"}         }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1              }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":4,\"cache_creation_input_tokens\":4424,\"cache_read_input_tokens\":0,\"output_tokens\":120,\"output_tokens_details\":{\"thinking_tokens\":67}}             }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+  },
+  {
+    "request": {
+      "model": "claude-haiku-5-5",
+      "max_tokens": 64000,
+      "stream": true,
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "Summarize order ORD-0047."
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "thinking",
+              "thinking": "",
+              "signature": "CAQSuwYKEAgkGAI4AUIIdGhpbmtpbmcSDOlZ6gC/kiE3Jsi9OBoMV4obkpWFkygvBtZ8IjCkHI0USPcURqbIyepY+vhG6BHqRReoEj+9uoi6u5VUe6dEXWhnZhQoobr5SKe+afEq2AVH7p2ph9v7uqW+qSVE+Ws8qo8wzMfp2YUN28LMKPom9EQaROuc03rDhXopyqnuaZGKGjP/aTEnohNIkOklWGJGAMkbDjqGM7y1vTeww4M0Cq5n8eDzZUgVrgFcDOocGukAZ5yCZ1B5jIDvO2855/wZtWWlyMka9tuav7aI0HmdviO8ys4Av1whcEgSw9Vg9QgiuRLX1a2jVwDDc9++a8DLtVnrZBRcUf3rRcZMZ97hy+SwRs+GudHgDHTSKtVAtQV3QWCNtcn6CjXIQH4toyEFBHC3626BRkkK5xN35wSL+89XbjYttcHMfXQzZUQP7tusWdeq04LZoLJmtGkzLxrUrk/d+lROUthanOVj5n3XAWPOk2HlD2ofrpBnbBWzCIj/kaxUDfUQwUgkVasz2UJJQFaj8LVkRBKOx0k32F5eEIEWh251tzHuq3CN5YxVaVurbJSYh5bqE2lZvHxpEKy7Urr4/PvnKpRtB17egPigFH7n4rnqyMMuZpItyBx/Qp9uMMcp5/xV9goIN5DBPXTtUfFREW8sXqoqN2raIRxtmgw75h5mgWgU2fO0AAUkKTIAIsnnKsVM4GDbuHCdBynGI7ixyAjZn9HwreV3M9Oom+sEGGMcADQpcQfxnj9lbfmnPcQIHamQBmOix9lMClriZZmT5p/xCbmxq3dKISVLMo0X9gGmp62oBTDwiFy0FrUUSm3kw/xvcswR4nTxkaMgzg49jthOyBs2XfeMox5Ul4722D7YAHC40qqILbKZN+2kPMcqtTGiD54bpDDsa7zWNb8aTFHk1aPFGsIFVnfO04xXfrIZK/UPTBJn8eITl3SF7SQ+QaM8tnP8B7e1ww7Hwli0BF9zgWV9iXk+rhCwkJenUUxjT9+i8bci8wr3u3UqBX0GZaW/7WRfPQSi/ij5uFbJHo9kjkZDykzGDEPFKgzHgd3brB3Tb2FrKG2qUI2R6xmfgjc4HBgB"
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01Fd4SxTVQQFVh2Mebvv9JnV",
+              "name": "order_details",
+              "input": {
+                "order": "ORD-0047"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "toolu_01Fd4SxTVQQFVh2Mebvv9JnV",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Items: SKU-1001 x2 (headphones, 59.00 each), SKU-1004 x1 (charger, 19.00 each). Total 137.00 USD. Status: shipped."
+                }
+              ],
+              "is_error": false
+            }
+          ]
+        }
+      ],
+      "system": [
+        {
+          "type": "text",
+          "text": "Answer the user's question with the tools. Never ask the user for anything."
+        }
+      ],
+      "tools": [
+        {
+          "name": "city_id",
+          "description": "Find a city's id by its name. The weather, sunrise, hotel and flight tools take it.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "forecast",
+          "description": "Get today's forecast for a city, by the id city_id returns. Temperatures are Celsius.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "air_quality",
+          "description": "Get a city's air quality index, by the id city_id returns.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "sunrise",
+          "description": "Get tomorrow's sunrise in a city, local time, by the id city_id returns.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "hotel_rate",
+          "description": "Get the average hotel rate in a city, in EUR a night, by the id city_id returns.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "company_ticker",
+          "description": "Find a company's stock ticker by its name.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "company": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "company"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "stock_price",
+          "description": "Get a stock's latest share price in USD, by its ticker.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "ticker": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ticker"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "exchange_rate",
+          "description": "Get how many units of the quote currency one unit of the base buys, by ISO code.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "base",
+              "quote"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "find_customer",
+          "description": "Find a customer's id by their email address.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "email"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "customer_orders",
+          "description": "List a customer's orders and when each was placed, by the customer's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "customer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "customer"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "order_details",
+          "description": "Get an order's items, total and status, by its id, such as ORD-0042.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "order": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "order"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "shipment",
+          "description": "Get an order's shipment tracking id, by the order's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "order": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "order"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "tracking_status",
+          "description": "Get where a shipment is and when it arrives, by its tracking id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "tracking": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tracking"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "refund_policy",
+          "description": "Get the refund policy of a product category, such as electronics.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "category"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "list_warehouses",
+          "description": "List every warehouse's id and city.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "sku_for",
+          "description": "Find a product's SKU by its name, such as headphones.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "product": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "product"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "stock_level",
+          "description": "Get how many units of a SKU one warehouse holds, by the warehouse id and the SKU.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "warehouse": {
+                "type": "string"
+              },
+              "sku": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "warehouse",
+              "sku"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "employee_id",
+          "description": "Find an employee's id by their full name.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "manager_of",
+          "description": "Get the id of an employee's manager, by the employee's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "employee": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "employee"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "team_of",
+          "description": "Get an employee's team, by the employee's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "employee": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "employee"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "employee_email",
+          "description": "Get an employee's email address, by the employee's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "employee": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "employee"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "employee_name",
+          "description": "Get an employee's full name, by the employee's id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "employee": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "employee"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "events_on",
+          "description": "List the events on a day of the user's calendar. The date is YYYY-MM-DD.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "date"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "convert",
+          "description": "Convert a value between units: km and mi, c and f, kg and lb.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "value": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "unit",
+              "to"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "translate",
+          "description": "Translate a short phrase into a language, such as Spanish.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "language"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "flights",
+          "description": "List the flights between two cities, by the ids city_id returns.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "origin": {
+                "type": "string"
+              },
+              "destination": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "origin",
+              "destination"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "flight_fare",
+          "description": "Get a flight's fare in USD, by its flight id, such as FL-301.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "flight": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "flight"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "search_docs",
+          "description": "Search the company's documents, and list the ids and titles of those that match.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "read_doc",
+          "description": "Read a document in full, by its id.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "document": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "document"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "lottery_numbers",
+          "description": "Get this week's winning lottery numbers.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "horoscope",
+          "description": "Get today's horoscope for a star sign.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "sign": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sign"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "recipe_search",
+          "description": "Find recipes for a dish.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "dish": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dish"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "movie_times",
+          "description": "List tonight's movie showtimes in a city.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "parking_spots",
+          "description": "Count the free parking spots downtown in a city.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "city": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "dog_breed",
+          "description": "Describe a dog breed.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "breed": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "breed"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "pizza_menu",
+          "description": "Get the office pizza place's menu.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "bus_schedule",
+          "description": "Get the next buses at a stop.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "stop": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stop"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "news_headlines",
+          "description": "Get today's headlines on a topic.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "topic": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "topic"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        },
+        {
+          "name": "sports_score",
+          "description": "Get a team's latest score.",
+          "input_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "team": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "team"
+            ],
+            "type": "object"
+          },
+          "eager_input_streaming": true
+        }
+      ],
+      "output_config": {
+        "format": {
+          "type": "json_schema",
+          "schema": {
+            "$defs": {
+              "Line": {
+                "description": "One line of an order.",
+                "properties": {
+                  "sku": {
+                    "description": "The product's SKU, such as SKU-1001.",
+                    "type": "string"
+                  },
+                  "quantity": {
+                    "description": "How many units.",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "sku",
+                  "quantity"
+                ],
+                "type": "object",
+                "additionalProperties": false
+              }
+            },
+            "description": "An order's lines and total.",
+            "properties": {
+              "order": {
+                "description": "The order's id, such as ORD-0042.",
+                "type": "string"
+              },
+              "lines": {
+                "description": "Each line of the order, in the order listed.",
+                "items": {
+                  "$ref": "#/$defs/Line"
+                },
+                "type": "array"
+              },
+              "total": {
+                "description": "The total, in USD.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "order",
+              "lines",
+              "total"
+            ],
+            "type": "object",
+            "additionalProperties": false
+          }
+        }
+      },
+      "cache_control": {
+        "type": "ephemeral"
+      }
+    },
+    "status": 200,
+    "body": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-haiku-5-5\",\"id\":\"msg_011CiCTS4MxNN3tHzz1UBR4k\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"container\":null,\"stop_reason\":null,\"stop_sequence\":null,\"stop_details\":null,\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":190,\"cache_read_input_tokens\":4424,\"cache_creation\":{\"ephemeral_5m_input_tokens\":190,\"ephemeral_1h_input_tokens\":0},\"output_tokens\":3,\"service_tier\":\"standard\",\"inference_geo\":\"global\",\"speed\":\"standard\"},\"diagnostics\":null}           }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"\"} }\n\nevent: ping\ndata: {\"type\": \"ping\"}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}      }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"CAQSwAYKEAgkGAI4AUIIdGhpbmtpbmcSDEhW6EVI6yE9NpeziBoMGo0KTUhRm4zr81pfIjBvhKwFIMADqE0Ku+eXmz7KHkTjdYs9G3vo90runu3O8b96rzH9TLtWid28SkR13WYq3QXM1O3v208ByAL3J2BjpEdE2YmflBFmw+rPPks/83nt8mTW9QKXByedIZt3QrrRXf8gVkWbYFIQ7mQRZDfM0X6ENYkWd5TOySgXfTeFTRTTV68oiBUgDyFHQilb/FGKtWKsRwp0IqQXFJCeHt9L+SZ0j7KR9HizUhk+qSbMjFej1ybj3LV8aTnqOXL7e5nxVP1XMqha2VhR9do58v07l/metgQP0NtzBpK4AjFiuMO5KGVfGVUUuKmhGEwChzHCcRfpNCPT2Ft9xkelAQU5pbChuGhSI/1tY7cSrADneV57PknwGHPZPJ1tT4m0kLRIaMOCKHSQFOQPqVhwR9jhxBCt/Np0sZKvFL+OSq/Qm7xQedefFIs0PzQy7yfhEylMemQuSnVDpJo5mydNbgVPOghNbbTwFo++TUj1r9nXvL4nBmluP2MI7x/BEomHNjv97benswWr8Phckl/ILHZDHZmEfcNtfhrKD3RhtvfgCmJJikiRg2aQjp76XHnmTDw6nRb3VDGys4BbkMiK2OrI800UwDJqahuIOKdEhrg6AcOr5nbVDUnq9xXzNt/xeCoVpNMGiuKb8sQzk9AeSrXLAAMEW7F3jabO/kh+5BX2/ZFgcXSjpzMxWGXd0XlO4B2pZP3DCVs3G2zCLDoL2n9MqNG4MknXGx4671k24PVKf3X+yp4oNr9s0LWDLgjncLZpUG8UN+cdIuUWO+p9FylMs8B+YSLWGq0ZfyYWxcBB5YOQlDKqF31PKa7Su/Awd1foRPvU0K5Apop3ARCZXUrubMDvDJufjVDpURasZaJC6IrHjOsmtq/54BZtSmsy/QizJgwQSwTcJNWGe+CCb1IvSXkA9klxUUdiG11VfqvNbSVSOmC45BVJnLaYiJIYgre+mUOaLVVnXWOMGvYILNZLkD7tyXZ+Q2BpUV0+THlzEKiwjmGnVG14bN7mp0ZJhbppWoPRNxZCXleNyQsiybHHGAE=\"} }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0   }\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"{\\\"order\\\":\\\"\"}   }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ORD-0047\\\",\\\"l\"} }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"ines\\\":[{\\\"sku\\\":\"}       }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"\\\"SKU-1001\\\",\\\"\"}     }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"quantity\\\":2},{\\\"\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"sku\\\":\\\"SKU-\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"1004\\\",\\\"quantity\\\":1\"}    }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"}],\\\"total\\\":137.0\"}           }\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"}\"}            }\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1          }\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"stop_details\":null,\"container\":null},\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":190,\"cache_read_input_tokens\":4424,\"output_tokens\":123,\"output_tokens_details\":{\"thinking_tokens\":59}}    }\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"           }\n\n"
+  }
+]

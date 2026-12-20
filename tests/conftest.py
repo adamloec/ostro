@@ -44,6 +44,7 @@ async def save(path: Path, exchanges: list[dict], response: httpx2.Response) -> 
             "body": response.text,
         },
     )
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(exchanges, indent=2) + "\n")
 
 
