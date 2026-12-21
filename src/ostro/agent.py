@@ -42,7 +42,9 @@ class Run[T]:
 
     Attributes:
         agent: The agent it is a run of.
-        prompt: What the user asked.
+        prompt: What the user asked, or None to go on from the history or session as it stands,
+            asking for the next reply. Such a run counts its turns and spending from the
+            history's latest prompt.
         history: The messages the run went on from: those given, or the session's.
         deps: What the tools were given, such as a database or the user.
         session: The session the run belongs to, which the agent's store keeps.
@@ -59,11 +61,12 @@ class Run[T]:
 
     Raises:
         ValueError: It has a session but its agent has no store, or both a session and a
-            history, or its agent has a cost budget and no price for its model.
+            history, or neither and no prompt, or its agent has a cost budget and no price for
+            its model.
     """
 
     agent: Agent[T] = field(repr=False)
-    prompt: str
+    prompt: str | None
     history: list[Message] = field(default_factory=list)
     deps: Any = None
     session: str | None = None
@@ -81,6 +84,8 @@ class Run[T]:
         """Refuse a run its agent cannot keep or pay for."""
         if self.session is not None and (self.agent.store is None or self.history):
             raise ValueError("A session needs an agent with a store, and takes no history")
+        if self.prompt is None and self.session is None and not self.history:
+            raise ValueError("A run with no prompt goes on from a history or a session")
         if self.agent.cost_budget_usd is not None and self.agent.provider.price is None:
             raise ValueError(f"A cost budget needs a price for {self.agent.provider.model}")
 
@@ -124,9 +129,11 @@ class Run[T]:
     async def reply(self, prompt: Prompt) -> AsyncIterator[Chunk]:
         """Ask the model for a reply to ``prompt`` through ``StreamReply``, and return its chunks.
 
-        ``ContextRead`` is emitted first. In a durable run, the reply comes from a durable step,
-        whole.
+        ``ContextRead`` is emitted first. In a durable run, the durability may hand the run off
+        before it, and the reply comes from a durable step, whole.
         """
+        if self.durability:
+            await self.durability.hand_off(self)
         window = self.agent.provider.context_window
         await self.context.emit(ContextRead(self, self.context_tokens, window))
         core = self.durability.stream if self.durability else StreamReply.open
@@ -169,13 +176,32 @@ class Run[T]:
         return conversation[starts[-1] if starts else 0 :]
 
     @property
+    def since_prompt(self) -> list[Message]:
+        """The conversation from its latest prompt on, which ``max_turns`` and the budgets count.
+
+        It is what the run added, and for a run resumed with no prompt, what its history holds
+        after its latest prompt too. A history that marks no prompt adds nothing to it.
+        """
+        conversation = self.messages
+        starts = [index for index, message in enumerate(conversation) if message.starts_run]
+        return conversation[starts[-1] :] if starts else self.added
+
+    @property
+    def turns(self) -> int:
+        """How many of its agent's ``max_turns`` the run has used: the replies since its prompt."""
+        return sum(message.role is Role.ASSISTANT for message in self.since_prompt)
+
+    @property
     def text(self) -> str:
         """The text of the last message: the model's answer, once the run is done."""
         return self.added[-1].text
 
     @property
     def usage(self) -> Usage:
-        """The tokens the run's own replies used, and what they cost."""
+        """The tokens the run's own replies used, and what they cost.
+
+        A run resumed with no prompt counts only its own: its budgets count ``since_prompt``.
+        """
         return sum((message.usage for message in self.added if message.usage), Usage())
 
     @property
@@ -265,8 +291,9 @@ class RunEnded(Signal):
     Attributes:
         run: The run.
         error: What ended it early, or None when it answered. A run whose stream was closed
-            before its answer ends with ``GeneratorExit``, and a cancelled one with
-            ``CancelledError``.
+            before its answer ends with ``GeneratorExit``, a cancelled one with
+            ``CancelledError``, and a durable one handed off with what its engine raised to end
+            it, such as Temporal's ``ContinueAsNewError``.
     """
 
     run: Run[Any]
@@ -408,7 +435,7 @@ class Agent[T = str](BaseModel):
 
     def stream(
         self,
-        prompt: str,
+        prompt: str | None,
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
@@ -418,7 +445,10 @@ class Agent[T = str](BaseModel):
         """Start a run on ``prompt`` that goes as you iterate it.
 
         Args:
-            prompt: What the user asks.
+            prompt: What the user asks, or None to go on from the history or session as it
+                stands, asking for the next reply: one that ends with a prompt or tool results.
+                Such a run counts its turns and spending from the history's latest prompt, so a
+                run handed off mid-way keeps its limits.
             history: The conversation to go on from, such as an earlier run's ``messages``.
             session: The session to go on with, kept in the agent's ``store``, in place of a
                 history.
@@ -428,7 +458,8 @@ class Agent[T = str](BaseModel):
 
         Raises:
             ValueError: A session was given to an agent with no store, or with a history, or
-                the agent has a cost budget and no price for its model.
+                neither was given with no prompt, or the agent has a cost budget and no price
+                for its model.
         """
         run: Run[T] = Run(self, prompt, list(history), deps, session)
         run.parts = self.loop(run, kernel)
@@ -436,14 +467,14 @@ class Agent[T = str](BaseModel):
 
     async def preview(
         self,
-        prompt: str,
+        prompt: str | None,
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
         deps: Any = None,
         kernel: Kernel | None = None,
     ) -> Prompt:
-        """Return the first request a run on ``prompt`` would send the model, without sending it.
+        """Return the next request a run on ``prompt`` would send the model, without sending it.
 
         The run starts as a real one does: the kernel's plugins add their instructions, skills
         and tools, and a session's history loads. Nothing is kept in the store, the model is not
@@ -451,23 +482,22 @@ class Agent[T = str](BaseModel):
 
         Raises:
             ValueError: A session was given to an agent with no store, or with a history, or
-                the agent has a cost budget and no price for its model.
+                neither was given with no prompt, or the agent has a cost budget and no price
+                for its model.
         """
         run: Run[T] = Run(self, prompt, list(history), deps, session)
-        last = self.max_turns == 1
         async with (
             nullcontext(kernel) if kernel else Kernel() as host,
             host.root.scope() as ctx,
             run.opened(ctx),
         ):
-            run.added.append(Message(role=Role.USER, parts=[Text(text=prompt)]))
-            if last:
-                run.added.append(Message(role=Role.USER, parts=[Text(text=self.wrapping_up)]))
-            return self.prompt(run, last=last)
+            if prompt is not None:
+                run.added.append(Agent.asking(prompt))
+            return self.prompt(run, last=run.turns == self.max_turns - 1)
 
     async def run(
         self,
-        prompt: str,
+        prompt: str | None,
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
@@ -480,7 +510,8 @@ class Agent[T = str](BaseModel):
 
         Raises:
             ValueError: A session was given to an agent with no store, or with a history, or
-                the agent has a cost budget and no price for its model.
+                neither was given with no prompt, or the agent has a cost budget and no price
+                for its model.
             ProviderError: The provider refused the request or broke off a reply.
             OutputError: No answer fit the output type within ``max_turns``.
         """
@@ -518,11 +549,12 @@ class Agent[T = str](BaseModel):
         """Return the prompt for the run's next reply.
 
         It holds the briefing, the conversation from its latest summary on, the run's tools, the
-        output's schema and the settings. In the last reply a run allows, the model may call no
-        tools.
+        output's schema and the settings. In the last reply a run allows, the prompt ends with
+        ``wrapping_up``, which the run does not keep, and the model may call no tools.
         """
+        closing = [Message(role=Role.USER, parts=[Text(text=self.wrapping_up)])] if last else []
         return Prompt(
-            messages=[*run.briefing, *run.window],
+            messages=[*run.briefing, *run.window, *closing],
             tools=[tool.spec for tool in run.tools.values()],
             use_tools=not last,
             output=PromptSchema.of(self.output) if self.output is not str else None,
@@ -549,12 +581,13 @@ class Agent[T = str](BaseModel):
         await run.add(Message(role=Role.USER, parts=notes, usage=usage, summary=True))
 
     def limit(self, run: Run[T]) -> None:
-        """Stop the run when it is past ``token_budget`` or ``cost_budget_usd``.
+        """Stop the run when its replies since its prompt are past either budget.
 
         Raises:
-            LimitError: The run used more tokens, or cost more, than its budget.
+            LimitError: The run used more tokens than ``token_budget``, or cost more than
+                ``cost_budget_usd``.
         """
-        used = run.usage
+        used = sum((message.usage for message in run.since_prompt if message.usage), Usage())
         if self.token_budget is not None and used.total > self.token_budget:
             raise LimitError(
                 f"The run used {used.total} tokens, past its budget of {self.token_budget}",
@@ -566,6 +599,11 @@ class Agent[T = str](BaseModel):
                 f"The run cost ${spent:.4f}, past its budget of ${self.cost_budget_usd:g}",
                 context={"budget_usd": self.cost_budget_usd, "used_usd": spent},
             )
+
+    @staticmethod
+    def asking(prompt: str) -> Message:
+        """Return the message a run on ``prompt`` starts from."""
+        return Message(role=Role.USER, parts=[Text(text=prompt)], starts_run=True)
 
     def answer(self, text: str) -> T:
         """Return ``text`` as the output type: as it is for ``str``, else validated as JSON.
@@ -580,13 +618,14 @@ class Agent[T = str](BaseModel):
     async def loop(self, run: Run[T], kernel: Kernel | None) -> AsyncGenerator[Part]:
         """Run the model until it answers, yielding what happens as it happens.
 
-        Each turn, the conversation is compacted first when it has grown too long, and the
-        model is asked for a reply, which streams as text and thinking parts holding just what
-        each chunk added. A compaction the provider wrote is yielded once the reply is whole. A
-        run past its budget stops. A reply's tool calls are yielded, then run together, and
-        their results yielded in the order of the calls. A reply without calls is the answer,
-        validated as ``output``; one that does not fit goes back with the error. Before the last
-        reply ``max_turns`` allows, the model is told to answer.
+        A run with no prompt goes on from its history, with the turns it has used since its
+        prompt counted. Each turn, the conversation is compacted first when it has grown too
+        long, and the model is asked for a reply, which streams as text and thinking parts
+        holding just what each chunk added. A compaction the provider wrote is yielded once the
+        reply is whole. A run past its budget stops. A reply's tool calls are yielded, then run
+        together, and their results yielded in the order of the calls. A reply without calls is
+        the answer, validated as ``output``; one that does not fit goes back with the error.
+        Before the last reply ``max_turns`` allows, the model is told to answer.
 
         Args:
             run: The run to drive. Its prompt, each reply and each message of tool results are
@@ -604,12 +643,11 @@ class Agent[T = str](BaseModel):
             host.root.scope() as ctx,
             run.opened(ctx),
         ):
-            await run.add(Message(role=Role.USER, parts=[Text(text=run.prompt)]))
-            for turn in range(self.max_turns):
+            if run.prompt is not None:
+                await run.add(Agent.asking(run.prompt))
+            for turn in range(run.turns, self.max_turns):
                 last = turn == self.max_turns - 1
                 await self.compact(run)
-                if last:
-                    await run.add(Message(role=Role.USER, parts=[Text(text=self.wrapping_up)]))
                 reply = Message(role=Role.ASSISTANT)
                 async for chunk in await run.reply(self.prompt(run, last=last)):
                     reply.absorb(chunk)

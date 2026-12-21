@@ -1,18 +1,22 @@
-"""A workflow that runs an agent durably, for the Temporal plugin's tests."""
+"""Workflows that run agents durably, for the Temporal plugin's tests."""
 
 import sys
+from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
-    from ostro import Agent, MemoryStore, tool
+    from ostro import Agent, MemoryStore, Run, tool
     from ostro.kernel import Kernel
     from ostro.mcp import StdioServer
     from ostro.plugins.durability.temporal import Temporal
     from ostro.plugins.guards import InjectionScreen
     from ostro.plugins.observability import Tracing
+    from ostro.plugins.tools import Approvals
     from ostro.testing import Scripted
+    from ostro.tools import RunTool
 
 
 @tool
@@ -74,4 +78,95 @@ class ScreenedForecast:
             await kernel.load(Temporal())
             await kernel.load(InjectionScreen(judge=Scripted()))
             run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+        return run.text
+
+
+@workflow.defn
+class ApprovedForecast:
+    """Runs the weather agent on a prompt, durably, each call waiting on a person's decision."""
+
+    def __init__(self) -> None:
+        """Start with no decisions."""
+        self.decisions: dict[str, str | None] = {}
+
+    @workflow.signal
+    def decide(self, call_id: str, refusal: str | None) -> None:
+        """Take a person's decision on a call: None lets it run, else why it may not."""
+        self.decisions[call_id] = refusal
+
+    async def review(self, event: RunTool) -> str | None:
+        """Wait for the decision on the call, and refuse it when none comes within a day."""
+        try:
+            await workflow.wait_condition(
+                lambda: event.call.id in self.decisions, timeout=timedelta(days=1),
+            )
+        except TimeoutError:
+            return "No one decided in time."
+        return self.decisions.pop(event.call.id)
+
+    @workflow.run
+    async def run(self, prompt: str) -> str:
+        """Return the agent's answer."""
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            await kernel.load(Approvals(review=self.review))
+            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+        return run.text
+
+
+@workflow.defn
+class HandedOffForecast:
+    """Runs the weather agent on a prompt, durably, continuing as new before its second reply."""
+
+    @workflow.run
+    async def run(self, prompt: str | None) -> str:
+        """Return the agent's answer, from the workflow run that finishes the agent's run."""
+        async with Kernel() as kernel:
+            await kernel.load(Temporal(continue_as_new=HandedOffForecast.hand_off))
+            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+        return run.text
+
+    @staticmethod
+    async def hand_off(run: Run[Any]) -> None:
+        """Continue as new once: in the run given the prompt, after its first reply."""
+        if run.prompt is not None and run.turns:
+            workflow.continue_as_new(None)
+
+
+@workflow.defn
+class Research:
+    """Runs the researcher agent on a question, durably, as a workflow of its own."""
+
+    @workflow.run
+    async def run(self, question: str) -> str:
+        """Return the researcher's answer."""
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            run = await researcher.run(question, kernel=kernel)
+        return run.text
+
+
+@tool(orchestrates=True)
+async def research(question: str) -> str:
+    """Ask the researcher, who works in a workflow of its own."""
+    return await workflow.execute_child_workflow(Research.run, question)
+
+
+researcher = Agent(name="researcher", provider=Scripted())
+"""The agent the lead's research tool runs, as a child workflow."""
+
+lead = Agent(name="lead", provider=Scripted(), tools=[research])
+"""An agent with another agent as a tool."""
+
+
+@workflow.defn
+class Lead:
+    """Runs the lead agent on a prompt, durably."""
+
+    @workflow.run
+    async def run(self, prompt: str) -> str:
+        """Return the lead's answer."""
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            run = await lead.run(prompt, kernel=kernel)
         return run.text

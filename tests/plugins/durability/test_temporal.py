@@ -10,7 +10,7 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import pytest
-from temporalio.client import WorkflowFailureError
+from temporalio.client import WorkflowExecutionStatus, WorkflowFailureError
 from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
@@ -23,7 +23,17 @@ from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.guards import InjectionScreen
 from ostro.providers import Prompt
 from ostro.testing import Scripted, answering, calling
-from tests.plugins.durability.workflows import Forecast, ScreenedForecast, weather
+from tests.plugins.durability.workflows import (
+    ApprovedForecast,
+    Forecast,
+    HandedOffForecast,
+    Lead,
+    Research,
+    ScreenedForecast,
+    lead,
+    researcher,
+    weather,
+)
 
 
 class Refusing(Scripted):
@@ -121,3 +131,85 @@ async def test_a_request_the_provider_refuses_fails_the_workflow_without_another
     assert isinstance(refused, ApplicationError) and refused.type == "ProviderError"
     assert refused.non_retryable
     assert len(refusing.prompts) == 1
+
+
+async def test_a_call_waits_in_the_workflow_for_a_persons_decision_or_is_refused_unanswered():
+    paris = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    rome = ToolCall(id="2", name="city_id", arguments='{"name": "Rome"}')
+    provider = Scripted(replies=[calling(paris, rome), answering("Paris is paris_042.")])
+    on_worker = weather.model_copy(update={"provider": provider, "store": MemoryStore()})
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(
+            plugins=[OstroPlugin(agent=lambda name, deps: on_worker)],
+        ) as env,
+        Worker(env.client, task_queue=queue, workflows=[ApprovedForecast]),
+    ):
+        handle = await env.client.start_workflow(
+            ApprovedForecast.run, "Find Paris and Rome.", id=queue, task_queue=queue,
+        )
+        await handle.signal(ApprovedForecast.decide, args=["1", None])
+        answer = await handle.result()
+
+    assert answer == "Paris is paris_042."
+    assert provider.prompts[1].messages[-1].parts == [
+        ToolResult(call_id="1", content=[Text(text="paris_042")]),
+        ToolResult(call_id="2", content=[Text(text="No one decided in time.")], is_error=True),
+    ]
+
+
+async def test_a_run_that_continues_as_new_finishes_as_one_that_does_not():
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    on_worker: list[Agent] = []
+    queue = f"ostro-{uuid.uuid4()}"
+    transcripts, requests, ends = [], [], []
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(
+            plugins=[OstroPlugin(agent=lambda name, deps: on_worker[-1])],
+        ) as env,
+        Worker(env.client, task_queue=queue, workflows=[Forecast, HandedOffForecast]),
+    ):
+        for flow in (Forecast, HandedOffForecast):
+            provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
+            store = MemoryStore()
+            on_worker.append(weather.model_copy(update={"provider": provider, "store": store}))
+            handle = await env.client.start_workflow(
+                flow.run, "Find Paris.", id=f"{queue}-{flow.__name__}", task_queue=queue,
+            )
+            assert await handle.result() == "Paris is paris_042."
+            transcripts.append(store.sessions["ada"])
+            requests.append(provider.prompts)
+            first = env.client.get_workflow_handle(handle.id, run_id=handle.first_execution_run_id)
+            ends.append((await first.describe()).status)
+
+    assert transcripts[0] == transcripts[1]
+    assert requests[0] == requests[1]
+    assert ends == [WorkflowExecutionStatus.COMPLETED, WorkflowExecutionStatus.CONTINUED_AS_NEW]
+
+
+async def test_a_tool_that_orchestrates_runs_another_agent_as_a_child_workflow():
+    asking = ToolCall(id="1", name="research", arguments='{"question": "Is Paris sunny?"}')
+    leading = Scripted(replies=[calling(asking), answering("The researcher says so.")])
+    researching = Scripted(replies=[answering("Sunny.")])
+    agents = {
+        "lead": lead.model_copy(update={"provider": leading}),
+        "researcher": researcher.model_copy(update={"provider": researching}),
+    }
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(
+            plugins=[OstroPlugin(agent=lambda name, deps: agents[name])],
+        ) as env,
+        Worker(env.client, task_queue=queue, workflows=[Lead, Research]),
+    ):
+        answer = await env.client.execute_workflow(
+            Lead.run, "Is Paris sunny?", id=queue, task_queue=queue,
+        )
+
+    assert answer == "The researcher says so."
+    assert researching.prompts[0].messages[-1].text == "Is Paris sunny?"
+    found = ToolResult(call_id="1", content=[Text(text="Sunny.")])
+    assert leading.prompts[1].messages[-1].parts == [found]

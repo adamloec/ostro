@@ -5,7 +5,6 @@ a backend that reads ``gen_ai.*`` names needs no mapping. Needs the ``ostro[open
 extra; the application sets up the SDK and where spans and metrics are exported.
 """
 
-import asyncio
 import json
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -51,7 +50,8 @@ class Tracing(BasePlugin):
     Ostro's cost as ``ostro.usage.cost_usd``; a reply that compacted the conversation has
     ``ostro.compacted``, and a streamed one ``gen_ai.response.time_to_first_chunk``. A run or
     reply that fails records its error, and a tool call that fails sets its span's status to
-    error. A run stopped early, its stream closed or its task cancelled, is no error.
+    error. A run ended by anything but an ``Exception``, such as its stream closing, its task's
+    cancelling or its workflow's continuing as new, is no error.
 
     Each reply is also counted, in the conventions' metrics: ``gen_ai.client.inference.duration``,
     ``gen_ai.client.inference.time_to_first_chunk`` for a streamed reply, and
@@ -71,14 +71,12 @@ class Tracing(BasePlugin):
     Attributes:
         scope: The instrumentation scope spans and metrics are made under.
         release: Ostro's version, read once on import, never from inside a workflow.
-        stopped: What ends a run early without failing it.
         seconds: The buckets the conventions advise for timings, in seconds.
         tokens: The buckets the conventions advise for token counts.
     """
 
     scope: ClassVar[str] = "ostro"
     release: ClassVar[str] = version("ostro")
-    stopped: ClassVar[tuple[type[BaseException], ...]] = (GeneratorExit, asyncio.CancelledError)
     seconds: ClassVar[tuple[float, ...]] = (
         0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60,
     )
@@ -177,7 +175,7 @@ class Tracing(BasePlugin):
         if span is None:
             return
         span.set_attributes(Tracing.used(event.run.usage))
-        if event.error is not None and not isinstance(event.error, self.stopped):
+        if isinstance(event.error, Exception):
             Tracing.failed(span, event.error)
         span.end()
 
@@ -252,7 +250,8 @@ class Tracing(BasePlugin):
     ) -> None:
         """Close a reply's span with what the reply was, and count the reply.
 
-        A reply a durable run's replay redoes is not counted again. A stopped one is no error.
+        A reply a durable run's replay redoes is not counted again. One ended by anything but an
+        ``Exception`` is no error.
         """
         charged = run.agent.provider.charge(folded.usage)
         spent = Tracing.used(charged) if charged is not None else {}
@@ -265,7 +264,7 @@ class Tracing(BasePlugin):
         span.set_attributes(spent)
         if self.content:
             span.set_attribute("gen_ai.output.messages", Tracing.described([folded]))
-        if error is not None and not isinstance(error, self.stopped):
+        if isinstance(error, Exception):
             Tracing.failed(span, error)
             counted["error.type"] = type(error).__qualname__
         span.end()

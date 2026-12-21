@@ -209,6 +209,11 @@ class Message(BaseModel):
         description="This message sums up everything before it, so prompts start from the "
         "latest summary and leave out what it covers.",
     )
+    starts_run: bool = Field(
+        default=False,
+        description="This message is the prompt a run started from. A run resumed with no "
+        "prompt counts its turns and spending from the latest one.",
+    )
 
     @property
     def text(self) -> str:

@@ -24,7 +24,8 @@ class BaseDurability(BasePlugin, ABC):
     ``StreamReply``, ``RunTool`` and ``KeepMessages`` still run around each step, in the run,
     whatever order the plugins loaded in. The rest of the run is the engine's workflow code,
     which does no I/O. An engine that rebuilds a run by replaying it says when it is, and gives
-    the time from its own clock, so a plugin that measures the run counts each step once.
+    the time from its own clock, so a plugin that measures the run counts each step once. A tool
+    that orchestrates, whose function only starts durable work, runs in the workflow code itself.
     """
 
     async def apply(self, ctx: Context) -> None:
@@ -37,7 +38,11 @@ class BaseDurability(BasePlugin, ABC):
 
     @abstractmethod
     async def execute(self, event: RunTool) -> ToolResult:
-        """Return the result of ``event``'s tool call, from a durable step."""
+        """Return the result of ``event``'s tool call, from a durable step.
+
+        A call to a tool that orchestrates, or to one nobody offers, runs here with
+        ``RunTool.execute`` instead.
+        """
 
     @abstractmethod
     async def specs(self, run: Run[Any]) -> list[ToolSpec]:
@@ -60,14 +65,28 @@ class BaseDurability(BasePlugin, ABC):
     def now(self) -> float:
         """Return the time in seconds on the engine's clock, which reads the same on a replay."""
 
+    async def hand_off(self, run: Run[Any]) -> None:
+        """Hand the run off before its next reply, when the engine would have it go on afresh.
+
+        A run handed off ends here, and goes on from its session in a run with no prompt. By
+        default no run is handed off.
+        """
+
     async def toolbox(self, run: Run[Any]) -> list[Tool]:
         """Return the agent's own tools for a durable run, each to be run on a worker.
 
         Each holds only what the model sees: a call to it is a durable step, which finds the tool
-        again on a worker, so it never runs here.
+        again on a worker, so it never runs here. A tool that orchestrates is the agent's own
+        instead, to run here.
         """
+        orchestrating = {
+            entry.name: entry
+            for entry in run.agent.tools
+            if isinstance(entry, Tool) and entry.orchestrates
+        }
         return [
-            Tool(
+            orchestrating.get(spec.name)
+            or Tool(
                 spec.name,
                 spec.description,
                 spec.parameters,

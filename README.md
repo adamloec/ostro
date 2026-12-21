@@ -148,6 +148,9 @@ run = await agent.run("Where is order 42?", deps=Shop(...))
 - **Reuse:** a function becomes one tool, made once.
 - **Read only:** `@tool(reads_only=True)` marks a tool that changes nothing, so `Approvals` runs
   it in every mode. The model never sees the mark.
+- **Agents as tools:** a tool can run another agent and return its answer, such as
+  `(await researcher.run(question, deps=deps)).text`. In a durable run, the other agent runs in a
+  child workflow instead: see [Durable runs](#durable-runs).
 
 The full version is in [`examples/03_tools.py`](examples/03_tools.py).
 
@@ -211,6 +214,14 @@ await agent.run("What is my favorite color?", session="ada")
 
 `FileStore` writes one JSON Lines file per session and only ever appends to it. `MemoryStore`
 keeps sessions in memory. A store of your own subclasses `BaseStore` with `load` and `append`.
+
+A run with no prompt goes on from its history or session as it stands, asking the model for the
+next reply: after a crash, say, or when a durable run hands off. It counts its turns and spending
+from the latest prompt, so it keeps to the limits of the run it goes on with:
+
+```python
+run = await agent.run(None, session="ada")
+```
 
 ## Providers
 
@@ -619,6 +630,60 @@ and never enters the workflow's history. To trace durable runs, see [Tracing](#t
 `OstroPlugin(publish=...)` shows the run live from the worker, given each event and the run's
 deps: a `ContextRead` before each reply, the reply's chunks as they arrive, and each tool call
 before it runs and its result after. See [`examples/11_durable.py`](examples/11_durable.py).
+
+**Waiting for a person.** `Approvals.review` runs in the workflow, around the tool step, so it can
+wait on a signal for as long as a person takes. The app learns that a call is waiting from the
+reply's chunks, which carry the call:
+
+```python
+@workflow.defn
+class Chat:
+    def __init__(self) -> None:
+        self.decisions: dict[str, str | None] = {}
+
+    @workflow.signal
+    def decide(self, call_id: str, refusal: str | None) -> None:
+        self.decisions[call_id] = refusal
+
+    async def review(self, event: RunTool) -> str | None:
+        try:
+            await workflow.wait_condition(
+                lambda: event.call.id in self.decisions, timeout=timedelta(days=1),
+            )
+        except TimeoutError:
+            return "No one decided in time."
+        return self.decisions.pop(event.call.id)
+```
+
+Load `Approvals(review=self.review)` in the workflow's kernel.
+
+**Continuing as new.** A long run's workflow history can grow past what Temporal keeps well.
+`Temporal(continue_as_new=...)` is called with the run before each reply. Continue as new there,
+and the new workflow run goes on from the session with no prompt, its turns and budgets still
+counted from the prompt:
+
+```python
+async def hand_off(run: Run) -> None:
+    if workflow.info().is_continue_as_new_suggested():
+        workflow.continue_as_new(args=[None, run.session])
+
+await kernel.load(Temporal(continue_as_new=hand_off))
+```
+
+**Child workflows.** `@tool(orchestrates=True)` marks a tool whose function only starts durable
+work. A durable run calls it in the workflow, where it can start a child workflow, instead of as
+a step on a worker. That is how one agent runs another durably: the child workflow runs the other
+agent in a kernel of its own, and its answer is the tool's result.
+
+```python
+@tool(orchestrates=True)
+async def research(question: str) -> str:
+    """Ask the researcher."""
+    return await workflow.execute_child_workflow(Research.run, question)
+```
+
+The tool must be one of the workflow's agent's own tools. Outside a durable run, the mark changes
+nothing.
 
 With `InjectionScreen` in the workflow's kernel, its judge's request is a reply step too. The
 factory is asked for the name `InjectionScreen.judging` and returns an agent with the judge's

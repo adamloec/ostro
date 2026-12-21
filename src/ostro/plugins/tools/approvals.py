@@ -48,8 +48,9 @@ class Approvals(BasePlugin):
         default=None,
         description="Called in ask mode with each call of a tool that does not only read. It "
         "returns None to let the call run, or why it may not, which the model reads as the "
-        "call's result. It may take as long as a person takes to answer. With none, ask mode "
-        "refuses such calls, as read mode does.",
+        "call's result. It may take as long as a person takes to answer: in a durable run it "
+        "runs in the workflow, where it can wait on a signal. With none, ask mode refuses such "
+        "calls, as read mode does.",
     )
 
     async def apply(self, ctx: Context) -> None:

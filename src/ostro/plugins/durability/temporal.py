@@ -83,7 +83,8 @@ class Temporal(BaseDurability):
     A reply is an ``ostro.reply`` activity and a tool call an ``ostro.tool`` one; the agent's tool
     list is ``ostro.specs``, and the session's loading and keeping ``ostro.load`` and
     ``ostro.append``. A call to a tool nobody offers needs no activity, and comes back as the
-    usual error.
+    usual error. A tool that orchestrates runs in the workflow, where it can start a child
+    workflow, such as one that runs another agent.
     """
 
     provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
@@ -99,6 +100,12 @@ class Temporal(BaseDurability):
         default=3,
         description="How many times Temporal tries a failing step. A provider's own retries "
         "happen within each attempt.",
+    )
+    continue_as_new: Callable[[Run[Any]], Awaitable[None]] | None = Field(
+        default=None,
+        description="Called with the run before each reply, in the workflow, to continue the "
+        "workflow as new when it should, such as when Temporal suggests it. The new workflow "
+        "run goes on from the run's session with no prompt, so a run needs a session to set it.",
     )
 
     async def reply(self, event: StreamReply) -> Message:
@@ -119,8 +126,8 @@ class Temporal(BaseDurability):
         )
 
     async def execute(self, event: RunTool) -> ToolResult:
-        """Run the call in an ``ostro.tool`` activity."""
-        if event.tool is None:
+        """Run the call in an ``ostro.tool`` activity, or a tool that orchestrates here."""
+        if event.tool is None or event.tool.orchestrates:
             return await RunTool.execute(event)
         step = ToolStep(call=event.call, **Step.of(event.run))
         return await workflow.execute_activity_method(
@@ -157,6 +164,18 @@ class Temporal(BaseDurability):
             start_to_close_timeout=timedelta(seconds=self.tool_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
+
+    async def hand_off(self, run: Run[Any]) -> None:
+        """Call ``continue_as_new`` with the run, when set.
+
+        Raises:
+            ValueError: It is set and the run has no session to go on from.
+        """
+        if self.continue_as_new is None:
+            return
+        if run.session is None:
+            raise ValueError("A run that continues as new needs a session to go on from")
+        await self.continue_as_new(run)
 
     @property
     def replaying(self) -> bool:

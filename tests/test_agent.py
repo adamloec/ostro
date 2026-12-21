@@ -101,10 +101,6 @@ def weather():
     return make
 
 
-def asking(text: str) -> Message:
-    return Message(role=Role.USER, parts=[Text(text=text)])
-
-
 async def test_an_agent_runs_tools_until_the_model_answers(weather):
     agent, provider = weather(
         calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')),
@@ -199,7 +195,7 @@ async def test_a_run_ends_at_max_turns_even_if_the_model_calls_tools_anyway(weat
 
     run = await agent.run("What is the forecast in Paris?")
 
-    assert len(run.added) == 6
+    assert len(run.added) == 5
     assert run.added[-1].role is Role.USER
     assert run.text == ""
 
@@ -213,7 +209,7 @@ async def test_a_run_goes_on_from_history_and_counts_only_its_own_usage(weather)
     first = await agent.run("Hi.")
     second = await agent.run("Hi again.", history=first.messages)
 
-    assert provider.prompts[1].messages == [*first.messages, asking("Hi again.")]
+    assert provider.prompts[1].messages == [*first.messages, Agent.asking("Hi again.")]
     assert second.messages == [*first.messages, *second.added]
     assert second.usage == Usage(input_tokens=14, output_tokens=3)
 
@@ -294,7 +290,7 @@ async def test_a_session_goes_on_from_what_its_store_holds(weather):
     second = await keeper.run("Hi again.", session="ada")
 
     assert second.history == first.added
-    assert provider.prompts[1].messages == [*first.added, asking("Hi again.")]
+    assert provider.prompts[1].messages == [*first.added, Agent.asking("Hi again.")]
     assert await keeper.store.load("ada") == second.messages
 
 
@@ -320,7 +316,32 @@ async def test_a_session_needs_a_store_and_takes_no_history(weather):
     with pytest.raises(ValueError, match="needs an agent with a store"):
         agent.stream("Hi.", session="ada")
     with pytest.raises(ValueError, match="takes no history"):
-        keeper.stream("Hi.", session="ada", history=[asking("Before.")])
+        keeper.stream("Hi.", session="ada", history=[Agent.asking("Before.")])
+
+
+async def test_a_run_with_no_prompt_goes_on_counting_turns_and_tokens_since_its_prompt(weather):
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    asked = calling(looking).model_copy(update={"usage": Usage(input_tokens=90, output_tokens=10)})
+    result = ToolResult(call_id="1", content=[Text(text="city_042")])
+    found = Message(role=Role.USER, parts=[result])
+    earlier = [
+        Agent.asking("Hi."),
+        answering("Hello.", Usage(input_tokens=5_000)),
+        Agent.asking("Find Paris."),
+        asked,
+        found,
+    ]
+    answer = answering("Paris is city_042.", Usage(input_tokens=40, output_tokens=20))
+    agent, provider = weather(answer, max_turns=2, token_budget=150)
+
+    with pytest.raises(ValueError, match="no prompt goes on from a history or a session"):
+        agent.stream(None)
+    with pytest.raises(LimitError, match="used 160 tokens, past its budget of 150"):
+        await agent.run(None, history=earlier)
+
+    (request,) = provider.prompts
+    assert request.messages[:-1] == earlier
+    assert request.messages[-1].text == agent.wrapping_up and not request.use_tools
 
 
 async def test_a_run_past_its_token_budget_stops(weather):
@@ -418,7 +439,7 @@ async def test_context_tokens_count_from_the_latest_reply_or_summary(weather):
     )
 
     run = await agent.run("Hello.")
-    compacted = agent.stream("Go on.", history=[asking("Before."), summary])
+    compacted = agent.stream("Go on.", history=[Agent.asking("Before."), summary])
 
     assert run.context_tokens == 1000
     assert compacted.context_tokens == 300
@@ -447,11 +468,11 @@ async def test_each_request_comes_after_a_reading_of_how_full_the_context_is(ker
 async def test_a_prompt_starts_from_the_latest_summary_in_the_history(weather):
     agent, provider = weather(answering("Ok."))
     summary = Message(role=Role.USER, parts=[Text(text="Notes.")], summary=True)
-    earlier = [asking("Long ago."), answering("Back then."), summary, answering("Noted.")]
+    earlier = [Agent.asking("Long ago."), answering("Back then."), summary, answering("Noted.")]
 
     run = await agent.run("Next?", history=earlier)
 
-    assert provider.prompts[0].messages == [summary, answering("Noted."), asking("Next?")]
+    assert provider.prompts[0].messages == [summary, answering("Noted."), Agent.asking("Next?")]
     assert run.messages[:4] == earlier
 
 
@@ -518,7 +539,7 @@ async def test_instructions_go_first_as_a_system_message(weather):
     await agent.run("Hi.")
 
     brief = Message(role=Role.SYSTEM, parts=[Text(text="Be brief.")])
-    assert provider.prompts[0].messages == [brief, asking("Hi.")]
+    assert provider.prompts[0].messages == [brief, Agent.asking("Hi.")]
 
 
 async def test_in_a_kernel_an_agent_also_reaches_the_tools_its_plugins_offer(kernel):
@@ -626,7 +647,7 @@ async def test_below_the_native_floor_ostro_compacts_once_and_still_finishes_the
         stop=StopReason.END_TURN,
         usage=Usage(input_tokens=9_000, output_tokens=1_000),
     )
-    earlier = [asking("What is the forecast in Oslo?"), oslo]
+    earlier = [Agent.asking("What is the forecast in Oslo?"), oslo]
 
     run = await forecaster.run("What is the forecast in Paris?", history=earlier)
 
@@ -643,7 +664,7 @@ async def test_a_provider_that_compacts_natively_does_it_and_later_prompts_start
     provider = Compacting(replies=[compacted, answering("3C.")])
     agent = Agent(provider=provider, compact_at_tokens=2_000)
 
-    stream = agent.stream("And Paris?", history=[asking("Oslo?"), answering("3C and rain.")])
+    stream = agent.stream("And Paris?", history=[Agent.asking("Oslo?"), answering("3C and rain.")])
     pieces = [piece async for piece in stream]
     later = await agent.run("Oslo again?", history=stream.messages)
 
