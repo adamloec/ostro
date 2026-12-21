@@ -2,7 +2,7 @@
 
 import hashlib
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, Field, TypeAdapter
@@ -103,7 +103,9 @@ class BaseDurability(BasePlugin, ABC):
         """Return the model's whole reply to ``event``'s prompt, from a durable step.
 
         In a run with a session, the step first keeps ``event.run.unkept`` in the agent's store,
-        and then the reply when it ``joins`` the conversation.
+        and then the reply when it ``joins`` the conversation. When the run is stopped, this is
+        cancelled: it returns the reply as far as it got, cut short, or raises
+        ``CancelledError`` when the step kept none.
         """
 
     @abstractmethod
@@ -172,7 +174,7 @@ class BaseDurability(BasePlugin, ABC):
         """
         raise RuntimeError("This tool runs on a worker, as a durable step")
 
-    async def stream(self, event: StreamReply) -> AsyncIterator[Chunk]:
+    async def stream(self, event: StreamReply) -> AsyncGenerator[Chunk]:
         """The core of ``StreamReply`` in a durable run: the reply, each part in one chunk."""
         run, message = event.run, await self.reply(event)
         run.kept = run.start + len(run.messages) + event.joins

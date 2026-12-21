@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import re
+from collections.abc import AsyncGenerator
 from typing import Annotated, Any, ClassVar
 
 import pytest
@@ -20,6 +21,7 @@ from ostro.ledgers import MemoryLedger
 from ostro.lib.exceptions import ConflictError, LimitError, OutputError
 from ostro.lib.schema import PromptSchema
 from ostro.messages import (
+    Chunk,
     Compaction,
     File,
     Message,
@@ -133,6 +135,117 @@ async def test_an_agent_runs_tools_until_the_model_answers(weather):
     assert run.text == "It is 18C and sunny in Paris."
     assert provider.prompts[2].messages == run.added[:5]
     assert [spec.name for spec in provider.prompts[0].tools] == ["city_id", "forecast"]
+
+
+class Slow(Scripted):
+    """Streams the first piece of a reply it never finishes, then waits to be stopped."""
+
+    closed: bool = False
+
+    async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
+        """Stream a thought and the start of an answer, and hang."""
+        try:
+            yield Chunk(index=0, part=Thinking(text="Hmm."))
+            yield Chunk(index=1, part=Text(text="Paris is"), usage=Usage(input_tokens=9))
+            await asyncio.Event().wait()
+        finally:
+            self.closed = True
+
+
+async def test_a_run_stopped_mid_reply_keeps_the_text_it_had_and_can_go_on(weather):
+    agent, _ = weather()
+    slow, store = Slow(), MemoryStore()
+    stopping = agent.model_copy(update={"provider": slow, "store": store})
+    run = stopping.stream("Find Paris.", session="ada")
+    pieces = []
+
+    async for piece in run:
+        pieces.append(piece)
+        if isinstance(piece, Text):
+            asyncio.get_running_loop().call_later(0.01, run.stop)
+
+    assert pieces == [Thinking(text="Hmm."), Text(text="Paris is")]
+    assert run.stopped and slow.closed and not hasattr(run, "output")
+    reply = run.added[-1]
+    assert reply.parts == [Text(text="Paris is")] and reply.stop is StopReason.STOPPED
+    assert reply.usage == Usage(input_tokens=9)
+    assert store.sessions["ada"] == run.added
+
+    provider = Scripted(replies=[answering("It is city_042.")])
+    later = await stopping.model_copy(update={"provider": provider}).run("Go on.", session="ada")
+    assert later.text == "It is city_042."
+    assert provider.prompts[0].messages == [*run.added, Agent.asking("Go on.")]
+
+
+async def test_a_run_stopped_by_what_reads_it_yields_no_more_and_closes_the_reply(weather):
+    class Endless(Slow):
+        """Streams words without ever pausing."""
+
+        async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
+            """Stream words forever."""
+            try:
+                yield Chunk(index=0, part=Text(text="and"))
+                while True:
+                    yield Chunk(index=0, text=" on")
+            finally:
+                self.closed = True
+
+    endless = Endless()
+    run = Agent(provider=endless).stream("Go on.")
+    pieces = []
+
+    async for piece in run:
+        pieces.append(piece)
+        if len(pieces) == 3:
+            run.stop()
+
+    assert len(pieces) == 3 and run.text == "and on on"
+    assert run.added[-1].stop is StopReason.STOPPED and endless.closed
+
+
+async def test_a_run_stopped_in_its_tools_cancels_them_and_answers_every_call(weather):
+    ended = []
+
+    @tool
+    async def dig(site: str) -> str:
+        """Dig at a site: forever at any but the first."""
+        try:
+            if site == "first":
+                return "Found a coin."
+            run.stop()
+            await asyncio.Event().wait()
+            return "Never."
+        finally:
+            ended.append(site)
+
+    calls = [
+        ToolCall(id=site, name="dig", arguments=json.dumps({"site": site}))
+        for site in ("first", "second")
+    ]
+    agent, provider = weather(calling(*calls), tools=[dig])
+
+    run = agent.stream("Dig.")
+    pieces = [piece async for piece in run]
+
+    done, unfinished = run.added[-1].parts
+    assert done == ToolResult(call_id="first", content=[Text(text="Found a coin.")])
+    assert isinstance(unfinished, ToolResult) and unfinished.is_error
+    assert unfinished.content == [Text(text=run.unfinished)]
+    assert pieces[-2:] == [done, unfinished] and ended == ["first", "second"]
+    assert run.stopped and len(provider.prompts) == 1
+
+
+async def test_a_run_stopped_before_or_after_its_work_starts_nothing_and_changes_nothing(weather):
+    agent, provider = weather(answering("Hello."))
+
+    early = agent.stream("Hi.")
+    early.stop()
+    assert [piece async for piece in early] == [] and provider.prompts == []
+    assert early.added == [Agent.asking("Hi.")]
+
+    done = await agent.run("Hi.")
+    done.stop()
+    assert done.output == "Hello."
 
 
 async def test_a_prompt_holds_text_and_files_and_its_session_keeps_them(weather):

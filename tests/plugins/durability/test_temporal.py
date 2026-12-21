@@ -4,6 +4,7 @@ The server is a binary the Temporal SDK downloads the first time and keeps in th
 folder after that.
 """
 
+import asyncio
 import itertools
 import json
 import re
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ConfigDict, Field
 from temporalio.api.common.v1 import Payload
 from temporalio.client import Client, WorkflowExecutionStatus, WorkflowFailureError
 from temporalio.contrib.pydantic import pydantic_data_converter
@@ -27,15 +29,24 @@ from temporalio.converter import (
     StorageDriverRetrieveContext,
     StorageDriverStoreContext,
 )
-from temporalio.exceptions import ActivityError, ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError, CancelledError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from ostro import Agent, MemoryStore
+from ostro import Agent, MemoryStore, Run, tool
 from ostro.agent import ContextRead
 from ostro.ledgers import MemoryLedger
 from ostro.lib.exceptions import ProviderError
-from ostro.messages import Chunk, Message, Role, Text, ToolCall, ToolResult, Usage
+from ostro.messages import (
+    Chunk,
+    Message,
+    Role,
+    StopReason,
+    Text,
+    ToolCall,
+    ToolResult,
+    Usage,
+)
 from ostro.plugins.durability import Offer
 from ostro.plugins.durability.temporal import OstroPlugin, ReplyStep
 from ostro.plugins.guards import InjectionScreen
@@ -52,6 +63,7 @@ from tests.plugins.durability.workflows import (
     Research,
     ScreenedForecast,
     ShapedForecast,
+    StoppableForecast,
     SummedForecast,
     coder,
     lead,
@@ -570,3 +582,92 @@ async def test_an_answer_is_held_to_a_json_schema_in_a_workflow():
 
     assert answer == {"id": "paris_042"}
     assert "42 is not of type 'string'" in provider.prompts[1].messages[-1].text
+
+
+class Slow(Scripted):
+    """Streams the start of a reply it never finishes, and says when it began and ended."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    began: asyncio.Event = Field(default_factory=asyncio.Event)
+    ended: asyncio.Event = Field(default_factory=asyncio.Event)
+
+    async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
+        """Stream the start of an answer, and hang."""
+        try:
+            yield Chunk(index=0, part=Text(text="Paris is"))
+            self.began.set()
+            await asyncio.Event().wait()
+        finally:
+            self.ended.set()
+
+
+async def test_a_stopped_run_ends_its_reply_step_and_keeps_the_text_it_had():
+    provider, store = Slow(), MemoryStore()
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+
+    async with serving(on_worker, StoppableForecast) as (client, queue):
+        handle = await client.start_workflow(
+            StoppableForecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+        await provider.began.wait()
+        await handle.signal(StoppableForecast.stop)
+        async with asyncio.timeout(10):
+            said = await handle.result()
+
+    assert said == ["Find Paris.", "Paris is"] and provider.ended.is_set()
+    asked, reply = store.sessions["ada"]
+    assert asked == Agent.asking("Find Paris.")
+    assert reply.text == "Paris is" and reply.stop is StopReason.STOPPED
+
+
+async def test_a_stopped_run_cancels_its_tool_step_and_answers_the_call():
+    began, ended = asyncio.Event(), asyncio.Event()
+
+    @tool
+    async def city_id(name: str) -> str:
+        """Look for a city forever."""
+        try:
+            began.set()
+            await asyncio.Event().wait()
+            return "Never."
+        finally:
+            ended.set()
+
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider, store = Scripted(replies=[calling(looking)]), MemoryStore()
+    on_worker = weather.model_copy(
+        update={"provider": provider, "store": store, "tools": [city_id]},
+    )
+
+    async with serving(on_worker, StoppableForecast) as (client, queue):
+        handle = await client.start_workflow(
+            StoppableForecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+        await began.wait()
+        await handle.signal(StoppableForecast.stop)
+        async with asyncio.timeout(10):
+            await handle.result()
+            await ended.wait()
+
+    (unfinished,) = store.sessions["ada"][-1].parts
+    assert isinstance(unfinished, ToolResult) and unfinished.is_error
+    assert unfinished.content == [Text(text=Run.unfinished)]
+
+
+async def test_a_cancelled_workflow_is_cancelled_and_keeps_the_text_it_had():
+    provider, store = Slow(), MemoryStore()
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+
+    async with serving(on_worker, StoppableForecast) as (client, queue):
+        handle = await client.start_workflow(
+            StoppableForecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+        await provider.began.wait()
+        await handle.cancel()
+        with pytest.raises(WorkflowFailureError) as failed:
+            async with asyncio.timeout(10):
+                await handle.result()
+
+    assert isinstance(failed.value.cause, CancelledError)
+    assert [message.text for message in store.sessions["ada"]] == ["Find Paris.", "Paris is"]

@@ -109,6 +109,23 @@ print(prompt.messages[0].text)
 print([tool.name for tool in prompt.tools])
 ```
 
+### Stopping a run
+
+`run.stop()` ends a run at once, whatever it is doing, and keeps what it wrote so far:
+
+```python
+run = agent.stream("Write a long story.", session="ada")
+async for piece in run:
+    show(piece)
+    if stop_was_pressed():
+        run.stop()
+```
+
+The reply being written joins the conversation with the text it had, and its `stop` is `STOPPED`. A
+tool still running is cancelled, and its result says so. The iteration then ends, `run.stopped` is
+true and `run.output` is not set. The conversation can go on in a later run. A plain function's
+tool runs in a thread, which cannot be cancelled: it runs on, and what it returns is dropped.
+
 ### Images and files
 
 A prompt can hold files beside its text:
@@ -738,6 +755,31 @@ client = await Client.connect(
 
 Nothing deletes what is stored: have the bucket expire it, later than Temporal's own retention.
 A codec that encrypts payloads goes in the same `data_converter`. `OstroPlugin` keeps both.
+
+**Stopping a run.** Keep the run where a signal can reach it, and the workflow lives on:
+
+```python
+@workflow.defn
+class Chat:
+    going: Run | None = None
+
+    @workflow.signal
+    def stop(self) -> None:
+        if self.going:
+            self.going.stop()
+
+    @workflow.run
+    async def run(self, prompt: str, session: str) -> str:
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            self.going = agent.stream(prompt, session=session, kernel=kernel)
+            async for _ in self.going:
+                pass
+        return self.going.text
+```
+
+A step hears of it with its next heartbeat, within about two seconds. Those heartbeats also tell
+Temporal soon when a worker is lost. Temporal Cloud bills each one as an action.
 
 **Plugins in a durable run.** Workflow code does no I/O, so where a plugin loads depends on what
 it does:

@@ -38,15 +38,15 @@ from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
 from temporalio.contrib.pydantic import PydanticPayloadConverter
 from temporalio.converter import DataConverter
-from temporalio.exceptions import ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError, is_cancelled_exception
 from temporalio.plugin import SimplePlugin
-from temporalio.worker import WorkflowRunner
+from temporalio.worker import WorkerConfig, WorkflowRunner
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
 from ostro.agent import Agent, ContextRead, KeepMessages, ListInstructions, Run, StreamReply
 from ostro.kernel import BasePlugin, Context, Kernel
 from ostro.lib.exceptions import ConflictError, LimitError, ProviderError
-from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
+from ostro.messages import Chunk, Message, Role, StopReason, ToolCall, ToolResult
 from ostro.plugins.durability.base import BaseDurability, Offer
 from ostro.providers import Prompt, ToolSpec
 from ostro.skills import ListSkills
@@ -166,8 +166,9 @@ class Temporal(BaseDurability):
     tool_seconds: float = Field(default=300, description="How long one tool call may take.")
     heartbeat_seconds: float = Field(
         default=60,
-        description="How long a reply may go without a chunk before Temporal counts it as "
-        "failed. A reply heartbeats with every chunk, so a stopped run reaches it.",
+        description="How long a reply or a tool call may go without word from its worker before "
+        "Temporal counts it as lost. A worker sends word every second, unless its event loop "
+        "is held up, and that is also how a stopped run reaches it.",
     )
     attempts: int = Field(
         default=3,
@@ -189,14 +190,35 @@ class Temporal(BaseDurability):
                 ``ProviderError`` when the provider refused it, ``LimitError`` when the
                 agent's ledger did, or ``ConflictError`` when another run wrote to the session.
                 None of them is tried again.
+            CancelledError: The step was cancelled before it kept a reply, or the workflow was.
         """
-        return await workflow.execute_activity_method(
-            OstroPlugin.reply,
-            ReplyStep.asking(event),
-            start_to_close_timeout=timedelta(seconds=self.reply_seconds),
-            heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
-        )
+        with Temporal.cancelling():
+            reply = await workflow.execute_activity_method(
+                OstroPlugin.reply,
+                ReplyStep.asking(event),
+                start_to_close_timeout=timedelta(seconds=self.reply_seconds),
+                heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
+                retry_policy=RetryPolicy(maximum_attempts=self.attempts),
+                cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+            )
+        if reply.stop is StopReason.STOPPED and not event.run.stopped:
+            raise asyncio.CancelledError
+        return reply
+
+    @staticmethod
+    @contextmanager
+    def cancelling() -> Generator[None]:
+        """Have a cancelled step end as anything cancelled does, rather than as one that failed.
+
+        Raises:
+            CancelledError: The step was cancelled.
+        """
+        try:
+            yield
+        except ActivityError as error:
+            if is_cancelled_exception(error):
+                raise asyncio.CancelledError from error
+            raise
 
     async def execute(self, event: RunTool) -> ToolResult:
         """Run the call in an ``ostro.tool`` activity, or a tool that orchestrates here, uncut."""
@@ -205,12 +227,14 @@ class Temporal(BaseDurability):
         if event.tool.orchestrates:
             return await event.tool.run(event.call, event.run.deps)
         step = ToolStep(call=event.call, **Step.of(event.run))
-        return await workflow.execute_activity_method(
-            OstroPlugin.tool,
-            step,
-            start_to_close_timeout=timedelta(seconds=self.tool_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
-        )
+        with Temporal.cancelling():
+            return await workflow.execute_activity_method(
+                OstroPlugin.tool,
+                step,
+                start_to_close_timeout=timedelta(seconds=self.tool_seconds),
+                heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
+                retry_policy=RetryPolicy(maximum_attempts=self.attempts),
+            )
 
     async def offer(self, run: Run[Any]) -> Offer:
         """List what a worker offers the run, with its session, in an ``ostro.offer`` activity."""
@@ -310,6 +334,16 @@ class OstroPlugin(SimplePlugin):
             workflow_runner=OstroPlugin.passing,
         )
 
+    def configure_worker(self, config: WorkerConfig) -> WorkerConfig:
+        """Have the worker pass heartbeats on at least every two seconds.
+
+        A step hears that its run was stopped only when a heartbeat is passed on.
+        """
+        config = super().configure_worker(config)
+        given = config.get("max_heartbeat_throttle_interval", timedelta.max)
+        config["max_heartbeat_throttle_interval"] = min(given, timedelta(seconds=2))
+        return config
+
     @staticmethod
     def converting(given: DataConverter | None) -> DataConverter:
         """Return the client's data converter, set to convert with pydantic and else unchanged."""
@@ -353,14 +387,22 @@ class OstroPlugin(SimplePlugin):
         return agent.store
 
     @staticmethod
-    @contextmanager
-    def refusing() -> Generator[None]:
-        """Have Temporal give up at once on what trying again cannot help.
+    @asynccontextmanager
+    async def working() -> AsyncGenerator[None]:
+        """Heartbeat every second while a step works, and fail it at once on what is refused.
 
         Raises:
             ApplicationError: The provider refused a request as it stands, a ledger refused it,
-                or another run wrote to the session. Its type is the refusal's name.
+                or another run wrote to the session. Its type is the refusal's name, and Temporal
+                does not try the step again.
         """
+
+        async def beat() -> None:
+            while True:
+                activity.heartbeat()
+                await asyncio.sleep(1)
+
+        beats = asyncio.create_task(beat())
         try:
             yield
         except (ConflictError, LimitError, ProviderError) as error:
@@ -369,9 +411,11 @@ class OstroPlugin(SimplePlugin):
             raise ApplicationError(
                 error.message, error.context, type=type(error).__name__, non_retryable=True,
             ) from error
+        finally:
+            beats.cancel()
 
     async def ask(self, agent: Agent[Any], prompt: Prompt, tokens: int, deps: Any) -> Message:
-        """Return the model's reply to ``prompt``, publishing and heartbeating each chunk.
+        """Return the model's reply to ``prompt``, publishing each chunk, cut short when stopped.
 
         A ``ContextRead`` of ``tokens`` is published first. The agent's ledger is checked before
         the request and charged after it, as ``Agent.ask`` does.
@@ -380,11 +424,16 @@ class OstroPlugin(SimplePlugin):
         if self._publish is not None:
             window = agent.provider.context_window
             await self._publish(ContextRead(None, tokens, window), deps)
-        async for chunk in agent.ask(prompt, deps):
-            activity.heartbeat()
-            reply.absorb(chunk)
-            if self._publish is not None:
-                await self._publish(chunk, deps)
+        try:
+            async for chunk in agent.ask(prompt, deps):
+                reply.absorb(chunk)
+                if self._publish is not None:
+                    await self._publish(chunk, deps)
+        except asyncio.CancelledError:
+            why = activity.cancellation_details()
+            if why is None or not why.cancel_requested or not reply.text:
+                raise
+            reply.cut_short()
         reply.usage = agent.provider.charge(reply.usage)
         return reply
 
@@ -396,7 +445,7 @@ class OstroPlugin(SimplePlugin):
         than asked for twice.
         """
         agent, deps = await self.found(step.agent, step.deps)
-        with OstroPlugin.refusing():
+        async with OstroPlugin.working():
             if step.session is None:
                 return await self.ask(agent, step.whole([], {}), step.context_tokens, deps)
             store = OstroPlugin.store(agent)
@@ -452,7 +501,7 @@ class OstroPlugin(SimplePlugin):
     async def append(self, step: KeepStep) -> None:
         """Keep the messages in the agent's store for the session."""
         agent, _ = await self.found(step.agent, step.deps)
-        with OstroPlugin.refusing():
+        async with OstroPlugin.working():
             await OstroPlugin.store(agent).append(step.session, step.messages, step.at)
 
     @activity.defn(name="ostro.tool")
@@ -466,7 +515,11 @@ class OstroPlugin(SimplePlugin):
             ApplicationError: The agent on the worker has no such tool. It is not tried again.
         """
         agent, deps = await self.found(step.agent, step.deps)
-        async with self.scope(step.agent, deps) as ctx, AsyncExitStack() as servers:
+        async with (
+            OstroPlugin.working(),
+            self.scope(step.agent, deps) as ctx,
+            AsyncExitStack() as servers,
+        ):
             tools = {tool.name: tool for tool in await OstroPlugin.tools(ctx, agent, servers)}
             if step.call.name not in tools:
                 raise ApplicationError(

@@ -82,6 +82,30 @@ class ShapedForecast:
 
 
 @workflow.defn
+class StoppableForecast:
+    """Runs the weather agent on a prompt, durably, until it answers or is told to stop."""
+
+    going: Run[str] | None = None
+
+    @workflow.signal
+    def stop(self) -> None:
+        """Stop the run."""
+        if self.going is not None:
+            self.going.stop()
+
+    @workflow.run
+    async def run(self, prompt: str) -> list[str]:
+        """Return the text of each message the run added."""
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            deps = {"user": "ada"}
+            self.going = weather.stream(prompt, deps=deps, session="ada", kernel=kernel)
+            async for _ in self.going:
+                pass
+        return [message.text for message in self.going.added]
+
+
+@workflow.defn
 class TracedForecast:
     """Runs the weather agent on a prompt, durably, traced through the global tracer provider."""
 

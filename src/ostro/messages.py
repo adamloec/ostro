@@ -38,6 +38,8 @@ class StopReason(StrEnum):
     MAX_TOKENS = "max_tokens"
     STOP_SEQUENCE = "stop_sequence"
     REFUSAL = "refusal"
+    STOPPED = "stopped"
+    """The run was stopped while the reply was being written: it holds the text it had."""
 
 
 class BasePart(BaseModel):
@@ -249,6 +251,15 @@ class Message(BaseModel):
     def text(self) -> str:
         """The text of its text parts, joined."""
         return "".join(part.text for part in self.parts if isinstance(part, Text))
+
+    def cut_short(self) -> None:
+        """Make this a reply its run was stopped in, in place: only its text stays.
+
+        A model takes back neither thinking nor a tool call that broke off, and a call that was
+        whole was never run.
+        """
+        self.parts = [Text(text=self.text)]
+        self.stop, self.summary = StopReason.STOPPED, False
 
     def chunks(self) -> list[Chunk]:
         """Return chunks that ``absorb`` folds into a copy of this message: each part whole."""

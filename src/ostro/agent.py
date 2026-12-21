@@ -1,8 +1,8 @@
 """Agent — a model with its instructions and tools, and the runs that drive it to an answer."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Sequence
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, cast
@@ -64,13 +64,19 @@ class Run[T]:
         offer: What a worker gave a durable run to start from.
         context: The kernel scope the run happens in, once it is open.
         parts: What the run yields as it goes.
-        output: The final answer as the agent's output type, set when the run is done.
+        output: The final answer as the agent's output type, set when the run is done. A run
+            stopped before its answer has none.
+        stopped: Whether ``stop`` was called.
+        scopes: What the run is waiting for now, for ``stop`` to end.
+        unfinished: What the model reads as the result of a tool call the run was stopped in.
 
     Raises:
         ValueError: It has a session but its agent has no store, or both a session and a
             history, or neither and no prompt, or its agent has a cost budget and no price for
             its model.
     """
+
+    unfinished: ClassVar[str] = "The run was stopped before this call finished."
 
     agent: Agent[T] = field(repr=False)
     prompt: Content | None
@@ -89,6 +95,8 @@ class Run[T]:
     context: Context = field(init=False, repr=False)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
+    stopped: bool = False
+    scopes: set[asyncio.Timeout] = field(default_factory=set, repr=False)
 
     def __post_init__(self) -> None:
         """Refuse a run its agent cannot keep or pay for."""
@@ -101,6 +109,32 @@ class Run[T]:
 
     def __aiter__(self) -> AsyncIterator[Part]:
         return self.parts
+
+    def stop(self) -> None:
+        """Stop the run at once, and keep what it wrote so far. A run that is over stays as it is.
+
+        The reply being written joins the conversation with the text it has, if any, and its
+        ``stop`` is ``STOPPED``. A tool call still running is cancelled, and its result says so. The
+        iteration then ends with no ``output``, and the conversation can go on in a later run.
+        Call it from the event loop the run goes in: in a durable run, from its workflow.
+        """
+        self.stopped = True
+        for scope in self.scopes:
+            scope.reschedule(asyncio.get_running_loop().time())
+
+    async def unless_stopped[R](self, work: Awaitable[R], instead: R) -> R:
+        """Return what ``work`` returns, or once the run is stopped, cancel it for ``instead``."""
+        scope = asyncio.timeout(None)
+        self.scopes.add(scope)
+        try:
+            async with scope:
+                return await work
+        except TimeoutError:
+            if not scope.expired():
+                raise
+            return instead
+        finally:
+            self.scopes.remove(scope)
 
     async def add(self, message: Message) -> None:
         """Add a message the run produced, and keep it in the session's store at once.
@@ -146,38 +180,59 @@ class Run[T]:
         finally:
             await ctx.emit(RunEnded(self, failure))
 
-    async def reply(self, prompt: Prompt, *, joins: bool = True) -> AsyncIterator[Chunk]:
-        """Ask the model for a reply to ``prompt`` through ``StreamReply``, and return its chunks.
+    async def reply(self, prompt: Prompt, *, joins: bool = True) -> AsyncGenerator[Chunk]:
+        """Ask the model for a reply to ``prompt`` through ``StreamReply``, and yield its chunks.
 
+        They end early when the run is stopped, and a run stopped already asks for none. A
+        durable reply comes once its step has ended, and is kept, so all of it is yielded.
         ``ContextRead`` is emitted first. In a durable run, the durability may hand the run off
-        before it, and the reply comes from a durable step, whole.
+        before it.
 
         Args:
             prompt: What the model is sent.
             joins: Whether the caller adds the reply to the conversation as it comes. One that
                 sums the conversation up does not join it: the summary made of it does.
         """
+        if self.stopped:
+            return
         if self.durability:
             await self.durability.hand_off(self)
         window = self.agent.provider.context_window
         await self.context.emit(ContextRead(self, self.context_tokens, window))
         core = self.durability.stream if self.durability else StreamReply.open
-        return await self.context.call(StreamReply(prompt, self, joins), core)
+        asking = self.context.call(StreamReply(prompt, self, joins), core)
+        chunks = await self.unless_stopped(asking, None)
+        if chunks is None:
+            return
+        async with aclosing(chunks):
+            while chunk := await self.unless_stopped(anext(chunks, None), None):
+                yield chunk
+                if self.stopped and self.durability is None:
+                    return
 
     async def execute(self, calls: list[ToolCall]) -> list[ToolResult]:
-        """Run ``calls`` together, each through ``RunTool``, and add their results as one message.
-
-        A call to a tool nobody offers comes back as an error the model reads. In a durable run,
-        each call is a durable step.
+        """Run ``calls`` together, and add their results as one message.
 
         Returns:
             The results, in the order of the calls.
         """
-        core = self.durability.execute if self.durability else RunTool.execute
-        requests = [RunTool(call, self.tools.get(call.name), self) for call in calls]
-        results = await asyncio.gather(*(self.context.call(event, core) for event in requests))
+        results = await asyncio.gather(*map(self.perform, calls))
         await self.add(Message(role=Role.USER, parts=list(results)))
         return results
+
+    async def perform(self, call: ToolCall) -> ToolResult:
+        """Run ``call`` through ``RunTool``, and return its result.
+
+        A call to a tool nobody offers comes back as an error the model reads, as does one the
+        run is stopped in or before. In a durable run, the call is a durable step.
+        """
+        said = Text(text=self.unfinished)
+        unfinished = ToolResult(call_id=call.id, content=[said], is_error=True)
+        if self.stopped:
+            return unfinished
+        event = RunTool(call, self.tools.get(call.name), self)
+        core = self.durability.execute if self.durability else RunTool.execute
+        return await self.unless_stopped(self.context.call(event, core), unfinished)
 
     @property
     def briefing(self) -> list[Message]:
@@ -361,7 +416,7 @@ class ContextRead(Signal):
 
 
 @dataclass(frozen=True)
-class StreamReply(Call[AsyncIterator[Chunk]]):
+class StreamReply(Call[AsyncGenerator[Chunk]]):
     """Asks the run's model for one reply, which streams back as chunks.
 
     Wrappers can change the prompt or watch the reply. A durability plugin provides the core
@@ -379,7 +434,7 @@ class StreamReply(Call[AsyncIterator[Chunk]]):
     joins: bool
 
     @staticmethod
-    async def open(event: StreamReply) -> AsyncIterator[Chunk]:
+    async def open(event: StreamReply) -> AsyncGenerator[Chunk]:
         """The core of the call: stream the reply from the agent's provider, through its ledger."""
         return event.run.agent.ask(event.prompt, event.run.deps)
 
@@ -619,9 +674,10 @@ class Agent[T = str](BaseModel):
             await ledger.check(deps)
         usage: Usage | None = None
         try:
-            async for chunk in self.provider.stream(prompt):
-                usage = chunk.usage or usage
-                yield chunk
+            async with aclosing(self.provider.stream(prompt)) as chunks:
+                async for chunk in chunks:
+                    usage = chunk.usage or usage
+                    yield chunk
         finally:
             if ledger is not None and (cost := self.provider.charge(usage)) is not None:
                 await ledger.charge(deps, cost)
@@ -693,8 +749,10 @@ class Agent[T = str](BaseModel):
         asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
         summing = Prompt(messages=[*run.briefing, *run.window, asking], **dict(self.settings))
         recap = Message(role=Role.ASSISTANT)
-        async for chunk in await run.reply(summing, joins=False):
+        async for chunk in run.reply(summing, joins=False):
             recap.absorb(chunk)
+        if run.stopped:
+            return
         notes: list[Part] = [Text(text=self.summarized + recap.text)]
         usage = self.provider.charge(recap.usage)
         await run.add(Message(role=Role.USER, parts=notes, usage=usage, summary=True))
@@ -770,12 +828,18 @@ class Agent[T = str](BaseModel):
                 last = turn == self.max_turns - 1
                 await self.compact(run)
                 reply = Message(role=Role.ASSISTANT)
-                async for chunk in await run.reply(self.prompt(run, last=last)):
+                async for chunk in run.reply(self.prompt(run, last=last)):
                     reply.absorb(chunk)
                     if (piece := reply.added(chunk)) is not None:
                         yield piece
+                if run.stopped and reply.stop is None:
+                    if not reply.text:
+                        return
+                    reply.cut_short()
                 reply.usage = self.provider.charge(reply.usage)
                 await run.add(reply)
+                if reply.stop is StopReason.STOPPED:
+                    return
                 for part in reply.parts:
                     if reply.summary and isinstance(part, Compaction):
                         yield part

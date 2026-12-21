@@ -7,7 +7,7 @@ extra; the application sets up the SDK and where spans and metrics are exported.
 
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from importlib.metadata import version
@@ -182,8 +182,8 @@ class Tracing(BasePlugin):
     async def reply(
         self,
         event: StreamReply,
-        proceed: Callable[[StreamReply], Awaitable[AsyncIterator[Chunk]]],
-    ) -> AsyncIterator[Chunk]:
+        proceed: Callable[[StreamReply], Awaitable[AsyncGenerator[Chunk]]],
+    ) -> AsyncGenerator[Chunk]:
         """Open a span for the reply, current while it is asked for, and close it after it.
 
         The span's context goes along with the request, as ``traceparent``.
@@ -209,8 +209,8 @@ class Tracing(BasePlugin):
         return self.watched(span, chunks, event.run, began)
 
     async def watched(
-        self, span: Span, chunks: AsyncIterator[Chunk], run: Run[Any], began: float,
-    ) -> AsyncIterator[Chunk]:
+        self, span: Span, chunks: AsyncGenerator[Chunk], run: Run[Any], began: float,
+    ) -> AsyncGenerator[Chunk]:
         """Pass the reply's chunks on, timing the first that carries output, then close its span.
 
         A chunk carries output when it adds text, reasoning or a summary, or starts a tool call.
