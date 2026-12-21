@@ -23,7 +23,7 @@ from ostro.messages import (
     Usage,
 )
 from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, Capability, Price
+from ostro.providers.provider import BaseProvider, Capability, ModelInfo
 
 type OpenAIModel = Literal[
     "chat-latest",
@@ -95,7 +95,8 @@ class OpenAI(BaseProvider):
         capabilities: What it supports, with its reference model, gpt-5.4-nano. Stop sequences
             are not among them: the Responses API takes none.
         compaction_floor: The smallest compaction threshold the API takes.
-        prices: Each OpenAI model's price, as ``scripts/model_lists.py`` last wrote it.
+        models: Each OpenAI model's price and window, as ``scripts/model_lists.py`` last wrote
+            them.
         exhausted: The code of a 429 that means the account's quota is spent, not a rate limit.
     """
 
@@ -111,7 +112,7 @@ class OpenAI(BaseProvider):
         },
     )
     compaction_floor: ClassVar[int] = 1_000
-    prices: ClassVar[dict[str, Price]] = Price.table("openai")
+    models: ClassVar[dict[str, ModelInfo]] = ModelInfo.table("openai")
     exhausted: ClassVar[frozenset[str]] = frozenset({"insufficient_quota"})
 
     name: str = Field(default="openai", description="The provider's name, as its errors report it.")

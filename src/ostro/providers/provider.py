@@ -81,14 +81,23 @@ class Price(BaseModel):
         )
         return spent / 1_000_000
 
+
+class ModelInfo(BaseModel):
+    """What the model table lists for one model: its price and its context window."""
+
+    price: Price | None = Field(default=None, description="What the model costs.")
+    context_window: int | None = Field(
+        default=None, description="The most tokens the model reads, prompt and reply together.",
+    )
+
     @staticmethod
-    def table(provider: str) -> dict[str, Price]:
-        """Return the price of each of ``provider``'s models, by id, from ``prices.json``.
+    def table(provider: str) -> dict[str, ModelInfo]:
+        """Return what ``models.json`` lists for each of ``provider``'s models, by id.
 
         ``scripts/model_lists.py`` writes the file from OpenRouter's list of models.
         """
-        listed = files("ostro.providers").joinpath("prices.json").read_text()
-        return TypeAdapter(dict[str, dict[str, Price]]).validate_json(listed).get(provider, {})
+        listed = files("ostro.providers").joinpath("models.json").read_text()
+        return TypeAdapter(dict[str, dict[str, ModelInfo]]).validate_json(listed).get(provider, {})
 
 
 class Embeddings(BaseModel):
@@ -120,13 +129,13 @@ class BaseProvider(BaseModel, ABC):
         capabilities: What its API does natively. None here; each provider names its own.
         compaction_floor: The smallest threshold, in tokens, its native compaction takes. Below
             it, the agent compacts the conversation itself.
-        prices: The price of each model the provider knows, by id: none here, and each
-            provider's from ``Price.table``.
+        models: What the model table lists for each model the provider knows, by id: none
+            here, and each provider's from ``ModelInfo.table``.
     """
 
     retryable: ClassVar[frozenset[int]] = frozenset({408, 429, 500, 502, 503, 504, 529})
     exhausted: ClassVar[frozenset[str]] = frozenset()
-    prices: ClassVar[dict[str, Price]] = {}
+    models: ClassVar[dict[str, ModelInfo]] = {}
     capabilities: ClassVar[frozenset[Capability]] = frozenset()
     compaction_floor: ClassVar[int] = 0
     clients: ClassVar[
@@ -153,15 +162,23 @@ class BaseProvider(BaseModel, ABC):
     )
     price: Price | None = Field(
         default=None,
-        description="What the model costs, for a model the provider's prices do not list or a "
+        description="What the model costs, for a model the provider's models do not list or a "
         "rate of your own. Left unset, it is the listed price, or None for an unlisted model.",
+    )
+    context_window: int | None = Field(
+        default=None,
+        description="The most tokens the model reads, prompt and reply together, for a model the "
+        "provider's models do not list. Left unset, it is the listed window, or None for an "
+        "unlisted model.",
     )
     _client: httpx2.AsyncClient | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
-    def listed_price(self) -> Self:
-        """Take the model's price from ``prices`` when none was given."""
-        self.price = self.price or self.prices.get(self.model)
+    def listed(self) -> Self:
+        """Take the model's price and window from ``models`` where none was given."""
+        info = self.models.get(self.model, ModelInfo())
+        self.price = self.price or info.price
+        self.context_window = self.context_window or info.context_window
         return self
 
     def charge(self, usage: Usage | None) -> Usage | None:

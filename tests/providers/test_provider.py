@@ -153,17 +153,18 @@ def test_a_long_prompt_is_charged_at_the_long_price():
     assert price.cost(Usage(input_tokens=60, cache_read_tokens=40)) == pytest.approx(200e-6)
 
 
-def test_a_provider_takes_its_models_listed_price_unless_given_one():
+def test_a_provider_takes_its_models_listed_price_and_window_unless_given_them():
     given = Price(input=1, output=2)
 
     listed = Anthropic(model="claude-opus-5-5", api_key="k")
-    chosen = Anthropic(model="claude-opus-5-5", api_key="k", price=given)
+    chosen = Anthropic(model="claude-opus-5-5", api_key="k", price=given, context_window=200_000)
     local = OpenAIChat(model="llama3", base_url="http://localhost:11434/v1")
 
-    assert listed.price == Anthropic.prices["claude-opus-5-5"]
-    assert chosen.price == given
-    assert local.price is None
-    assert "gpt-5.4-nano" in OpenAI.prices
+    assert listed.price == Anthropic.models["claude-opus-5-5"].price
+    assert listed.context_window == 1_000_000
+    assert (chosen.price, chosen.context_window) == (given, 200_000)
+    assert (local.price, local.context_window) == (None, None)
+    assert OpenAI.models["gpt-5.4-nano"].context_window
 
 
 def test_a_provider_charges_usage_only_when_it_has_a_price():

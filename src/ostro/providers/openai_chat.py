@@ -23,7 +23,7 @@ from ostro.messages import (
 )
 from ostro.providers.openai import OpenAIModel
 from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, Capability, Price
+from ostro.providers.provider import BaseProvider, Capability, ModelInfo
 
 
 class OpenAIChat(BaseProvider):
@@ -40,8 +40,9 @@ class OpenAIChat(BaseProvider):
     Attributes:
         capabilities: What it supports, with its reference model, gpt-4.1-mini.
         stop_reasons: Each Chat Completions finish reason and the stop reason it means here.
-        prices: Each OpenAI model's price, as ``scripts/model_lists.py`` last wrote it. Another
-            server's models are not listed: give such a provider a ``price`` to count costs.
+        models: Each OpenAI model's price and window, as ``scripts/model_lists.py`` last wrote
+            them. Another server's models are not listed: give such a provider a ``price`` to
+            count costs, and a ``context_window``.
         exhausted: The code of a 429 that means the account's quota is spent, not a rate limit.
     """
 
@@ -54,7 +55,7 @@ class OpenAIChat(BaseProvider):
             Capability.EMBEDDING,
         },
     )
-    prices: ClassVar[dict[str, Price]] = Price.table("openai")
+    models: ClassVar[dict[str, ModelInfo]] = ModelInfo.table("openai")
     exhausted: ClassVar[frozenset[str]] = frozenset({"insufficient_quota"})
     stop_reasons: ClassVar[dict[str, StopReason]] = {
         "stop": StopReason.END_TURN,

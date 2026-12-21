@@ -1,4 +1,4 @@
-"""Write each provider's known models into its module, and their prices into ``prices.json``.
+"""Write each provider's known models into its module, and their prices and windows to a table.
 
 Run it with both API keys in the environment:
 
@@ -6,8 +6,8 @@ Run it with both API keys in the environment:
 
 It rewrites the ``AnthropicModel`` and ``OpenAIModel`` declarations, so an editor offers the
 current model ids as completions. OpenAI's list is what the key's account can use, filtered to
-chat models. Neither API states prices, so they come from OpenRouter's public list of models,
-matched by name: a model OpenRouter does not list has no price.
+chat models. Prices and context windows, written to ``models.json``, come from OpenRouter's
+public list of models, matched by name: a model OpenRouter does not list has neither.
 """
 
 import ast
@@ -47,14 +47,14 @@ async def openai_models(client: httpx2.AsyncClient) -> list[str]:
     return [name for name in names if chat.match(name) and not other.search(name)]
 
 
-async def openrouter_prices(client: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
-    """Return OpenRouter's pricing of each model it lists, keyed as ``plain`` keys model ids.
+async def openrouter_models(client: httpx2.AsyncClient) -> dict[str, dict[str, Any]]:
+    """Return each model OpenRouter lists, as it lists it, keyed as ``plain`` keys model ids.
 
     Variants such as ``:batch`` are left out.
     """
     response = await client.get("https://openrouter.ai/api/v1/models")
     return {
-        plain(model["id"]): model["pricing"]
+        plain(model["id"]): model
         for model in response.raise_for_status().json()["data"]
         if ":" not in model["id"]
     }
@@ -109,25 +109,28 @@ def declare(path: Path, alias: str, models: list[str]) -> None:
 
 
 async def main() -> None:
-    """Fetch the lists and prices, and write them into the provider package."""
+    """Fetch the lists, prices and windows, and write them into the provider package."""
     providers = Path(__file__).resolve().parents[1] / "src" / "ostro" / "providers"
     async with httpx2.AsyncClient(timeout=30) as client:
         listed = {
             "anthropic": await anthropic_models(client),
             "openai": await openai_models(client),
         }
-        priced = await openrouter_prices(client)
+        known = await openrouter_models(client)
     declare(providers / "anthropic.py", "AnthropicModel", listed["anthropic"])
     declare(providers / "openai.py", "OpenAIModel", listed["openai"])
-    prices = {
+    table = {
         vendor: {
-            model: price(priced[plain(f"{vendor}/{model}")])
+            model: {
+                "price": price(known[plain(f"{vendor}/{model}")]["pricing"]),
+                "context_window": known[plain(f"{vendor}/{model}")]["context_length"],
+            }
             for model in sorted(set(models))
-            if plain(f"{vendor}/{model}") in priced
+            if plain(f"{vendor}/{model}") in known
         }
         for vendor, models in listed.items()
     }
-    (providers / "prices.json").write_text(json.dumps(prices, indent=2) + "\n")
+    (providers / "models.json").write_text(json.dumps(table, indent=2) + "\n")
 
 
 if __name__ == "__main__":
