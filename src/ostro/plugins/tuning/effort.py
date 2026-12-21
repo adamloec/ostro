@@ -1,6 +1,7 @@
 """Adaptive effort — each request's effort is picked from where the run stands."""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 from pydantic import Field
 
@@ -51,4 +52,4 @@ class AdaptiveEffort(BasePlugin):
         if event.prompt.effort is not None:
             return await proceed(event)
         prompt = event.prompt.model_copy(update={"effort": self.effort(event)})
-        return await proceed(StreamReply(prompt, event.run))
+        return await proceed(replace(event, prompt=prompt))

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from ostro.kernel import Call, Listing
 from ostro.lib.schema import PromptSchema
-from ostro.messages import File, Message, Role, Text, ToolCall, ToolResult
+from ostro.messages import File, Text, ToolCall, ToolResult
 from ostro.providers import ToolSpec
 from ostro.stores import BaseStore
 
@@ -282,7 +282,7 @@ class KeptResult(BaseModel):
         reading = ""
         if store is not None:
             handle = f"result-{uuid.uuid4().hex}"
-            await store.append(handle, [Message(role=Role.USER, parts=[Text(text=text)])])
+            await store.keep_text(handle, text)
             reading = f" Read on with read_result, handle {handle}, offset {limit}."
         files = [part for part in result.content if not isinstance(part, Text)]
         note = f"[Cut to the first {limit} of {len(text)} characters.{reading}]"
@@ -313,10 +313,7 @@ class KeptResult(BaseModel):
         Raises:
             ValueError: No result is kept under the handle.
         """
-        kept = await store.load(handle)
-        if not kept:
-            raise ValueError(f"No result is kept as {handle}")
-        text = kept[0].text
+        text = await store.read_text(handle)
         end = min(offset + chars, len(text))
         if end >= len(text):
             return text[offset:]

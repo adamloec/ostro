@@ -55,7 +55,9 @@ class Run[T]:
         skills: The skills the run's model may read, once the run has listed them.
         tools: The tools the run offers, by name, once it has listed them.
         servers: Where the agent's MCP servers are opened, to close when the run ends.
-        durability: The kernel's durability, in a durable run: it keeps the session's messages.
+        kept: How many of the conversation's messages the session's store holds.
+        durability: The kernel's durability, in a durable run.
+        offer: What a worker gave a durable run to start from.
         context: The kernel scope the run happens in, once it is open.
         parts: What the run yields as it goes.
         output: The final answer as the agent's output type, set when the run is done.
@@ -76,7 +78,9 @@ class Run[T]:
     skills: list[Skill] = field(default_factory=list, repr=False)
     tools: dict[str, Tool] = field(default_factory=dict, repr=False)
     servers: AsyncExitStack = field(default_factory=AsyncExitStack, repr=False)
+    kept: int = field(default=0, repr=False)
     durability: BaseDurability | None = field(default=None, repr=False)
+    offer: Offer = field(default_factory=Offer, repr=False)
     context: Context = field(init=False, repr=False)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
@@ -96,20 +100,27 @@ class Run[T]:
     async def add(self, message: Message) -> None:
         """Add a message the run produced, and keep it in the session's store at once.
 
-        It is kept through ``KeepMessages``; in a durable run, in a durable step.
+        In a durable run, the step for the next reply keeps it.
         """
         self.added.append(message)
-        if self.agent.store is None or self.session is None:
+        if self.durability is None:
+            await self.keep()
+
+    async def keep(self) -> None:
+        """Keep what the session's store does not hold yet, through ``KeepMessages``."""
+        if not self.unkept:
             return
         core = self.durability.append if self.durability else KeepMessages.append
-        await self.context.call(KeepMessages([message], self), core)
+        await self.context.call(KeepMessages(self.unkept, self.kept, self), core)
+        self.kept = len(self.messages)
 
     @asynccontextmanager
     async def opened(self, ctx: Context) -> AsyncGenerator[Run[T]]:
         """Set the run up in the kernel scope ``ctx``, for as long as it goes.
 
-        It finds the kernel's durability and starts the run through ``StartRun``. ``RunEnded``
-        is emitted once the run is over, however it ends, with its servers closed.
+        It finds the kernel's durability and starts the run through ``StartRun``. Once the run is
+        over, however it ends, what its session's store lacks is kept, its servers are closed,
+        and ``RunEnded`` is emitted.
         """
         self.context = ctx
         try:
@@ -120,25 +131,33 @@ class Run[T]:
         try:
             async with self.servers:
                 await ctx.call(StartRun(self), StartRun.open)
-                yield self
+                try:
+                    yield self
+                finally:
+                    await self.keep()
         except BaseException as error:
             failure = error
             raise
         finally:
             await ctx.emit(RunEnded(self, failure))
 
-    async def reply(self, prompt: Prompt) -> AsyncIterator[Chunk]:
+    async def reply(self, prompt: Prompt, *, joins: bool = True) -> AsyncIterator[Chunk]:
         """Ask the model for a reply to ``prompt`` through ``StreamReply``, and return its chunks.
 
         ``ContextRead`` is emitted first. In a durable run, the durability may hand the run off
         before it, and the reply comes from a durable step, whole.
+
+        Args:
+            prompt: What the model is sent.
+            joins: Whether the caller adds the reply to the conversation as it comes. One that
+                sums the conversation up does not join it: the summary made of it does.
         """
         if self.durability:
             await self.durability.hand_off(self)
         window = self.agent.provider.context_window
         await self.context.emit(ContextRead(self, self.context_tokens, window))
         core = self.durability.stream if self.durability else StreamReply.open
-        return await self.context.call(StreamReply(prompt, self), core)
+        return await self.context.call(StreamReply(prompt, self, joins), core)
 
     async def execute(self, calls: list[ToolCall]) -> list[ToolResult]:
         """Run ``calls`` together, each through ``RunTool``, and add their results as one message.
@@ -168,6 +187,11 @@ class Run[T]:
     def messages(self) -> list[Message]:
         """The whole conversation, to pass as the next run's history."""
         return [*self.history, *self.added]
+
+    @property
+    def unkept(self) -> list[Message]:
+        """The latest messages, which the session's store lacks: none without a session."""
+        return self.messages[self.kept :] if self.session is not None else []
 
     @property
     def window(self) -> list[Message]:
@@ -244,17 +268,19 @@ class StartRun(Call[None]):
         """
         run = event.run
         agent, durable, ctx = run.agent, run.durability, run.context
-        offer = await durable.offer(run) if durable else Offer()
-        own = filter(None, [agent.instructions])
-        run.instructions = await ListInstructions.listed(ctx, *offer.instructions, *own)
-        run.skills = await ListSkills.listed(ctx, *offer.skills, *agent.skills)
         if durable:
-            tools = BaseDurability.toolbox(run, offer.tools)
+            run.offer = await durable.offer(run)
+        own = filter(None, [agent.instructions])
+        run.instructions = await ListInstructions.listed(ctx, *run.offer.instructions, *own)
+        run.skills = await ListSkills.listed(ctx, *run.offer.skills, *agent.skills)
+        if durable:
+            tools = BaseDurability.toolbox(run)
         else:
             tools = await agent.toolbox(run.servers, run.skills)
         run.tools = {tool.name: tool for tool in await ListTools.listed(ctx, *tools)}
         if agent.store is not None and run.session is not None:
-            run.history = offer.history if durable else await agent.store.load(run.session)
+            run.history = run.offer.history if durable else await agent.store.load(run.session)
+            run.kept = len(run.history)
 
 
 @dataclass(frozen=True)
@@ -269,14 +295,18 @@ class ListInstructions(Listing[str]):
 class KeepMessages(Call[None]):
     """Keeps messages a run added in its session's store, as each is added.
 
-    A durability plugin provides the core instead, so they are kept in a durable step.
+    In a durable run, the step for each reply keeps them instead, with the reply. This is then
+    called once at most, when the run ends with messages no reply followed, and the durability
+    provides its core.
 
     Attributes:
         messages: The messages.
+        at: The place in the session the first of them goes.
         run: The run that added them, which has a session and an agent with a store.
     """
 
     messages: list[Message]
+    at: int
     run: Run[Any]
 
     @staticmethod
@@ -284,7 +314,7 @@ class KeepMessages(Call[None]):
         """The core of the call: append the messages to the agent's store."""
         store, session = event.run.agent.store, event.run.session
         if store is not None and session is not None:
-            await store.append(session, event.messages)
+            await store.append(session, event.messages, event.at)
 
 
 @dataclass(frozen=True)
@@ -334,10 +364,13 @@ class StreamReply(Call[AsyncIterator[Chunk]]):
     Attributes:
         prompt: What the model is sent.
         run: The run it is a reply in.
+        joins: Whether the reply joins the conversation, as every one does but the one that sums
+            it up. Change an event with ``dataclasses.replace``, which carries this along.
     """
 
     prompt: Prompt
     run: Run[Any]
+    joins: bool
 
     @staticmethod
     async def open(event: StreamReply) -> AsyncIterator[Chunk]:
@@ -507,8 +540,9 @@ class Agent[T = str](BaseModel):
             host.root.scope() as ctx,
             run.opened(ctx),
         ):
+            run.session = None
             if prompt is not None:
-                run.added.append(Agent.asking(prompt))
+                await run.add(Agent.asking(prompt))
             return self.prompt(run, last=run.turns == self.max_turns - 1)
 
     async def run(
@@ -636,7 +670,7 @@ class Agent[T = str](BaseModel):
         asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
         summing = Prompt(messages=[*run.briefing, *run.window, asking], **dict(self.settings))
         recap = Message(role=Role.ASSISTANT)
-        async for chunk in await run.reply(summing):
+        async for chunk in await run.reply(summing, joins=False):
             recap.absorb(chunk)
         notes: list[Part] = [Text(text=self.summarized + recap.text)]
         usage = self.provider.charge(recap.usage)

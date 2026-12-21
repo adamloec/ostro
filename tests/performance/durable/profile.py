@@ -5,7 +5,7 @@ import gc
 import statistics
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from typing import Any, ClassVar
@@ -17,9 +17,8 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, Worker
 
 from ostro.plugins.durability.temporal import OstroPlugin
-from tests.performance.durable.by_hand import ByHand, look, think
-from tests.performance.durable.by_ostro import ByOstro, Places, agents
-from tests.performance.durable.by_pydantic_ai import ByPydanticAI
+from tests.performance.durable.agents import Places, agents
+from tests.performance.durable.workflows import ByHand, ByOstro, ByPydanticAI, look, think
 
 
 @dataclass(frozen=True)
@@ -64,8 +63,8 @@ class Profile:
     """Runs the errand each way on one Temporal server, taking turns so drift favors none.
 
     Attributes:
-        ways: Each way by name: by hand, by an Ostro agent with a tool of its own, by one that
-            also keeps a session, by one whose tool a worker's plugin offers, and by pydantic-ai.
+        ways: Each way by name: by hand, by Ostro keeping a session, the same with tools its
+            worker's plugin offers, by Ostro with no session, and by pydantic-ai, which has none.
     """
 
     @staticmethod
@@ -80,28 +79,32 @@ class Profile:
 
     ways: ClassVar[dict[str, Way]] = {
         "by hand": Way(ByHand, list, activities=(think, look)),
-        "ostro": Way(ByOstro, ostro, ("plain",)),
-        "ostro, session": Way(ByOstro, ostro, ("session",)),
+        "ostro": Way(ByOstro, ostro, ("session",)),
         "ostro, plugin": Way(ByOstro, ostro, ("plugin",)),
+        "ostro, no session": Way(ByOstro, ostro, ("plain",)),
         "pydantic-ai": Way(ByPydanticAI, lambda: [PydanticAIPlugin()]),
     }
 
     @staticmethod
-    async def measure(lookups: int, rounds: int, burst: int) -> dict[str, Cost]:
+    async def measure(
+        lookups: int, rounds: int, burst: int, names: Sequence[str] = tuple(ways),
+    ) -> dict[str, Cost]:
         """Return what the errand costs each way.
 
         Args:
             lookups: How many tools the errand calls, one a reply.
             rounds: How many times each measure is taken.
             burst: How many runs start at once to count the runs a second.
+            names: The ways to measure: all of them unless given.
         """
+        ways = {name: Profile.ways[name] for name in names}
         async with (
             await WorkflowEnvironment.start_time_skipping() as env,
             AsyncExitStack() as workers,
         ):
             host = env.client.service_client.config.target_host
             clients: dict[str, Client] = {}
-            for name, way in Profile.ways.items():
+            for name, way in ways.items():
                 clients[name] = await Client.connect(host, plugins=way.plugins())
                 worker = Worker(
                     clients[name],
@@ -112,7 +115,7 @@ class Profile:
                 await workers.enter_async_context(worker)
 
             async def run(name: str) -> WorkflowHandle[Any, Any]:
-                way = Profile.ways[name]
+                way = ways[name]
                 arguments = [str(lookups), *way.arguments]
                 handle = await clients[name].start_workflow(
                     way.flow.run, args=arguments, id=str(uuid.uuid4()), task_queue=name,
@@ -120,10 +123,10 @@ class Profile:
                 assert await handle.result() == "Done."
                 return handle
 
-            last = {name: await run(name) for name in Profile.ways}
-            taken: dict[str, list[tuple[float, ...]]] = {name: [] for name in Profile.ways}
+            last = {name: await run(name) for name in ways}
+            taken: dict[str, list[tuple[float, ...]]] = {name: [] for name in ways}
             for _ in range(rounds):
-                for name, way in Profile.ways.items():
+                for name, way in ways.items():
                     history = await last[name].fetch_history()
                     replayer = Replayer(workflows=[way.flow], plugins=way.plugins())
                     gc.collect()

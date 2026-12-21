@@ -42,9 +42,9 @@ class Watched(MemoryStore):
         self.current.append(trace.get_current_span().get_span_context().span_id)
         return await super().load(session)
 
-    async def append(self, session: str, messages: Sequence[Message]) -> None:
+    async def append(self, session: str, messages: Sequence[Message], at: int) -> None:
         self.current.append(trace.get_current_span().get_span_context().span_id)
-        await super().append(session, messages)
+        await super().append(session, messages, at)
 
 
 @pytest.fixture
@@ -282,10 +282,9 @@ async def test_a_durable_run_is_traced_and_counted_once_however_often_it_replays
     [run] = named(spans, "invoke_agent weather")
     replies = named(spans, "chat test")
     [looked] = named(spans, "execute_tool city_id")
-    own = ("offer", "append")
-    steps = [span for span in spans if span.name.removeprefix("StartActivity:ostro.") in own]
-    assert len(replies) == 2 and len(steps) == 5
-    assert all(under(span, run) for span in [*replies, looked, *steps])
+    [offer] = named(spans, "StartActivity:ostro.offer")
+    assert len(replies) == 2 and not named(spans, "StartActivity:ostro.append")
+    assert all(under(span, run) for span in [*replies, looked, offer])
     assert not any("gen_ai.response.time_to_first_chunk" in (s.attributes or {}) for s in replies)
     [timed] = points(counted_globally, "gen_ai.client.inference.duration")
     assert timed.count == 2

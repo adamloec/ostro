@@ -54,6 +54,20 @@ class Forecast:
 
 
 @workflow.defn
+class SummedForecast:
+    """Runs the weather agent on a prompt, durably, summing the conversation up at 100 tokens."""
+
+    @workflow.run
+    async def run(self, prompt: str) -> str:
+        """Return the agent's answer."""
+        summing = weather.model_copy(update={"compact_at_tokens": 100})
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            run = await summing.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+        return run.text
+
+
+@workflow.defn
 class TracedForecast:
     """Runs the weather agent on a prompt, durably, traced through the global tracer provider."""
 

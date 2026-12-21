@@ -214,6 +214,12 @@ await agent.run("What is my favorite color?", session="ada")
 
 `FileStore` writes one JSON Lines file per session and only ever appends to it. `MemoryStore`
 keeps sessions in memory. A store of your own subclasses `BaseStore` with `load` and `append`.
+`append` is given the place its messages go, counted from 0, so a write made twice keeps each
+message once.
+
+Run one agent at a time on a session. When two runs write to one, the first to reach a place
+keeps it, and the other stops with `ConflictError` rather than mix the two conversations. In a
+durable run, naming the workflow after the session makes Temporal see to that.
 
 A run with no prompt goes on from its history or session as it stands, asking the model for the
 next reply: after a crash, say, or when a durable run hands off. It counts its turns and spending
@@ -629,9 +635,9 @@ RunWorkflow:Forecast                     2353 ms
 
 With the `temporal` extra, run the agent inside a Temporal workflow, in a kernel with the
 `Temporal` plugin. A run starts with one activity, which lists what it offers and loads its
-session. After that, each model reply, each tool call and each message a session keeps is an
-activity. Activities are retried on failure and never run twice once they finish, so a worker
-restarted mid-run picks up where it stopped.
+session. After that, each model reply and each tool call is an activity. Activities are retried
+on failure and never run twice once they finish, so a worker restarted mid-run picks up where it
+stopped.
 
 ```python
 @workflow.defn
@@ -654,6 +660,12 @@ worker's store, so it never enters the history whole. A ledger's refusal is not 
 trace durable runs, see [Tracing](#tracing). `OstroPlugin(publish=...)` shows the run live from the worker, given each event and the run's
 deps: a `ContextRead` before each reply, the reply's chunks as they arrive, and each tool call
 before it runs and its result after. See [`examples/11_durable.py`](examples/11_durable.py).
+
+**Give a durable run a session.** The reply activity then keeps the session itself, and is sent
+only what the store does not hold: the latest results whole, earlier messages by their place in
+the session, and tools by name. The workflow's history grows by the same amount with every call,
+however long the conversation is. Without a session, every reply activity carries all of it. A
+tool's result is stored when the next reply starts; `publish` shows it at once.
 
 **Plugins in a durable run.** Workflow code does no I/O, so where a plugin loads depends on what
 it does:
@@ -767,6 +779,7 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 |---|---|
 | `ProviderError` | the API refused the request after retries, or broke off a reply. `retryable` says whether trying again could help: in a durable run, one that can't is not tried again |
 | `OutputError` | no answer fit the output type within `max_turns` |
+| `ConflictError` | another run wrote to the run's session |
 | `LimitError` | a run went past `token_budget` or `cost_budget_usd`, or its agent's ledger refused a request |
 | `MCPError` | an MCP server refused or failed |
 
@@ -833,9 +846,10 @@ Each runs on Claude Haiku 5.5 and GPT-5.4 nano:
 - **Answers:** each case's answer must pass its checks. A case a model got wrong when recorded is
   an expected failure.
 - **Speed:** replayed, a run must take under 25 ms of Ostro's own time.
-- **Durable speed:** on Temporal's test server, a run must cost less than the same run on
-  pydantic-ai, in time, history and replay, and take one step more than a workflow written by
-  hand. `uv run python -m tests.performance.durable` prints what each costs.
+- **Durable speed:** on Temporal's test server, a run that keeps a session must cost less than
+  the same run on pydantic-ai that keeps none, in time, history and replay. It must take one step
+  more than a workflow written by hand, and its history must grow by the same amount with every
+  call. `uv run python -m tests.performance.durable` prints what each costs.
 
 Recording them again runs every case live, which is how Ostro's accuracy on them is measured:
 

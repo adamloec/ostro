@@ -30,9 +30,12 @@ class Local(BaseDurability):
 
     async def reply(self, event: StreamReply) -> Message:
         self.steps.append("reply")
-        message = Message(role=Role.ASSISTANT)
+        run, message = event.run, Message(role=Role.ASSISTANT)
+        await KeepMessages.append(KeepMessages(run.unkept, run.kept, run))
         async for chunk in await StreamReply.open(event):
             message.absorb(chunk)
+        if event.joins:
+            await KeepMessages.append(KeepMessages([message], len(run.messages), run))
         return message
 
     async def execute(self, event: RunTool) -> ToolResult:
@@ -116,8 +119,7 @@ async def test_a_durable_run_lists_mcp_tools_and_keeps_its_session_through_steps
 
     run = await agent.run("What is 2 + 3?", session="ada", kernel=kernel)
 
-    keeping = ["append", "reply", "append"]
-    assert local.steps == ["offer", *keeping, "add", *keeping]
+    assert local.steps == ["offer", "reply", "add", "reply"]
     assert [spec.name for spec in provider.prompts[0].tools] == ["add", "fail", "picture"]
     assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="5")])]
     assert len(store.sessions["ada"]) == 4

@@ -24,10 +24,10 @@ Needs the ``ostro[temporal]`` extra.
 """
 
 import inspect
-from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from contextlib import AsyncExitStack, asynccontextmanager
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from datetime import timedelta
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 from pydantic import BaseModel, Field, TypeAdapter
 from temporalio import activity, workflow
@@ -40,11 +40,12 @@ from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxR
 
 from ostro.agent import Agent, ContextRead, KeepMessages, ListInstructions, Run, StreamReply
 from ostro.kernel import BasePlugin, Context, Kernel
-from ostro.lib.exceptions import LimitError, ProviderError
+from ostro.lib.exceptions import ConflictError, LimitError, ProviderError
 from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
 from ostro.plugins.durability.base import BaseDurability, Offer
-from ostro.providers import Prompt
+from ostro.providers import Prompt, ToolSpec
 from ostro.skills import ListSkills
+from ostro.stores import BaseStore
 from ostro.tools import ListTools, RunTool, Tool
 
 
@@ -61,12 +62,66 @@ class Step(BaseModel):
 
 
 class ReplyStep(Step):
-    """What a reply activity is given: what the agent's model is sent, and how full it is."""
+    """What a reply activity is given: what the agent's model is sent, and what to keep first.
 
-    prompt: Prompt = Field(description="What the model is sent.")
-    context_tokens: int = Field(
-        default=0, description="About how many tokens the prompt starts from, as the run counts.",
+    In a run with a session, it carries only what the agent's store does not hold: a message the
+    store holds goes as its place in the session, and a tool as its name. So a step stays as
+    small as what is new, however long the conversation is. Without one, everything goes whole.
+    """
+
+    prompt: Prompt = Field(description="What the model is sent, but for its messages and tools.")
+    messages: list[int | Message] = Field(
+        description="The prompt's messages, each its place in the session or the message.",
     )
+    tools: list[str | ToolSpec] = Field(
+        description="The prompt's tools, each its name among those kept or the tool.",
+    )
+    context_tokens: int = Field(
+        description="About how many tokens the prompt starts from, as the run counts.",
+    )
+    session: str | None = Field(description="The run's session.")
+    tools_handle: str = Field(description="What the store keeps the run's tools under.")
+    unkept: list[Message] = Field(description="The session's messages to keep before the request.")
+    at: int = Field(description="The place in the session the first of them goes.")
+    joins: bool = Field(description="Whether the reply joins the session, after them.")
+
+    @classmethod
+    def asking(cls, event: StreamReply) -> Self:
+        """Return the step that asks for ``event``'s reply."""
+        run, prompt = event.run, event.prompt
+        places: dict[int, int] = {}
+        offered: dict[str, ToolSpec] = {}
+        if run.session is not None:
+            places = {id(message): place for place, message in enumerate(run.messages)}
+            offered = {spec.name: spec for spec in run.offer.tools}
+        return cls(
+            prompt=prompt.model_copy(update={"messages": [], "tools": []}),
+            messages=[places.get(id(message), message) for message in prompt.messages],
+            tools=[
+                spec.name if offered.get(spec.name) == spec else spec for spec in prompt.tools
+            ],
+            context_tokens=run.context_tokens,
+            session=run.session,
+            tools_handle=run.offer.tools_handle,
+            unkept=run.unkept,
+            at=run.kept,
+            joins=event.joins,
+            **Step.of(run),
+        )
+
+    def whole(self, conversation: Sequence[Message], tools: Mapping[str, ToolSpec]) -> Prompt:
+        """Return the prompt, with what the step names found in the session and its tools."""
+        return self.prompt.model_copy(
+            update={
+                "messages": [
+                    conversation[entry] if isinstance(entry, int) else entry
+                    for entry in self.messages
+                ],
+                "tools": [
+                    tools[entry] if isinstance(entry, str) else entry for entry in self.tools
+                ],
+            },
+        )
 
 
 class ToolStep(Step):
@@ -86,14 +141,16 @@ class KeepStep(Step):
 
     session: str = Field(description="The run's session.")
     messages: list[Message] = Field(description="The messages to keep.")
+    at: int = Field(description="The place in the session the first of them goes.")
 
 
 class Temporal(BaseDurability):
     """Runs each step of a run in a Temporal workflow as an activity.
 
     A run starts from an ``ostro.offer`` activity, which lists what it offers and loads its
-    session. A reply is an ``ostro.reply`` activity, a tool call an ``ostro.tool`` one, and each
-    message a session keeps an ``ostro.append`` one. A call to a tool nobody offers needs no
+    session. A reply is an ``ostro.reply`` activity, which keeps the session too, and a tool call
+    an ``ostro.tool`` one. A run that ends with messages no reply followed, such as one handed
+    off, keeps them in an ``ostro.append`` one. A call to a tool nobody offers needs no
     activity, and comes back as the usual error. A tool that orchestrates runs in the workflow,
     uncut, where it can start a child workflow, such as one that runs another agent.
     """
@@ -124,14 +181,13 @@ class Temporal(BaseDurability):
 
         Raises:
             ActivityError: The reply failed. Its cause is an ``ApplicationError`` of type
-                ``ProviderError`` when the provider refused it, or ``LimitError`` when the
-                agent's ledger did, which is not tried again.
+                ``ProviderError`` when the provider refused it, ``LimitError`` when the
+                agent's ledger did, or ``ConflictError`` when another run wrote to the session.
+                None of them is tried again.
         """
-        run = event.run
-        step = ReplyStep(prompt=event.prompt, context_tokens=run.context_tokens, **Step.of(run))
         return await workflow.execute_activity_method(
             OstroPlugin.reply,
-            step,
+            ReplyStep.asking(event),
             start_to_close_timeout=timedelta(seconds=self.reply_seconds),
             heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.attempts),
@@ -163,9 +219,12 @@ class Temporal(BaseDurability):
     async def append(self, event: KeepMessages) -> None:
         """Keep the messages in an ``ostro.append`` activity."""
         run = event.run
+        step = KeepStep(
+            session=run.session or "", messages=event.messages, at=event.at, **Step.of(run),
+        )
         await workflow.execute_activity_method(
             OstroPlugin.append,
-            KeepStep(session=run.session or "", messages=event.messages, **Step.of(run)),
+            step,
             start_to_close_timeout=timedelta(seconds=self.tool_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
@@ -261,35 +320,78 @@ class OstroPlugin(SimplePlugin):
         agent = self._agent(name, typed)
         return (await agent if inspect.isawaitable(agent) else agent), typed
 
-    @activity.defn(name="ostro.reply")
-    async def reply(self, step: ReplyStep) -> Message:
-        """Stream a reply from the agent's provider, publishing and heartbeating each chunk.
-
-        The run's ``ContextRead`` is published first. The agent's ledger is checked before the
-        request and charged after it, as ``Agent.ask`` does.
+    @staticmethod
+    def store(agent: Agent[Any]) -> BaseStore:
+        """Return the store ``agent`` keeps sessions in.
 
         Raises:
-            ApplicationError: The provider refused the request as it stands, or the ledger
-                refused it. It is not tried again, so the workflow hears of it at once.
+            ApplicationError: The agent on the worker has none. It is not tried again.
         """
-        agent, deps = await self.found(step.agent, step.deps)
-        message = Message(role=Role.ASSISTANT)
-        if self._publish is not None:
-            window = agent.provider.context_window
-            await self._publish(ContextRead(None, step.context_tokens, window), deps)
+        if agent.store is None:
+            raise ApplicationError(
+                f"{agent.name} has no store on this worker", non_retryable=True,
+            )
+        return agent.store
+
+    @staticmethod
+    @contextmanager
+    def refusing() -> Generator[None]:
+        """Have Temporal give up at once on what trying again cannot help.
+
+        Raises:
+            ApplicationError: The provider refused a request as it stands, a ledger refused it,
+                or another run wrote to the session. Its type is the refusal's name.
+        """
         try:
-            async for chunk in agent.ask(step.prompt, deps):
-                activity.heartbeat()
-                message.absorb(chunk)
-                if self._publish is not None:
-                    await self._publish(chunk, deps)
-        except (ProviderError, LimitError) as error:
+            yield
+        except (ConflictError, LimitError, ProviderError) as error:
             if isinstance(error, ProviderError) and error.retryable:
                 raise
             raise ApplicationError(
                 error.message, error.context, type=type(error).__name__, non_retryable=True,
             ) from error
-        return message
+
+    async def ask(self, agent: Agent[Any], prompt: Prompt, tokens: int, deps: Any) -> Message:
+        """Return the model's reply to ``prompt``, publishing and heartbeating each chunk.
+
+        A ``ContextRead`` of ``tokens`` is published first. The agent's ledger is checked before
+        the request and charged after it, as ``Agent.ask`` does.
+        """
+        reply = Message(role=Role.ASSISTANT)
+        if self._publish is not None:
+            window = agent.provider.context_window
+            await self._publish(ContextRead(None, tokens, window), deps)
+        async for chunk in agent.ask(prompt, deps):
+            activity.heartbeat()
+            reply.absorb(chunk)
+            if self._publish is not None:
+                await self._publish(chunk, deps)
+        reply.usage = agent.provider.charge(reply.usage)
+        return reply
+
+    @activity.defn(name="ostro.reply")
+    async def reply(self, step: ReplyStep) -> Message:
+        """Return the model's reply, having kept the session up to it, the reply included.
+
+        A step tried again finds what it kept before. A reply it had kept is returned rather
+        than asked for twice.
+        """
+        agent, deps = await self.found(step.agent, step.deps)
+        with OstroPlugin.refusing():
+            if step.session is None:
+                return await self.ask(agent, step.whole([], {}), step.context_tokens, deps)
+            store = OstroPlugin.store(agent)
+            held = await store.load(step.session)
+            place = step.at + len(step.unkept)
+            if step.joins and activity.info().attempt > 1 and len(held) > place:
+                return held[place]
+            await store.append(step.session, step.unkept, step.at)
+            tools = await Offer.read_tools(store, step.tools_handle)
+            prompt = step.whole([*held[: step.at], *step.unkept], tools)
+            reply = await self.ask(agent, prompt, step.context_tokens, deps)
+            if step.joins:
+                await store.append(step.session, [reply], place)
+            return reply
 
     @asynccontextmanager
     async def scope(self, name: str, deps: Any) -> AsyncGenerator[Context]:
@@ -320,16 +422,18 @@ class OstroPlugin(SimplePlugin):
             skills = await ListSkills.listed(ctx)
             tools = [tool.spec for tool in await OstroPlugin.tools(ctx, agent, servers)]
         offered = Offer(instructions=instructions, skills=skills, tools=tools)
-        if agent.store is not None and step.session is not None:
-            offered.history = await agent.store.load(step.session)
+        if step.session is not None:
+            store = OstroPlugin.store(agent)
+            offered.history = await store.load(step.session)
+            await offered.keep_tools(store)
         return offered
 
     @activity.defn(name="ostro.append")
     async def append(self, step: KeepStep) -> None:
         """Keep the messages in the agent's store for the session."""
         agent, _ = await self.found(step.agent, step.deps)
-        if agent.store is not None:
-            await agent.store.append(step.session, step.messages)
+        with OstroPlugin.refusing():
+            await OstroPlugin.store(agent).append(step.session, step.messages, step.at)
 
     @activity.defn(name="ostro.tool")
     async def tool(self, step: ToolStep) -> ToolResult:

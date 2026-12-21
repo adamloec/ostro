@@ -8,12 +8,14 @@ import itertools
 import json
 import re
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
-from temporalio.client import WorkflowExecutionStatus, WorkflowFailureError
+from temporalio.client import Client, WorkflowExecutionStatus, WorkflowFailureError
+from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
@@ -23,7 +25,7 @@ from ostro.agent import ContextRead
 from ostro.ledgers import MemoryLedger
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, Message, Role, Text, ToolCall, ToolResult, Usage
-from ostro.plugins.durability.temporal import OstroPlugin
+from ostro.plugins.durability.temporal import OstroPlugin, ReplyStep
 from ostro.plugins.guards import InjectionScreen
 from ostro.plugins.workspaces import LocalWorkspace
 from ostro.providers import Price, Prompt
@@ -37,6 +39,7 @@ from tests.plugins.durability.workflows import (
     Repair,
     Research,
     ScreenedForecast,
+    SummedForecast,
     coder,
     lead,
     researcher,
@@ -51,6 +54,29 @@ class Refusing(Scripted):
         self.prompts.append(prompt)
         raise ProviderError("scripted answered 401: bad key", retryable=False)
         yield Chunk()
+
+
+class Lost(MemoryStore):
+    """Loses its worker once, just after it wrote the message at ``place``."""
+
+    place: int
+
+    async def append(self, session: str, messages: Sequence[Message], at: int) -> None:
+        await super().append(session, messages, at)
+        if session == "ada" and at == self.place:
+            self.place = -1
+            raise ConnectionError("The worker was lost")
+
+
+@asynccontextmanager
+async def serving(on_worker: Agent, flow: type) -> AsyncGenerator[tuple[Client, str]]:
+    """Run a worker for ``flow`` whose agent is ``on_worker``: yield its client and queue."""
+    plugin, queue = OstroPlugin(agent=lambda name, deps: on_worker), f"ostro-{uuid.uuid4()}"
+    async with (
+        await WorkflowEnvironment.start_time_skipping(plugins=[plugin]) as env,
+        Worker(env.client, task_queue=queue, workflows=[flow]),
+    ):
+        yield env.client, queue
 
 
 async def test_a_workflow_runs_each_reply_and_tool_call_as_an_activity():
@@ -315,3 +341,109 @@ async def test_a_workers_plugins_offer_their_tools_skills_and_instructions(tmp_p
     results = [message.parts[0] for message in last.messages if message.role is Role.USER][1:]
     assert not any(isinstance(result, ToolResult) and result.is_error for result in results)
     assert len(results) == 3
+
+
+async def test_a_reply_step_carries_only_what_the_session_does_not_hold():
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
+    store = MemoryStore()
+    earlier = [Agent.asking("Hi."), answering("Hello.")]
+    await store.append("ada", earlier, at=0)
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+
+    async with serving(on_worker, Forecast) as (client, queue):
+        handle = await client.start_workflow(
+            Forecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+        await handle.result()
+        events = (await handle.fetch_history()).events
+
+    scheduled = [
+        event.activity_task_scheduled_event_attributes
+        for event in events
+        if event.HasField("activity_task_scheduled_event_attributes")
+    ]
+    names = [activity.activity_type.name for activity in scheduled]
+    assert names == ["ostro.offer", "ostro.reply", "ostro.tool", "ostro.reply"]
+    converter = pydantic_data_converter.payload_converter
+    [last] = converter.from_payloads(scheduled[-1].input.payloads, [ReplyStep])
+    assert last.messages == [0, 1, 2, 3, 4]
+    assert last.tools == ["city_id", "add", "fail", "picture"]
+    assert [message.parts for message in last.unkept] == [
+        [ToolResult(call_id="1", content=[Text(text="paris_042")])],
+    ]
+    assert provider.prompts[1].messages == store.sessions["ada"][:5]
+    assert [spec.description for spec in provider.prompts[1].tools][0] == "Find a city's id."
+
+
+@pytest.mark.parametrize("place", [0, 1])
+async def test_a_step_that_loses_its_worker_keeps_and_asks_for_nothing_twice(place: int):
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
+    store = Lost(place=place)
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+
+    async with serving(on_worker, Forecast) as (client, queue):
+        answer = await client.execute_workflow(
+            Forecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+
+    assert answer == "Paris is paris_042."
+    assert store.place == -1 and len(provider.prompts) == 2
+    roles = [message.role for message in store.sessions["ada"]]
+    assert roles == [Role.USER, Role.ASSISTANT, Role.USER, Role.ASSISTANT]
+
+
+async def test_a_run_whose_session_another_run_wrote_to_fails_without_a_retry():
+    store = MemoryStore()
+
+    class Interrupted(Scripted):
+        """Has another run write to the session while it replies."""
+
+        async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
+            await store.append("ada", [Agent.asking("Me too.")], at=1)
+            async for chunk in super().stream(prompt):
+                yield chunk
+
+    provider = Interrupted(replies=[answering("Hello.")])
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+
+    async with serving(on_worker, Forecast) as (client, queue):
+        with pytest.raises(WorkflowFailureError) as failed:
+            await client.execute_workflow(Forecast.run, "Hi.", id=queue, task_queue=queue)
+
+    assert isinstance(failed.value.cause, ActivityError)
+    refused = failed.value.cause.cause
+    assert isinstance(refused, ApplicationError) and refused.type == "ConflictError"
+    assert len(provider.prompts) == 1
+    assert [message.text for message in store.sessions["ada"]] == ["Hi.", "Me too."]
+
+
+async def test_a_conversation_summed_up_keeps_the_summary_and_not_the_reply_that_wrote_it():
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    asked = calling(looking).model_copy(update={"usage": Usage(input_tokens=90, output_tokens=20)})
+    provider = Scripted(replies=[asked, answering("Paris: 042."), answering("It is 042.")])
+    store = MemoryStore()
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+
+    async with serving(on_worker, SummedForecast) as (client, queue):
+        answer = await client.execute_workflow(
+            SummedForecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+
+    assert answer == "It is 042."
+    session = store.sessions["ada"]
+    assert [message.summary for message in session] == [False, False, False, True, False]
+    assert session[3].text == Agent.summarized + "Paris: 042."
+    assert provider.prompts[2].messages == [session[3]]
+
+
+async def test_a_session_needs_a_store_on_the_worker_too():
+    on_worker = weather.model_copy(update={"provider": Scripted(), "store": None})
+
+    async with serving(on_worker, Forecast) as (client, queue):
+        with pytest.raises(WorkflowFailureError) as failed:
+            await client.execute_workflow(Forecast.run, "Hi.", id=queue, task_queue=queue)
+
+    assert isinstance(failed.value.cause, ActivityError)
+    assert "weather has no store on this worker" in str(failed.value.cause.cause)

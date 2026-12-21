@@ -1,6 +1,7 @@
 """Inherited history — the model is told when earlier replies came from other models."""
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import ClassVar
 
 from ostro.agent import StreamReply
@@ -49,4 +50,4 @@ class InheritedHistory(BasePlugin):
         said = Text(text=self.note.format(models=", ".join(others)))
         note = Message(role=Role.SYSTEM, parts=[said])
         prompt = event.prompt.model_copy(update={"messages": [note, *event.prompt.messages]})
-        return await proceed(StreamReply(prompt, event.run))
+        return await proceed(replace(event, prompt=prompt))

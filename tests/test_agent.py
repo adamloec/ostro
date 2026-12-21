@@ -17,7 +17,7 @@ from ostro import Agent, MemoryStore, Skill, tool
 from ostro.agent import ContextRead, ListInstructions
 from ostro.kernel import BasePlugin, Context
 from ostro.ledgers import MemoryLedger
-from ostro.lib.exceptions import LimitError, OutputError
+from ostro.lib.exceptions import ConflictError, LimitError, OutputError
 from ostro.lib.schema import PromptSchema
 from ostro.messages import (
     Compaction,
@@ -333,6 +333,20 @@ async def test_a_session_needs_a_store_and_takes_no_history(weather):
         agent.stream("Hi.", session="ada")
     with pytest.raises(ValueError, match="takes no history"):
         keeper.stream("Hi.", session="ada", history=[Agent.asking("Before.")])
+
+
+async def test_a_run_whose_session_another_run_wrote_to_stops_and_the_session_stays_whole(weather):
+    agent, _ = weather(answering("Hello."))
+    keeper = agent.model_copy(update={"store": MemoryStore()})
+
+    run = keeper.stream("Hi.", session="ada")
+    await anext(run.parts)
+    await keeper.store.append("ada", [Agent.asking("Me too.")], at=1)
+
+    with pytest.raises(ConflictError, match="Another run wrote to session ada"):
+        async for _ in run:
+            pass
+    assert [message.text for message in keeper.store.sessions["ada"]] == ["Hi.", "Me too."]
 
 
 async def test_a_run_with_no_prompt_goes_on_counting_turns_and_tokens_since_its_prompt(weather):

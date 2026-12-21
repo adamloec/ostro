@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
 from typing import ClassVar
 
 from pydantic import Field
@@ -87,7 +88,7 @@ class ToolSearch(BasePlugin):
         shown = {*self.visible, *self.found(event.run)}
         kept = [spec for spec in event.prompt.tools if spec.name in shown]
         prompt = event.prompt.model_copy(update={"tools": [*kept, ToolSearch.spec]})
-        return await proceed(StreamReply(prompt, event.run))
+        return await proceed(replace(event, prompt=prompt))
 
     async def search(
         self, event: RunTool, proceed: Callable[[RunTool], Awaitable[ToolResult]],
