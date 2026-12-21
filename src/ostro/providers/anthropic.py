@@ -248,6 +248,8 @@ class Anthropic(BaseProvider):
         match part:
             case Text():
                 return {"type": "text", "text": part.text}
+            case File(written=str(text)):
+                return {"type": "text", "text": text}
             case File():
                 source = (
                     {"type": "url", "url": part.url}

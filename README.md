@@ -109,6 +109,23 @@ print(prompt.messages[0].text)
 print([tool.name for tool in prompt.tools])
 ```
 
+### Images and files
+
+A prompt can hold files beside its text:
+
+```python
+from ostro.messages import File, Text
+
+await agent.run([
+    Text(text="What does this invoice come to?"),
+    File(media_type="application/pdf", data=Path("invoice.pdf").read_bytes(), name="invoice.pdf"),
+])
+```
+
+A model is shown images and PDFs as they are, and text files such as CSV and JSON as text. Give a
+file its bytes, or a `url` the provider can fetch for as long as the conversation goes on. OpenAI's
+Chat Completions takes a `url` for images alone. A tool returns files the same way.
+
 ## Tools
 
 `@tool` makes a tool of any function:
@@ -143,6 +160,18 @@ run = await agent.run("Where is order 42?", deps=Shop(...))
 - **Errors:** an error a tool raises goes back to the model as `TypeName: message`, so it can fix
   its call. In measured runs on GPT-5.4 nano, this wording got far more calls fixed than a JSON
   error object.
+- **Data for your application:** a tool returns a `Result` to hand the application more than the
+  model reads. Its `data` is on the `ToolResult` the run yields and the session keeps, and no
+  model is sent it:
+
+  ```python
+  @tool
+  async def overdue_invoices() -> Result:
+      """List the overdue invoices."""
+      rows = await database.overdue()
+      return Result(f"{len(rows)} invoices are overdue.", data=rows)
+  ```
+
 - **Schemas:** schemas are sent without titles and closed to extra arguments. That makes them
   smaller and, on Anthropic, faster to first byte.
 - **Reuse:** a function becomes one tool, made once.

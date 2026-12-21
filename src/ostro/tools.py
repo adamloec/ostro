@@ -17,21 +17,37 @@ from functools import cached_property, lru_cache, partial
 from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic_core import to_jsonable_python
 
 from ostro.kernel import Call, Listing
 from ostro.lib.schema import PromptSchema
-from ostro.messages import File, Text, ToolCall, ToolResult
+from ostro.messages import Content, Message, Text, ToolCall, ToolResult
 from ostro.providers import ToolSpec
 from ostro.stores import BaseStore
 
 if TYPE_CHECKING:
     from ostro.agent import Run
 
-type ToolFunction = Callable[..., Awaitable[str | list[Text | File]]]
-"""An async function a tool calls: it returns text, or text and file parts."""
+type ToolFunction = Callable[..., Awaitable[Content | Result]]
+"""An async function a tool calls: it returns text, text and files, or either with data."""
 
-type BlockingFunction = Callable[..., str | list[Text | File]]
-"""A plain function ``@tool`` makes a tool of, run in a thread: it returns text, or parts."""
+type BlockingFunction = Callable[..., Content | Result]
+"""A plain function ``@tool`` makes a tool of, run in a thread: it returns what an async one may."""
+
+
+@dataclass(frozen=True)
+class Result:
+    """What a tool returns when the application needs more of it than the model does.
+
+    Attributes:
+        content: What the model reads: text, or text and files.
+        data: What the application gets beside it, on the ``ToolResult`` the run yields and its
+            session keeps: anything JSON can hold, pydantic models and dates among it. No model
+            is sent it, so it costs no tokens.
+    """
+
+    content: Content
+    data: Any = None
 
 
 @dataclass(frozen=True)
@@ -156,15 +172,16 @@ class Tool:
         keywords = {**arguments, **({"deps": deps} if self.takes_deps else {})}
         try:
             async with asyncio.timeout(self.timeout_seconds):
-                output = await self.function(**keywords)
+                returned = await self.function(**keywords)
+            result = returned if isinstance(returned, Result) else Result(returned)
+            data = to_jsonable_python(result.data)
         except TimeoutError:
             failure = Text(text=f"The tool ran past {self.timeout_seconds} seconds and was stopped")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
         except Exception as error:
             failure = Text(text=f"{type(error).__name__}: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
-        content: list[Text | File] = [Text(text=output)] if isinstance(output, str) else output
-        return ToolResult(call_id=call.id, content=content)
+        return ToolResult(call_id=call.id, content=Message.parted(result.content), data=data)
 
 
 @overload
@@ -204,6 +221,9 @@ def tool(
     parameters are the tool's arguments, validated by their annotations, with their defaults. To
     describe one, annotate it as ``Annotated[str, Field(description=...)]``. A parameter named
     ``deps`` is not an argument: it receives the dependencies the run was given.
+
+    It returns text for the model to read, text and files, or a ``Result``, which holds data for
+    the application besides.
 
     An async function runs on the event loop. A plain one runs in a thread, so a call that
     blocks, such as a database driver's, holds up nothing else. A thread cannot be stopped: a

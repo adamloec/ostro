@@ -191,6 +191,8 @@ class OpenAIChat(BaseProvider):
         """Return the content item for a text or file part of a user or system message."""
         if isinstance(part, Text):
             return {"type": "text", "text": part.text}
+        if part.written is not None:
+            return {"type": "text", "text": part.written}
         inline = base64.b64encode(part.data or b"").decode()
         address = part.url or f"data:{part.media_type};base64,{inline}"
         if part.media_type.startswith("image/"):

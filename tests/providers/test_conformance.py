@@ -7,8 +7,11 @@ works, and that a run of each kind finishes. A test of a capability a provider d
 skipped for it. A new provider is ready when it passes all of them.
 """
 
+import json
 import math
 import os
+import struct
+import zlib
 from collections.abc import Callable
 from typing import ClassVar
 
@@ -16,7 +19,16 @@ import pytest
 from pydantic import BaseModel
 
 from ostro import Agent, tool
-from ostro.messages import Message, Role, StopReason, Text, Thinking, ToolResult
+from ostro.messages import (
+    File,
+    Message,
+    Role,
+    StopReason,
+    Text,
+    Thinking,
+    ToolCall,
+    ToolResult,
+)
 from ostro.providers import (
     Anthropic,
     BaseProvider,
@@ -130,6 +142,47 @@ def test_a_setting_changes_the_request_only_where_the_provider_lists_it(
     asked = provider.body(Prompt(messages=[hello], tools=tools, **settings))
 
     assert (plain != asked) == (capability in provider.capabilities)
+
+
+@pytest.mark.parametrize("name", list(Reference.models))
+def test_a_results_data_is_not_sent_to_the_model(name):
+    kind, model, _ = Reference.models[name]
+    looking = Message(role=Role.ASSISTANT, parts=[ToolCall(id="1", name="look")])
+    result = ToolResult(call_id="1", content=[Text(text="3 overdue")], data={"row": "INV-7"})
+    messages = [looking, Message(role=Role.USER, parts=[result])]
+
+    body = json.dumps(kind(model=model, api_key="unused").body(Prompt(messages=messages)))
+
+    assert "3 overdue" in body and "INV-7" not in body
+
+
+async def test_a_prompt_shows_the_model_an_image(make):
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        checked = kind + data
+        return struct.pack(">I", len(data)) + checked + struct.pack(">I", zlib.crc32(checked))
+
+    size, rows = struct.pack(">2I5B", 512, 512, 8, 2, 0, 0, 0), (b"\0" + b"\xff\0\0" * 512) * 512
+    red = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", size)
+    red += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    agent = Agent(provider=make("image"))
+
+    run = await agent.run(
+        [Text(text="Name this color in one word."), File(media_type="image/png", data=red)],
+    )
+
+    assert "red" in run.text.lower()
+
+
+@pytest.mark.parametrize("media_type", ["text/csv", "application/json"])
+async def test_a_prompt_gives_the_model_a_text_file_to_read(make, media_type):
+    data = {"text/csv": b"name,code\nAda,4417\n", "application/json": b'{"Ada": 4417}'}[media_type]
+    agent = Agent(provider=make(f"file_{media_type.split('/')[1]}"))
+
+    run = await agent.run(
+        [Text(text="What is Ada's code?"), File(media_type=media_type, data=data, name="codes")],
+    )
+
+    assert "4417" in run.text
 
 
 async def test_a_reply_streams_text(make):

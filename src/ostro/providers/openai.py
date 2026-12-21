@@ -283,10 +283,14 @@ class OpenAI(BaseProvider):
         """Return the input content for a text or file part."""
         if isinstance(part, Text):
             return {"type": "input_text", "text": part.text}
+        if part.written is not None:
+            return {"type": "input_text", "text": part.written}
         inline = base64.b64encode(part.data or b"").decode()
         address = part.url or f"data:{part.media_type};base64,{inline}"
         if part.media_type.startswith("image/"):
             return {"type": "input_image", "image_url": address}
+        if part.url:
+            return {"type": "input_file", "file_url": part.url}
         return {"type": "input_file", "filename": part.name or "file", "file_data": address}
 
     @staticmethod

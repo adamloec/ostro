@@ -1,0 +1,28 @@
+[
+  {
+    "request": {
+      "model": "gpt-4.1-mini",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "text",
+              "text": "What is Ada's code?"
+            },
+            {
+              "type": "text",
+              "text": "codes:\n\nname,code\nAda,4417\n"
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"refusal\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"0FQdKo46\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Ada\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"b55IaHR\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"'s\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"K3Q24Sg9\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" code\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"eViuC\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" is\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"ry1bAeK\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"1MS5nuBjg\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"441\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"uTp9q4y\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"7\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"SwkICmmuG\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"Qbmu2BlXD\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":null,\"obfuscation\":\"sbTS\"}\n\ndata: {\"id\":\"chatcmpl-ExgyKCMrERJ0Eo6FmjNSX9O6BiJrR\",\"object\":\"chat.completion.chunk\",\"created\":1797895244,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ac3d611a02\",\"choices\":[],\"usage\":{\"prompt_tokens\":24,\"completion_tokens\":8,\"total_tokens\":32,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"DhT1pgVEMT\"}\n\ndata: [DONE]\n\n"
+  }
+]

@@ -6,6 +6,7 @@ import pytest
 
 from ostro.messages import (
     Compaction,
+    File,
     Message,
     Part,
     Role,
@@ -84,6 +85,20 @@ def test_a_prompt_becomes_the_responses_body(city_id):
     assert body["reasoning"] == {"effort": "low", "summary": "auto"}
     assert (body["max_output_tokens"], body["store"]) == (500, False)
     assert "stop" not in body and "temperature" not in body
+
+
+def test_a_file_goes_by_its_link_or_with_its_bytes():
+    link = File(media_type="application/pdf", url="https://example.com/a.pdf")
+    inline = File(media_type="application/pdf", data=b"%PDF", name="a.pdf")
+
+    assert OpenAI.content(link) == {
+        "type": "input_file", "file_url": "https://example.com/a.pdf",
+    }
+    assert OpenAI.content(inline) == {
+        "type": "input_file",
+        "filename": "a.pdf",
+        "file_data": "data:application/pdf;base64,JVBERg==",
+    }
 
 
 def test_sampling_goes_only_without_an_effort():

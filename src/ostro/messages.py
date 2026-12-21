@@ -6,6 +6,7 @@ needs back on a later request, such as a thinking signature, rides along on its 
 ``Message.absorb`` folds, in order, into the same message a complete reply would be.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
@@ -16,6 +17,9 @@ type Part = Annotated[
     Text | File | ToolCall | ToolResult | Thinking | Compaction, Field(discriminator="kind"),
 ]
 """Any part of a message, told apart by its ``kind``."""
+
+type Content = str | Sequence[Text | File]
+"""What a user asks or a tool returns: text, or text and files in the order they are read."""
 
 
 class Role(StrEnum):
@@ -54,7 +58,12 @@ class Text(BasePart):
 
 
 class File(BasePart):
-    """A file given inline or by URL: an image, a PDF, audio or anything else."""
+    """A file given inline or by URL, such as an image, a PDF or a CSV.
+
+    A model is shown an image or a PDF as it is, and an inline text file as text. The provider
+    fetches a URL itself, so it must be one the provider can reach, for as long as the
+    conversation is sent. OpenAI's Chat Completions takes a URL for images alone.
+    """
 
     model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
 
@@ -74,6 +83,17 @@ class File(BasePart):
         if (self.data is None) == (self.url is None):
             raise ValueError("A file needs exactly one of data or url")
         return self
+
+    @property
+    def written(self) -> str | None:
+        """What an inline text file says, after its name, or None for any other file.
+
+        Providers differ in the text files they take, and every model reads text.
+        """
+        kind = self.media_type
+        if self.data is None or not (kind.startswith("text/") or kind.endswith(("json", "xml"))):
+            return None
+        return f"{self.name or 'file'}:\n\n{self.data.decode(errors='replace')}"
 
 
 class ToolCall(BasePart):
@@ -98,6 +118,11 @@ class ToolResult(BasePart):
         default_factory=list, description="What the tool returned.",
     )
     is_error: bool = Field(default=False, description="Whether the tool failed.")
+    data: Any = Field(
+        default=None,
+        description="What the tool gave the application beside its content, as JSON, such as the "
+        "rows of a table. No model is sent it.",
+    )
 
 
 class Thinking(BasePart):
@@ -214,6 +239,11 @@ class Message(BaseModel):
         description="This message is the prompt a run started from. A run resumed with no "
         "prompt counts its turns and spending from the latest one.",
     )
+
+    @staticmethod
+    def parted(content: Content) -> list[Text | File]:
+        """Return ``content`` as the parts of a message: text alone is one part."""
+        return [Text(text=content)] if isinstance(content, str) else list(content)
 
     @property
     def text(self) -> str:

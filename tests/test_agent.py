@@ -21,6 +21,7 @@ from ostro.lib.exceptions import ConflictError, LimitError, OutputError
 from ostro.lib.schema import PromptSchema
 from ostro.messages import (
     Compaction,
+    File,
     Message,
     Role,
     StopReason,
@@ -132,6 +133,19 @@ async def test_an_agent_runs_tools_until_the_model_answers(weather):
     assert run.text == "It is 18C and sunny in Paris."
     assert provider.prompts[2].messages == run.added[:5]
     assert [spec.name for spec in provider.prompts[0].tools] == ["city_id", "forecast"]
+
+
+async def test_a_prompt_holds_text_and_files_and_its_session_keeps_them(weather):
+    agent, provider = weather(answering("A cat."), answering("Tabby."))
+    keeper = agent.model_copy(update={"store": MemoryStore()})
+    picture = File(media_type="image/png", data=b"\x89PNG")
+
+    await keeper.run([Text(text="What is this?"), picture], session="ada")
+    await keeper.run("Which kind?", session="ada")
+
+    asked = Message(role=Role.USER, parts=[Text(text="What is this?"), picture], starts_run=True)
+    assert provider.prompts[0].messages == [asked]
+    assert provider.prompts[1].messages[0] == asked
 
 
 async def test_a_stream_yields_each_piece_as_it_happens(weather):

@@ -16,6 +16,7 @@ from ostro.mcp import BaseServer
 from ostro.messages import (
     Chunk,
     Compaction,
+    Content,
     Message,
     Part,
     Role,
@@ -71,7 +72,7 @@ class Run[T]:
     """
 
     agent: Agent[T] = field(repr=False)
-    prompt: str | None
+    prompt: Content | None
     history: list[Message] = field(default_factory=list)
     deps: Any = None
     session: str | None = None
@@ -488,7 +489,7 @@ class Agent[T = str](BaseModel):
 
     def stream(
         self,
-        prompt: str | None,
+        prompt: Content | None,
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
@@ -498,8 +499,9 @@ class Agent[T = str](BaseModel):
         """Start a run on ``prompt`` that goes as you iterate it.
 
         Args:
-            prompt: What the user asks, or None to go on from the history or session as it
-                stands, asking for the next reply: one that ends with a prompt or tool results.
+            prompt: What the user asks: text, or text and files such as images and PDFs. None
+                goes on from the history or session as it stands, asking for the next reply: one
+                that ends with a prompt or tool results.
                 Such a run counts its turns and spending from the history's latest prompt, so a
                 run handed off mid-way keeps its limits.
             history: The conversation to go on from, such as an earlier run's ``messages``.
@@ -520,7 +522,7 @@ class Agent[T = str](BaseModel):
 
     async def preview(
         self,
-        prompt: str | None,
+        prompt: Content | None,
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
@@ -551,7 +553,7 @@ class Agent[T = str](BaseModel):
 
     async def run(
         self,
-        prompt: str | None,
+        prompt: Content | None,
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
@@ -701,9 +703,9 @@ class Agent[T = str](BaseModel):
             )
 
     @staticmethod
-    def asking(prompt: str) -> Message:
+    def asking(prompt: Content) -> Message:
         """Return the message a run on ``prompt`` starts from."""
-        return Message(role=Role.USER, parts=[Text(text=prompt)], starts_run=True)
+        return Message(role=Role.USER, parts=[*Message.parted(prompt)], starts_run=True)
 
     def answer(self, text: str) -> T:
         """Return ``text`` as the output type: as it is for ``str``, else validated as JSON.

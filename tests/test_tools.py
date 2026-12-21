@@ -2,11 +2,12 @@ import asyncio
 import threading
 import time
 from dataclasses import replace
+from datetime import date
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
-from ostro import Agent, Run, tool
+from ostro import Agent, Result, Run, tool
 from ostro.messages import Text, ToolCall, ToolResult
 from ostro.testing import Scripted
 from ostro.tools import ListTools, RunTool
@@ -24,6 +25,23 @@ async def echo(
 async def greet(deps: dict[str, str], greeting: str) -> str:
     """Greet the user the run is for."""
     return f"{greeting}, {deps['user']}"
+
+
+class Invoice(BaseModel):
+    number: str
+    due: date
+
+
+@tool
+async def overdue() -> Result:
+    """List the invoices that are overdue."""
+    return Result("1 invoice is overdue.", data=[Invoice(number="INV-7", due=date(2026, 1, 2))])
+
+
+@tool
+def tangled() -> Result:
+    """Return data JSON cannot hold."""
+    return Result("Done.", data=object())
 
 
 @tool(timeout_seconds=0.01)
@@ -170,3 +188,19 @@ async def test_a_call_to_an_unknown_tool_comes_back_as_an_error():
 
     missing = Text(text="No tool is named radar")
     assert result == ToolResult(call_id="1", content=[missing], is_error=True)
+
+
+async def test_a_tool_gives_the_application_data_beside_what_the_model_reads():
+    result = await overdue.run(ToolCall(id="1", name="overdue"))
+
+    assert result.content == [Text(text="1 invoice is overdue.")]
+    assert result.data == [{"number": "INV-7", "due": "2026-01-02"}]
+    assert ToolResult.model_validate_json(result.model_dump_json()) == result
+
+
+async def test_data_json_cannot_hold_is_an_error_the_model_reads():
+    result = await tangled.run(ToolCall(id="1", name="tangled"))
+
+    assert result.is_error and result.data is None
+    (said,) = result.content
+    assert isinstance(said, Text) and "Unable to serialize" in said.text
