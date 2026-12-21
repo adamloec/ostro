@@ -25,7 +25,7 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.plugins.durability.base import BaseDurability
+from ostro.plugins.durability.base import BaseDurability, Offer
 from ostro.providers import BaseProvider, Capability, Prompt, Settings
 from ostro.skills import ListSkills, Skill
 from ostro.stores import BaseStore
@@ -238,21 +238,23 @@ class StartRun(Call[None]):
     async def open(event: StartRun) -> None:
         """The core of the call: list what the run offers, and load its history.
 
-        What plugins offer lists ahead of the agent's own. In a durable run, the agent's own tools
-        and the history come from durable steps.
+        What plugins offer lists ahead of the agent's own. In a durable run, the tools and the
+        history come from one durable step, and what the worker's plugins offer lists between
+        the kernel's plugins and the agent's own.
         """
         run = event.run
         agent, durable, ctx = run.agent, run.durability, run.context
-        ctx.on(ListInstructions, ListInstructions.offering(*filter(None, [agent.instructions])))
-        ctx.on(ListSkills, ListSkills.offering(*agent.skills))
-        run.instructions = await ctx.call(ListInstructions(), ListInstructions.nothing)
-        run.skills = await ctx.call(ListSkills(), ListSkills.nothing)
-        own = await (durable.toolbox(run) if durable else agent.toolbox(run.servers, run.skills))
-        ctx.on(ListTools, ListTools.offering(*own))
-        listed = await ctx.call(ListTools(), ListTools.nothing)
-        run.tools = {tool.name: tool for tool in listed}
+        offer = await durable.offer(run) if durable else Offer()
+        own = filter(None, [agent.instructions])
+        run.instructions = await ListInstructions.listed(ctx, *offer.instructions, *own)
+        run.skills = await ListSkills.listed(ctx, *offer.skills, *agent.skills)
+        if durable:
+            tools = BaseDurability.toolbox(run, offer.tools)
+        else:
+            tools = await agent.toolbox(run.servers, run.skills)
+        run.tools = {tool.name: tool for tool in await ListTools.listed(ctx, *tools)}
         if agent.store is not None and run.session is not None:
-            run.history = await (durable.load(run) if durable else agent.store.load(run.session))
+            run.history = offer.history if durable else await agent.store.load(run.session)
 
 
 @dataclass(frozen=True)

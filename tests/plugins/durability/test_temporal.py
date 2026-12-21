@@ -5,9 +5,11 @@ folder after that.
 """
 
 import itertools
+import json
 import re
 import uuid
 from collections.abc import AsyncGenerator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -23,15 +25,19 @@ from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, Message, Role, Text, ToolCall, ToolResult, Usage
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.guards import InjectionScreen
+from ostro.plugins.workspaces import LocalWorkspace
 from ostro.providers import Price, Prompt
 from ostro.testing import Scripted, answering, calling
+from ostro_coding import Coding
 from tests.plugins.durability.workflows import (
     ApprovedForecast,
     Forecast,
     HandedOffForecast,
     Lead,
+    Repair,
     Research,
     ScreenedForecast,
+    coder,
     lead,
     researcher,
     weather,
@@ -107,6 +113,7 @@ async def test_an_injection_judges_request_is_an_activity_its_worker_answers():
     assert answer == "It was withheld."
     assert len(judge.prompts) == 1
     assert "paris_042" in judge.prompts[0].messages[-1].text
+    assert judge.prompts[0].messages[0].role is Role.SYSTEM
     (withheld,) = provider.prompts[1].messages[-1].parts
     assert isinstance(withheld, ToolResult) and withheld.is_error
 
@@ -269,3 +276,42 @@ async def test_a_long_result_is_cut_on_the_worker_and_kept_in_its_store():
     assert seen.startswith("paris\n\n[Cut to the first 5 of 9 characters. Read on with")
     handle = re.search(r"handle (\S+),", seen)
     assert handle is not None and store.sessions[handle[1]][0].text == "paris_042"
+
+
+async def test_a_workers_plugins_offer_their_tools_skills_and_instructions(tmp_path: Path):
+    (tmp_path / "AGENTS.md").write_text("Say please.")
+    (tmp_path / "notes.txt").write_text("The sky is green.")
+    editing = {"path": "notes.txt", "old": "green", "new": "blue"}
+    calls = [
+        ToolCall(id="1", name="read", arguments='{"path": "notes.txt"}'),
+        ToolCall(id="2", name="edit", arguments=json.dumps(editing)),
+        ToolCall(id="3", name="skill", arguments='{"name": "commit"}'),
+    ]
+    provider = Scripted(replies=[*(calling(call) for call in calls), answering("Fixed.")])
+    on_worker = coder.model_copy(update={"provider": provider})
+    plugin = OstroPlugin(
+        agent=lambda name, deps: on_worker,
+        plugins=lambda name, deps: [LocalWorkspace(root=Path(deps["repo"])), Coding()],
+    )
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(plugins=[plugin]) as env,
+        Worker(env.client, task_queue=queue, workflows=[Repair]),
+    ):
+        answer = await env.client.execute_workflow(
+            Repair.run, args=["Fix the notes.", str(tmp_path)], id=queue, task_queue=queue,
+        )
+
+    assert answer == "Fixed."
+    assert (tmp_path / "notes.txt").read_text() == "The sky is blue."
+    first, *_, last = provider.prompts
+    offered = [spec.name for spec in first.tools]
+    assert offered == ["read", "glob", "grep", "write", "edit", "run", "skill"]
+    briefing = first.messages[0].text
+    parts = [Coding.prompt, "Say please.", "Fix what is asked.", "- commit:"]
+    places = [briefing.index(part) for part in parts]
+    assert places == sorted(places)
+    results = [message.parts[0] for message in last.messages if message.role is Role.USER][1:]
+    assert not any(isinstance(result, ToolResult) and result.is_error for result in results)
+    assert len(results) == 3

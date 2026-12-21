@@ -4,9 +4,12 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator
 from typing import TYPE_CHECKING, Any
 
+from pydantic import BaseModel, Field
+
 from ostro.kernel import BasePlugin, Context
 from ostro.messages import Chunk, Message, ToolResult
 from ostro.providers import ToolSpec
+from ostro.skills import Skill
 from ostro.tools import Tool
 
 if TYPE_CHECKING:
@@ -14,13 +17,36 @@ if TYPE_CHECKING:
     from ostro.tools import RunTool
 
 
+class Offer(BaseModel):
+    """What a worker gives a durable run to start from: what to offer its model, and its history.
+
+    The instructions and skills are what the worker's plugins offer, and the tools are the
+    worker's agent's own and its plugins', as the model sees them.
+    """
+
+    instructions: list[str] = Field(
+        default_factory=list, description="Parts of the system prompt the worker's plugins add.",
+    )
+    skills: list[Skill] = Field(
+        default_factory=list, description="Skills the worker's plugins offer.",
+    )
+    tools: list[ToolSpec] = Field(
+        default_factory=list, description="Every tool a call can name, as the model sees it.",
+    )
+    history: list[Message] = Field(
+        default_factory=list, description="What the agent's store holds for the run's session.",
+    )
+
+
 class BaseDurability(BasePlugin, ABC):
     """Base for a plugin that makes a kernel's runs durable on an engine, such as Temporal.
 
     It provides itself as the ``BaseDurability`` service, so an engine lists ``BaseDurability``
     in ``provides``. A run that finds one does all its I/O through it, as durable steps the
-    engine runs on its workers and keeps the results of: each model reply and tool call, the
-    agent's tool list, MCP servers' included, and the session's loading and keeping. Wrappers on
+    engine runs on its workers and keeps the results of: each model reply and tool call, what
+    the run starts from, and each message its session keeps. What the run offers is listed on a
+    worker: the agent's own tools, MCP servers' included, and what the worker's plugins offer,
+    such as a workspace's tools and the instructions they read there. Wrappers on
     ``StreamReply``, ``RunTool`` and ``KeepMessages`` still run around each step, in the run,
     whatever order the plugins loaded in. The rest of the run is the engine's workflow code,
     which does no I/O. An engine that rebuilds a run by replaying it says when it is, and gives
@@ -45,12 +71,8 @@ class BaseDurability(BasePlugin, ABC):
         """
 
     @abstractmethod
-    async def specs(self, run: Run[Any]) -> list[ToolSpec]:
-        """Return the agent's own tools as the model sees them, from a durable step."""
-
-    @abstractmethod
-    async def load(self, run: Run[Any]) -> list[Message]:
-        """Return what the agent's store holds for the run's session, from a durable step."""
+    async def offer(self, run: Run[Any]) -> Offer:
+        """Return what a worker gives the run to start from, in one durable step."""
 
     @abstractmethod
     async def append(self, event: KeepMessages) -> None:
@@ -72,8 +94,9 @@ class BaseDurability(BasePlugin, ABC):
         default no run is handed off.
         """
 
-    async def toolbox(self, run: Run[Any]) -> list[Tool]:
-        """Return the agent's own tools for a durable run, each to be run on a worker.
+    @staticmethod
+    def toolbox(run: Run[Any], specs: list[ToolSpec]) -> list[Tool]:
+        """Return the tools a worker offers a durable run, each to be run on a worker.
 
         Each holds only what the model sees: a call to it is a durable step, which finds the tool
         again on a worker, so it never runs here. A tool that orchestrates is the agent's own
@@ -93,7 +116,7 @@ class BaseDurability(BasePlugin, ABC):
                 BaseDurability.elsewhere,
                 reads_only=spec.reads_only,
             )
-            for spec in await self.specs(run)
+            for spec in specs
         ]
 
     @staticmethod

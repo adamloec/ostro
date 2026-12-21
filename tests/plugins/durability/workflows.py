@@ -170,3 +170,20 @@ class Lead:
             await kernel.load(Temporal())
             run = await lead.run(prompt, kernel=kernel)
         return run.text
+
+
+coder = Agent(name="coder", provider=Scripted(), instructions="Fix what is asked.")
+"""An agent whose tools are all its worker's plugins'."""
+
+
+@workflow.defn
+class Repair:
+    """Runs the coder agent on a prompt, durably, in the repository its deps name."""
+
+    @workflow.run
+    async def run(self, prompt: str, repo: str) -> str:
+        """Return the agent's answer."""
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            run = await coder.run(prompt, deps={"repo": repo}, kernel=kernel)
+        return run.text

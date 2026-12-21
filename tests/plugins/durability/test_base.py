@@ -11,10 +11,9 @@ from ostro.agent import KeepMessages, StreamReply
 from ostro.kernel import BasePlugin, Context
 from ostro.mcp import StdioServer
 from ostro.messages import Message, Role, Text, ToolCall, ToolResult
-from ostro.plugins.durability import BaseDurability
+from ostro.plugins.durability import BaseDurability, Offer
 from ostro.plugins.guards import InjectionScreen
 from ostro.plugins.tools import Approvals
-from ostro.providers import ToolSpec
 from ostro.testing import Scripted, answering, calling
 from ostro.tools import ListTools, RunTool
 
@@ -43,15 +42,14 @@ class Local(BaseDurability):
             tools = {tool.name: tool for tool in await agent.toolbox(servers, agent.skills)}
             return await tools[event.call.name].run(event.call, event.run.deps)
 
-    async def specs(self, run: Run[Any]) -> list[ToolSpec]:
-        self.steps.append("specs")
+    async def offer(self, run: Run[Any]) -> Offer:
+        self.steps.append("offer")
         async with AsyncExitStack() as servers:
-            return [tool.spec for tool in await run.agent.toolbox(servers, run.agent.skills)]
-
-    async def load(self, run: Run[Any]) -> list[Message]:
-        self.steps.append("load")
-        assert run.agent.store is not None and run.session is not None
-        return await run.agent.store.load(run.session)
+            tools = await run.agent.toolbox(servers, run.agent.skills)
+        offered = Offer(tools=[tool.spec for tool in tools])
+        if run.agent.store is not None and run.session is not None:
+            offered.history = await run.agent.store.load(run.session)
+        return offered
 
     async def append(self, event: KeepMessages) -> None:
         self.steps.append("append")
@@ -99,7 +97,7 @@ async def test_a_durable_run_takes_its_steps_inside_the_wrappers_loaded_before(k
     run = agent.stream("Find Paris.", kernel=kernel)
     pieces = [piece async for piece in run]
 
-    assert local.steps == ["specs", "reply", "city_id", "reply"]
+    assert local.steps == ["offer", "reply", "city_id", "reply"]
     found, refused = run.added[2].parts
     assert found == ToolResult(call_id="1", content=[Text(text="city_042")])
     assert isinstance(refused, ToolResult) and refused.is_error
@@ -119,7 +117,7 @@ async def test_a_durable_run_lists_mcp_tools_and_keeps_its_session_through_steps
     run = await agent.run("What is 2 + 3?", session="ada", kernel=kernel)
 
     keeping = ["append", "reply", "append"]
-    assert local.steps == ["specs", "load", *keeping, "add", *keeping]
+    assert local.steps == ["offer", *keeping, "add", *keeping]
     assert [spec.name for spec in provider.prompts[0].tools] == ["add", "fail", "picture"]
     assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="5")])]
     assert len(store.sessions["ada"]) == 4
@@ -136,7 +134,7 @@ async def test_an_injection_judge_replies_through_the_durability_and_nothing_els
 
     run = await agent.run("Find Paris.", kernel=kernel)
 
-    assert local.steps == ["specs", "reply", "city_id", "specs", "reply", "reply"]
+    assert local.steps == ["offer", "reply", "city_id", "offer", "reply", "reply"]
     assert judge.prompts[0].tools == []
     assert [spec.name for spec in provider.prompts[0].tools] == ["delete", "city_id"]
     (withheld,) = run.added[2].parts

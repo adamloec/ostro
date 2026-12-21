@@ -4,6 +4,6 @@
 engine's extra: ``ostro[temporal]`` for ``ostro.plugins.durability.temporal``.
 """
 
-from ostro.plugins.durability.base import BaseDurability
+from ostro.plugins.durability.base import BaseDurability, Offer
 
-__all__ = ["BaseDurability"]
+__all__ = ["BaseDurability", "Offer"]

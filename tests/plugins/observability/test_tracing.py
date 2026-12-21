@@ -282,9 +282,9 @@ async def test_a_durable_run_is_traced_and_counted_once_however_often_it_replays
     [run] = named(spans, "invoke_agent weather")
     replies = named(spans, "chat test")
     [looked] = named(spans, "execute_tool city_id")
-    own = ("specs", "load", "append")
+    own = ("offer", "append")
     steps = [span for span in spans if span.name.removeprefix("StartActivity:ostro.") in own]
-    assert len(replies) == 2 and len(steps) == 6
+    assert len(replies) == 2 and len(steps) == 5
     assert all(under(span, run) for span in [*replies, looked, *steps])
     assert not any("gen_ai.response.time_to_first_chunk" in (s.attributes or {}) for s in replies)
     [timed] = points(counted_globally, "gen_ai.client.inference.duration")

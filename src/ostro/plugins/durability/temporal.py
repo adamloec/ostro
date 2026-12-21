@@ -12,17 +12,20 @@ In the workflow, load ``Temporal`` into the kernel the run runs in:
             return run.text
 
 Give the client ``OstroPlugin``, which registers the activities on every worker made from it,
-and tells each activity which agent to use:
+and tells each activity which agent to use, and which plugins that do I/O to load, if any:
 
-    plugin = OstroPlugin(agent=lambda name, deps: weather)
+    plugin = OstroPlugin(
+        agent=lambda name, deps: coder,
+        plugins=lambda name, deps: [LocalWorkspace(root=deps["repo"]), Coding()],
+    )
     client = await Client.connect("localhost:7233", plugins=[plugin])
 
 Needs the ``ostro[temporal]`` extra.
 """
 
 import inspect
-from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta
 from typing import Any, ClassVar
 
@@ -35,12 +38,14 @@ from temporalio.plugin import SimplePlugin
 from temporalio.worker import WorkflowRunner
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
-from ostro.agent import Agent, ContextRead, KeepMessages, Run, StreamReply
+from ostro.agent import Agent, ContextRead, KeepMessages, ListInstructions, Run, StreamReply
+from ostro.kernel import BasePlugin, Context, Kernel
 from ostro.lib.exceptions import LimitError, ProviderError
 from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
-from ostro.plugins.durability.base import BaseDurability
-from ostro.providers import Prompt, ToolSpec
-from ostro.tools import RunTool
+from ostro.plugins.durability.base import BaseDurability, Offer
+from ostro.providers import Prompt
+from ostro.skills import ListSkills
+from ostro.tools import ListTools, RunTool, Tool
 
 
 class Step(BaseModel):
@@ -70,21 +75,27 @@ class ToolStep(Step):
     call: ToolCall = Field(description="The model's call.")
 
 
-class SessionStep(Step):
-    """What a store activity is given: the session, and for keeping, the messages."""
+class OfferStep(Step):
+    """What an offer activity is given: the session the run goes on with, when it has one."""
+
+    session: str | None = Field(default=None, description="The run's session.")
+
+
+class KeepStep(Step):
+    """What an append activity is given: the session, and the messages to keep in it."""
 
     session: str = Field(description="The run's session.")
-    messages: list[Message] = Field(default_factory=list, description="The messages to keep.")
+    messages: list[Message] = Field(description="The messages to keep.")
 
 
 class Temporal(BaseDurability):
     """Runs each step of a run in a Temporal workflow as an activity.
 
-    A reply is an ``ostro.reply`` activity and a tool call an ``ostro.tool`` one; the agent's tool
-    list is ``ostro.specs``, and the session's loading and keeping ``ostro.load`` and
-    ``ostro.append``. A call to a tool nobody offers needs no activity, and comes back as the
-    usual error. A tool that orchestrates runs in the workflow, uncut, where it can start a child
-    workflow, such as one that runs another agent.
+    A run starts from an ``ostro.offer`` activity, which lists what it offers and loads its
+    session. A reply is an ``ostro.reply`` activity, a tool call an ``ostro.tool`` one, and each
+    message a session keeps an ``ostro.append`` one. A call to a tool nobody offers needs no
+    activity, and comes back as the usual error. A tool that orchestrates runs in the workflow,
+    uncut, where it can start a child workflow, such as one that runs another agent.
     """
 
     provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
@@ -140,20 +151,11 @@ class Temporal(BaseDurability):
             retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
 
-    async def specs(self, run: Run[Any]) -> list[ToolSpec]:
-        """List the agent's tools in an ``ostro.specs`` activity."""
+    async def offer(self, run: Run[Any]) -> Offer:
+        """List what a worker offers the run, with its session, in an ``ostro.offer`` activity."""
         return await workflow.execute_activity_method(
-            OstroPlugin.specs,
-            Step(**Step.of(run)),
-            start_to_close_timeout=timedelta(seconds=self.tool_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
-        )
-
-    async def load(self, run: Run[Any]) -> list[Message]:
-        """Load the session in an ``ostro.load`` activity."""
-        return await workflow.execute_activity_method(
-            OstroPlugin.load,
-            SessionStep(session=run.session or "", **Step.of(run)),
+            OstroPlugin.offer,
+            OfferStep(session=run.session, **Step.of(run)),
             start_to_close_timeout=timedelta(seconds=self.tool_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
@@ -163,7 +165,7 @@ class Temporal(BaseDurability):
         run = event.run
         await workflow.execute_activity_method(
             OstroPlugin.append,
-            SessionStep(session=run.session or "", messages=event.messages, **Step.of(run)),
+            KeepStep(session=run.session or "", messages=event.messages, **Step.of(run)),
             start_to_close_timeout=timedelta(seconds=self.tool_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
@@ -196,15 +198,22 @@ class OstroPlugin(SimplePlugin):
     It registers the activities, converts what they take and return with pydantic, and passes
     Ostro and its HTTP client through the workflow sandbox. An activity finds the agent again on
     the worker, by its name and the run's dependencies, and uses its provider, its store and its
-    own tools, opening its MCP servers for the step: tools a kernel's plugins offer are not on
-    the worker. The provider found there holds its API key, which never enters a workflow's
-    history, and its ledger and store, which keep their connections out of it too.
+    own tools, opening its MCP servers for the step. The provider found there holds its API key,
+    which never enters a workflow's history, and its ledger and store, which keep their
+    connections out of it too.
+
+    Plugins that do I/O, such as a workspace and the coding harness, load here rather than in
+    the workflow's kernel: the listing and tool steps each open a kernel with them, closed when
+    the step ends. A step can run on any worker, so such a plugin keeps nothing between steps,
+    and the run's dependencies say where what it acts on lives.
     """
 
     def __init__(
         self,
         *,
         agent: Callable[[str, Any], Agent[Any] | Awaitable[Agent[Any]]],
+        plugins: Callable[[str, Any], Sequence[BasePlugin] | Awaitable[Sequence[BasePlugin]]]
+        | None = None,
         deps_type: Any = None,
         publish: Callable[[Chunk | ToolCall | ToolResult | ContextRead, Any], Awaitable[None]]
         | None = None,
@@ -214,6 +223,10 @@ class OstroPlugin(SimplePlugin):
         Args:
             agent: Returns the agent a step names, given its name and the run's dependencies,
                 such as an agent defined once, or one built for the run with its credentials.
+            plugins: Returns the plugins a listing or tool step loads, given the agent's name and
+                the run's dependencies: new ones each time, since a plugin loads into one
+                kernel. Their tools, skills and instructions join what the run offers. None
+                loads none.
             deps_type: The type the run's dependencies validate as on the worker. None leaves
                 them as they arrive, decoded from JSON.
             publish: Called with what a run shows live, and the run's dependencies: a
@@ -222,12 +235,13 @@ class OstroPlugin(SimplePlugin):
                 publishes again. The run itself gets each part whole.
         """
         self._agent = agent
+        self._plugins = plugins
         self._deps = TypeAdapter(deps_type) if deps_type is not None else None
         self._publish = publish
         super().__init__(
             "ostro",
             data_converter=pydantic_data_converter,
-            activities=[self.reply, self.tool, self.specs, self.load, self.append],
+            activities=[self.reply, self.tool, self.offer, self.append],
             workflow_runner=OstroPlugin.passing,
         )
 
@@ -277,21 +291,41 @@ class OstroPlugin(SimplePlugin):
             ) from error
         return message
 
-    @activity.defn(name="ostro.specs")
-    async def specs(self, step: Step) -> list[ToolSpec]:
-        """List the agent's own tools, each MCP server's included, as the model sees them."""
-        agent, _ = await self.found(step.agent, step.deps)
-        async with AsyncExitStack() as servers:
-            return [tool.spec for tool in await agent.toolbox(servers, agent.skills)]
+    @asynccontextmanager
+    async def scope(self, name: str, deps: Any) -> AsyncGenerator[Context]:
+        """Open a kernel with the plugins a step of the agent ``name`` loads, and yield a scope."""
+        async with Kernel() as kernel:
+            if self._plugins is not None:
+                plugins = self._plugins(name, deps)
+                for plugin in await plugins if inspect.isawaitable(plugins) else plugins:
+                    await kernel.load(plugin)
+            async with kernel.root.scope() as ctx:
+                yield ctx
 
-    @activity.defn(name="ostro.load")
-    async def load(self, step: SessionStep) -> list[Message]:
-        """Return what the agent's store holds for the session."""
-        agent, _ = await self.found(step.agent, step.deps)
-        return await agent.store.load(step.session) if agent.store is not None else []
+    @staticmethod
+    async def tools(ctx: Context, agent: Agent[Any], servers: AsyncExitStack) -> list[Tool]:
+        """List the tools a step offers in ``ctx``: the plugins', then the agent's own.
+
+        The skill reader reads the plugins' skills and the agent's own.
+        """
+        skills = await ListSkills.listed(ctx, *agent.skills)
+        return await ListTools.listed(ctx, *await agent.toolbox(servers, skills))
+
+    @activity.defn(name="ostro.offer")
+    async def offer(self, step: OfferStep) -> Offer:
+        """List what the step's plugins and the agent's tools offer, and load the session."""
+        agent, deps = await self.found(step.agent, step.deps)
+        async with self.scope(step.agent, deps) as ctx, AsyncExitStack() as servers:
+            instructions = await ListInstructions.listed(ctx)
+            skills = await ListSkills.listed(ctx)
+            tools = [tool.spec for tool in await OstroPlugin.tools(ctx, agent, servers)]
+        offered = Offer(instructions=instructions, skills=skills, tools=tools)
+        if agent.store is not None and step.session is not None:
+            offered.history = await agent.store.load(step.session)
+        return offered
 
     @activity.defn(name="ostro.append")
-    async def append(self, step: SessionStep) -> None:
+    async def append(self, step: KeepStep) -> None:
         """Keep the messages in the agent's store for the session."""
         agent, _ = await self.found(step.agent, step.deps)
         if agent.store is not None:
@@ -308,8 +342,8 @@ class OstroPlugin(SimplePlugin):
             ApplicationError: The agent on the worker has no such tool. It is not tried again.
         """
         agent, deps = await self.found(step.agent, step.deps)
-        async with AsyncExitStack() as servers:
-            tools = {tool.name: tool for tool in await agent.toolbox(servers, agent.skills)}
+        async with self.scope(step.agent, deps) as ctx, AsyncExitStack() as servers:
+            tools = {tool.name: tool for tool in await OstroPlugin.tools(ctx, agent, servers)}
             if step.call.name not in tools:
                 raise ApplicationError(
                     f"{agent.name} has no tool named {step.call.name} on this worker",

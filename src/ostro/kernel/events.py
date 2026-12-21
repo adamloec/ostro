@@ -2,7 +2,10 @@
 
 from collections.abc import Awaitable, Callable
 from functools import partial
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ostro.kernel.context import Context
 
 
 class Signal:
@@ -44,6 +47,15 @@ class Listing[T](Call[list[T]]):
     async def nothing(event: Any) -> list[Any]:
         """The core of the call: nothing until a wrapper offers something."""
         return []
+
+    @classmethod
+    async def listed(cls, ctx: Context, *items: T) -> list[T]:
+        """Return what the call lists in the kernel scope ``ctx``, with ``items`` offered last.
+
+        ``items`` are the scope's own, so what plugins offer lists ahead of them.
+        """
+        ctx.on(cls, cls.offering(*items))
+        return await ctx.call(cls(), cls.nothing)
 
 
 class Query[R]:

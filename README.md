@@ -488,6 +488,8 @@ async with Kernel() as kernel:
   how much was cut between them.
 - **Paths:** `glob` and `grep` refuse a path outside the repository. `run` is not confined: on a
   `LocalWorkspace` it runs as your user.
+- **Durable runs:** give the workspace and `Coding` to the worker's `OstroPlugin`, not to the
+  workflow's kernel. See [Durable runs](#durable-runs).
 
 ### Terminal-Bench
 
@@ -612,7 +614,7 @@ await kernel.load(Tracing())
 ```
 RunWorkflow:Forecast                     2353 ms
   invoke_agent forecaster                2352 ms
-    RunActivity:ostro.specs                 0 ms
+    RunActivity:ostro.offer                 0 ms
     chat claude-opus-5-5                 1095 ms
       RunActivity:ostro.reply            1087 ms
     execute_tool forecast                   8 ms
@@ -626,9 +628,10 @@ RunWorkflow:Forecast                     2353 ms
 ## Durable runs
 
 With the `temporal` extra, run the agent inside a Temporal workflow, in a kernel with the
-`Temporal` plugin. Each model reply, each tool call, the tool listing and each session write
-becomes an activity. Activities are retried on failure and never run twice once they finish, so
-a worker restarted mid-run picks up where it stopped.
+`Temporal` plugin. A run starts with one activity, which lists what it offers and loads its
+session. After that, each model reply, each tool call and each message a session keeps is an
+activity. Activities are retried on failure and never run twice once they finish, so a worker
+restarted mid-run picks up where it stopped.
 
 ```python
 @workflow.defn
@@ -647,10 +650,30 @@ client = await Client.connect("localhost:7233", plugins=[plugin])
 The activities find the worker's copy of the agent by name, so the API key stays on the worker
 and never enters the workflow's history. So do its ledger and store: the reply step checks and
 charges the worker's ledger, and the tool step cuts a long result and keeps the rest in the
-worker's store, so it never enters the history whole. A ledger's refusal is not retried. To trace durable runs, see [Tracing](#tracing).
-`OstroPlugin(publish=...)` shows the run live from the worker, given each event and the run's
+worker's store, so it never enters the history whole. A ledger's refusal is not retried. To
+trace durable runs, see [Tracing](#tracing). `OstroPlugin(publish=...)` shows the run live from the worker, given each event and the run's
 deps: a `ContextRead` before each reply, the reply's chunks as they arrive, and each tool call
 before it runs and its result after. See [`examples/11_durable.py`](examples/11_durable.py).
+
+**Plugins in a durable run.** Workflow code does no I/O, so where a plugin loads depends on what
+it does:
+- **It only decides**, as `Approvals`, `Tracing`, `ToolSearch` and the guards do: load it in the
+  workflow's kernel, beside `Temporal`.
+- **It does I/O**, as a workspace and the [coding harness](#coding-harness) do: give it to
+  `OstroPlugin`. The start of the run and each tool call open a kernel on the worker with these
+  plugins, and close it after. Their tools, skills and instructions join the run's.
+
+```python
+plugin = OstroPlugin(
+    agent=lambda name, deps: coder,
+    plugins=lambda name, deps: [LocalWorkspace(root=deps["repo"]), Coding()],
+)
+```
+
+Return new plugins each time. A call can run on any worker, so a plugin keeps nothing from one to
+the next, and the run's deps say where what it acts on lives. A command `Coding` runs may take
+300 seconds, as long as a tool call may: for longer ones, set `Temporal(tool_seconds=...)` above
+`Coding(timeout_seconds=...)`, so the harness stops a command before Temporal stops the call.
 
 **Waiting for a person.** `Approvals.review` runs in the workflow, around the tool step, so it can
 wait on a signal for as long as a person takes. The app learns that a call is waiting from the
@@ -810,6 +833,9 @@ Each runs on Claude Haiku 5.5 and GPT-5.4 nano:
 - **Answers:** each case's answer must pass its checks. A case a model got wrong when recorded is
   an expected failure.
 - **Speed:** replayed, a run must take under 25 ms of Ostro's own time.
+- **Durable speed:** on Temporal's test server, a run must cost less than the same run on
+  pydantic-ai, in time, history and replay, and take one step more than a workflow written by
+  hand. `uv run python -m tests.performance.durable` prints what each costs.
 
 Recording them again runs every case live, which is how Ostro's accuracy on them is measured:
 
