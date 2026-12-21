@@ -23,7 +23,7 @@ class BasePlugin(BaseModel, ABC):
     """Base for every Ostro plugin.
 
     A plugin's fields are its settings, validated when it is made, as in
-    ``ResultLimits(max_chars=2_000)``. ``Kernel.load`` takes the plugin and keeps its lifecycle on
+    ``LoopGuard(max_repeats=5)``. ``Kernel.load`` takes the plugin and keeps its lifecycle on
     it. ``apply`` runs once every service in ``requires`` is provided, and again each time the
     plugin restarts. The plugin stops when one of those services goes away, when it reloads, and
     when it unloads; everything it registered is undone once no open run still uses it. A plugin

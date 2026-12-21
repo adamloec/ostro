@@ -6,7 +6,7 @@ A kernel holds plugins. Each one registers handlers on the events a run emits, s
 ``RunTool`` for each tool call and ``StreamReply`` for each model reply, and wraps them the way
 middleware does, and its fields are its settings. Pass the kernel to a run and every plugin in
 it applies. Ostro's own live under
-``ostro.plugins``: approvals, result limits, tool search, loop and injection guards, adaptive
+``ostro.plugins``: approvals, tool search, loop and injection guards, adaptive
 effort, inherited history and durability. Writing one is a class with an ``apply`` method.
 """
 
@@ -19,7 +19,7 @@ from ostro import Agent, tool
 from ostro.kernel import BasePlugin, Context, Kernel
 from ostro.messages import ToolResult
 from ostro.plugins.guards import LoopGuard
-from ostro.plugins.tools import Approvals, ResultLimits
+from ostro.plugins.tools import Approvals
 from ostro.providers import Anthropic
 from ostro.tools import RunTool
 
@@ -65,10 +65,10 @@ async def main() -> None:
     agent = Agent(
         provider=Anthropic(model="claude-opus-5-5", api_key=os.environ["ANTHROPIC_API_KEY"]),
         tools=[read_log, restart],
+        result_chars=2_000,
     )
     async with Kernel() as kernel:
         await kernel.load(Approvals(review=on_call_only))
-        await kernel.load(ResultLimits(max_chars=2_000))
         await kernel.load(LoopGuard())
         await kernel.load(Timing())
 

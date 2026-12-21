@@ -2,23 +2,27 @@
 
 ``@tool`` makes a tool of a function, async or plain. A plugin offers tools by wrapping
 ``ListTools``; an agent runs each tool call through ``RunTool``, which wrappers can watch,
-approve, refuse or trim.
+approve, refuse or trim. A result too long for the model is cut, and can be kept whole behind a
+handle that ``read_result`` reads on from.
 """
 
 import asyncio
 import inspect
 import json
+import sys
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import cached_property, lru_cache, partial
 from typing import TYPE_CHECKING, Any, overload
 
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from ostro.kernel import Call, Listing
 from ostro.lib.schema import PromptSchema
-from ostro.messages import File, Text, ToolCall, ToolResult
+from ostro.messages import File, Message, Role, Text, ToolCall, ToolResult
 from ostro.providers import ToolSpec
+from ostro.stores import BaseStore
 
 if TYPE_CHECKING:
     from ostro.agent import Run
@@ -47,7 +51,10 @@ class Tool:
             mode.
         orchestrates: Whether its function only starts durable work, such as a Temporal child
             workflow, so a durable run calls it in the workflow code itself rather than as a
-            step on a worker. Outside a durable run it changes nothing.
+            step on a worker, and does not cut its result. Outside a durable run it changes
+            nothing.
+        result_chars: The most text, in characters, one of its results gives the model, in
+            place of its agent's ``result_chars``. None takes the agent's.
     """
 
     name: str
@@ -58,6 +65,7 @@ class Tool:
     timeout_seconds: float | None = None
     reads_only: bool = False
     orchestrates: bool = False
+    result_chars: int | None = None
 
     @cached_property
     def spec(self) -> ToolSpec:
@@ -78,6 +86,7 @@ class Tool:
         timeout_seconds: float | None,
         reads_only: bool = False,
         orchestrates: bool = False,
+        result_chars: int | None = None,
     ) -> Tool:
         """Return the tool of ``function``, made the first time it is asked for, as ``tool`` says.
 
@@ -112,6 +121,7 @@ class Tool:
             timeout_seconds,
             reads_only,
             orchestrates,
+            result_chars,
         )
 
     def arguments(self, raw: str) -> dict[str, Any]:
@@ -165,12 +175,17 @@ def tool(
     timeout_seconds: float | None = None,
     reads_only: bool = False,
     orchestrates: bool = False,
+    result_chars: int | None = None,
 ) -> Tool: ...
 
 
 @overload
 def tool(
-    *, timeout_seconds: float | None = None, reads_only: bool = False, orchestrates: bool = False,
+    *,
+    timeout_seconds: float | None = None,
+    reads_only: bool = False,
+    orchestrates: bool = False,
+    result_chars: int | None = None,
 ) -> Callable[[ToolFunction | BlockingFunction], Tool]: ...
 
 
@@ -181,6 +196,7 @@ def tool(
     timeout_seconds: float | None = None,
     reads_only: bool = False,
     orchestrates: bool = False,
+    result_chars: int | None = None,
 ) -> Tool | Callable[[ToolFunction | BlockingFunction], Tool]:
     """Make a tool of a function, used as ``@tool`` or ``@tool(timeout_seconds=30)``.
 
@@ -202,6 +218,9 @@ def tool(
         orchestrates: Whether the function only starts durable work, such as a Temporal child
             workflow, so a durable run calls it in the workflow code itself. It must be the
             workflow's agent's own tool.
+        result_chars: The most text, in characters, one of its results gives the model, in
+            place of its agent's ``result_chars``, such as more for a tool whose results are
+            read whole.
     """
     if function is None:
         return lambda decorated: tool(
@@ -209,8 +228,9 @@ def tool(
             timeout_seconds=timeout_seconds,
             reads_only=reads_only,
             orchestrates=orchestrates,
+            result_chars=result_chars,
         )
-    return Tool.of(function, timeout_seconds, reads_only, orchestrates)
+    return Tool.of(function, timeout_seconds, reads_only, orchestrates, result_chars)
 
 
 @dataclass(frozen=True)
@@ -235,8 +255,70 @@ class RunTool(Call[ToolResult]):
 
     @staticmethod
     async def execute(event: RunTool) -> ToolResult:
-        """The core of the call: run the tool, or report that the model named an unknown one."""
+        """The core of the call: run the tool with its agent, or report an unknown one."""
         if event.tool is None:
             missing = Text(text=f"No tool is named {event.call.name}")
             return ToolResult(call_id=event.call.id, content=[missing], is_error=True)
-        return await event.tool.run(event.call, event.run.deps)
+        return await event.run.agent.use(event.tool, event.call, event.run.deps)
+
+
+class KeptResult(BaseModel):
+    """A tool result too long for the model, kept whole: where ``read_result`` reads on from."""
+
+    handle: str = Field(description="The handle the cut result gave.")
+    offset: int = Field(default=0, ge=0, description="The character to read on from.")
+
+    @staticmethod
+    async def cut(result: ToolResult, limit: int, store: BaseStore | None) -> ToolResult:
+        """Return ``result`` with its text cut to its first ``limit`` characters, and a note.
+
+        Files the result holds stay. Given a store, the whole text is kept there as a session of
+        its own, named by a handle, and the note says how to read on. Otherwise it only says how
+        much was cut.
+        """
+        text = "\n".join(part.text for part in result.content if isinstance(part, Text))
+        if len(text) <= limit:
+            return result
+        reading = ""
+        if store is not None:
+            handle = f"result-{uuid.uuid4().hex}"
+            await store.append(handle, [Message(role=Role.USER, parts=[Text(text=text)])])
+            reading = f" Read on with read_result, handle {handle}, offset {limit}."
+        files = [part for part in result.content if not isinstance(part, Text)]
+        note = f"[Cut to the first {limit} of {len(text)} characters.{reading}]"
+        cut = Text(text=f"{text[:limit]}\n\n{note}")
+        return result.model_copy(update={"content": [cut, *files]})
+
+    @staticmethod
+    def tool(store: BaseStore, chars: int) -> Tool:
+        """Return the ``read_result`` tool, which reads kept results from ``store``.
+
+        It reads ``chars`` characters at a time, and its pages are never cut again.
+        """
+        description = "Read on in a tool result that was cut, from the handle it gave."
+        reading = partial(KeptResult.read, store, chars)
+        return Tool(
+            "read_result",
+            description,
+            KeptResult,
+            reading,
+            reads_only=True,
+            result_chars=sys.maxsize,
+        )
+
+    @staticmethod
+    async def read(store: BaseStore, chars: int, handle: str, offset: int = 0) -> str:
+        """Return ``chars`` characters of the result kept as ``handle``, from ``offset``.
+
+        Raises:
+            ValueError: No result is kept under the handle.
+        """
+        kept = await store.load(handle)
+        if not kept:
+            raise ValueError(f"No result is kept as {handle}")
+        text = kept[0].text
+        end = min(offset + chars, len(text))
+        if end >= len(text):
+            return text[offset:]
+        note = f"[Characters {offset} to {end} of {len(text)}. Read on from offset {end}.]"
+        return f"{text[offset:end]}\n\n{note}"

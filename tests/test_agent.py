@@ -5,7 +5,9 @@ looked up before its forecast can be asked for.
 """
 
 import asyncio
+import json
 import os
+import re
 from typing import Annotated, Any, ClassVar
 
 import pytest
@@ -14,6 +16,7 @@ from pydantic import BaseModel, Field
 from ostro import Agent, MemoryStore, Skill, tool
 from ostro.agent import ContextRead, ListInstructions
 from ostro.kernel import BasePlugin, Context
+from ostro.ledgers import MemoryLedger
 from ostro.lib.exceptions import LimitError, OutputError
 from ostro.lib.schema import PromptSchema
 from ostro.messages import (
@@ -34,6 +37,7 @@ from ostro.providers import (
     Effort,
     OpenAI,
     Price,
+    Prompt,
     Settings,
 )
 from ostro.skills import ListSkills
@@ -60,6 +64,18 @@ async def forecast(city: Annotated[str, Field(description="The id city_id return
     if city != "city_042":
         raise ValueError(f"No city has the id {city}")
     return "18C and sunny"
+
+
+@tool
+async def logbook() -> str:
+    """Read the whole logbook."""
+    return "".join(str(index % 10) for index in range(30))
+
+
+@tool(result_chars=5)
+async def headline() -> str:
+    """Read the logbook's headline."""
+    return "".join(str(index % 10) for index in range(30))
 
 
 class Report(BaseModel):
@@ -393,11 +409,70 @@ async def test_a_run_past_its_cost_budget_stops():
         await agent.run("Find Paris.")
 
 
-def test_a_cost_budget_needs_a_price_for_the_model():
+async def test_a_cost_budget_or_a_ledger_needs_a_price_for_the_model():
     agent = Agent(provider=Scripted(), cost_budget_usd=1)
+    ledger = MemoryLedger(scopes=lambda deps: ["all"])
+    keeping = Agent(provider=Scripted(replies=[answering("Hi.")]), ledger=ledger)
 
-    with pytest.raises(ValueError, match="needs a price for test"):
+    with pytest.raises(ValueError, match="A cost budget needs a price for test"):
         agent.stream("Hi.")
+    with pytest.raises(ValueError, match="A ledger needs a price for test"):
+        await keeping.run("Hi.")
+
+
+async def test_a_ledger_is_charged_for_each_reply_and_refuses_once_a_scope_is_spent():
+    replies = [answering(text, Usage(input_tokens=1_000)) for text in ("One.", "Two.")]
+    provider = Scripted(replies=replies, price=Price(input=1, output=10))
+    ledger = MemoryLedger(
+        scopes=lambda deps: [deps["user"], deps["team"]], limits_usd={"ada": 0.0015},
+    )
+    agent = Agent(provider=provider, ledger=ledger)
+    deps = {"user": "ada", "team": "ops"}
+
+    await agent.run("Hi.", deps=deps)
+    await agent.run("Hi again.", deps=deps)
+    with pytest.raises(LimitError, match=r"ada has spent \$0.0020, its limit of \$0.0015"):
+        await agent.run("Once more.", deps=deps)
+
+    assert len(provider.prompts) == 2
+    assert ledger.spent_usd == pytest.approx({"ada": 0.002, "ops": 0.002})
+
+
+async def test_a_long_result_is_cut_and_kept_whole_for_the_model_to_read_on():
+    def write(prompt: Prompt) -> Message:
+        (last,) = prompt.messages[-1].parts
+        if not isinstance(last, ToolResult):
+            return calling(ToolCall(id="1", name="logbook", arguments="{}"))
+        seen = Message(role=Role.USER, parts=list(last.content)).text
+        if found := re.search(r"handle (\S+), offset (\d+)", seen):
+            arguments = json.dumps({"handle": found[1], "offset": int(found[2])})
+            return calling(ToolCall(id="2", name="read_result", arguments=arguments))
+        return answering(seen)
+
+    provider = Scripted(reply=write)
+    agent = Agent(provider=provider, tools=[logbook], store=MemoryStore(), result_chars=12)
+
+    run = await agent.run("What does the logbook say?")
+
+    assert [spec.name for spec in provider.prompts[0].tools] == ["logbook", "read_result"]
+    (cut,) = run.added[2].parts
+    assert isinstance(cut, ToolResult)
+    kept = Message(role=Role.USER, parts=list(cut.content)).text
+    assert kept.startswith("012345678901\n\n[Cut to the first 12 of 30 characters. Read on with")
+    assert run.text == "234567890123\n\n[Characters 12 to 24 of 30. Read on from offset 24.]"
+
+
+async def test_a_tools_own_limit_wins_and_without_a_store_the_note_only_says_what_was_cut():
+    looking = calling(ToolCall(id="1", name="headline", arguments="{}"))
+    provider = Scripted(replies=[looking, answering("Done.")])
+    agent = Agent(provider=provider, tools=[headline], result_chars=12)
+
+    run = await agent.run("What is the headline?")
+
+    assert [spec.name for spec in provider.prompts[0].tools] == ["headline"]
+    (result,) = run.added[2].parts
+    assert isinstance(result, ToolResult)
+    assert result.content == [Text(text="01234\n\n[Cut to the first 5 of 30 characters.]")]
 
 
 async def test_a_long_conversation_is_summed_up_and_goes_on_from_the_summary(weather):

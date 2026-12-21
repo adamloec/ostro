@@ -90,7 +90,7 @@ class Kernel:
         into one kernel.
 
         Args:
-            plugin: The plugin, made with its settings, such as ``ResultLimits(max_chars=2_000)``.
+            plugin: The plugin, made with its settings, such as ``LoopGuard(max_repeats=5)``.
 
         Returns:
             ``plugin``, which carries its own state from here on.

@@ -307,6 +307,8 @@ agent = Agent(
     token_budget=200_000,      # a run past it raises LimitError
     cost_budget_usd=1.00,      # likewise, in dollars
     compact_at_tokens=150_000, # compact a long conversation past this size
+    result_chars=20_000,       # the most of a tool result the model reads at once
+    ledger=ledger,             # spending across runs, against per-scope limits
 )
 ```
 
@@ -323,6 +325,24 @@ agent = Agent(
   continues from that summary.
 - **History:** either way, the whole history stays in `run.messages`, and requests send only what
   follows the latest summary.
+- **Long results:** a tool result past `result_chars` is cut to its start, or past the tool's own
+  `@tool(result_chars=...)`. With a store, the whole text is kept there under a handle, and the
+  model reads on with the built-in `read_result` tool, `result_chars` at a time. Without one,
+  the note only says how much was cut.
+- **Spend across runs:** a ledger keeps what runs spend against limits that outlast one run, such
+  as a user's or a team's. Each request is refused with `LimitError` once a scope the run spends
+  in is spent, and each reply's cost, a broken-off one's included, is charged to every scope.
+  `MemoryLedger` keeps it in memory; a ledger of your own subclasses `BaseLedger` with `check` and
+  `charge`, such as one on your database. It needs the provider's price.
+
+```python
+from ostro import MemoryLedger
+
+ledger = MemoryLedger(
+    scopes=lambda deps: [deps.user, deps.team],
+    limits_usd={"team-ops": 50.0},
+)
+```
 
 ## Skills
 
@@ -384,7 +404,6 @@ The built-in plugins:
 | Plugin | From | What it does |
 |---|---|---|
 | `Approvals` | `ostro.plugins.tools` | Lets a call run as its mode allows: read, ask or auto |
-| `ResultLimits` | `ostro.plugins.tools` | Cuts a long result to its start, optionally keeping the rest somewhere |
 | `ToolSearch` | `ostro.plugins.tools` | Holds tools back behind a `search_tools` tool until the model finds them |
 | `LoopGuard` | `ostro.plugins.guards` | Refuses a call the run has repeated too often |
 | `InjectionScreen` | `ostro.plugins.guards` | A judge model screens results of chosen tools and withholds planted instructions |
@@ -427,7 +446,7 @@ class Timing(BasePlugin):
 
 Kernel behavior:
 - **Settings:** a plugin is a pydantic model, and its fields are its settings, validated when it
-  is made, as in `ResultLimits(max_chars=2_000)`. A setting can change while the plugin runs.
+  is made, as in `LoopGuard(max_repeats=5)`. A setting can change while the plugin runs.
 - **Services:** plugins share services through `ctx.provide` and `ctx.get`, and declare them in
   `requires` and `provides`. The kernel starts plugins in dependency order and refuses cycles.
 - **Reload:** `kernel.reload(plugin)` re-imports an edited plugin and swaps it in without a
@@ -626,7 +645,9 @@ client = await Client.connect("localhost:7233", plugins=[plugin])
 ```
 
 The activities find the worker's copy of the agent by name, so the API key stays on the worker
-and never enters the workflow's history. To trace durable runs, see [Tracing](#tracing).
+and never enters the workflow's history. So do its ledger and store: the reply step checks and
+charges the worker's ledger, and the tool step cuts a long result and keeps the rest in the
+worker's store, so it never enters the history whole. A ledger's refusal is not retried. To trace durable runs, see [Tracing](#tracing).
 `OstroPlugin(publish=...)` shows the run live from the worker, given each event and the run's
 deps: a `ContextRead` before each reply, the reply's chunks as they arrive, and each tool call
 before it runs and its result after. See [`examples/11_durable.py`](examples/11_durable.py).
@@ -723,7 +744,7 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 |---|---|
 | `ProviderError` | the API refused the request after retries, or broke off a reply. `retryable` says whether trying again could help: in a durable run, one that can't is not tried again |
 | `OutputError` | no answer fit the output type within `max_turns` |
-| `LimitError` | a run went past `token_budget` or `cost_budget_usd` |
+| `LimitError` | a run went past `token_budget` or `cost_budget_usd`, or its agent's ledger refused a request |
 | `MCPError` | an MCP server refused or failed |
 
 ## Testing

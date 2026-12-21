@@ -9,6 +9,7 @@ from typing import Any, ClassVar, cast
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from ostro.kernel import Call, Context, Kernel, Listing, Signal
+from ostro.ledgers import BaseLedger
 from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
 from ostro.lib.schema import PromptSchema
 from ostro.mcp import BaseServer
@@ -28,7 +29,7 @@ from ostro.plugins.durability.base import BaseDurability
 from ostro.providers import BaseProvider, Capability, Prompt, Settings
 from ostro.skills import ListSkills, Skill
 from ostro.stores import BaseStore
-from ostro.tools import ListTools, RunTool, Tool
+from ostro.tools import KeptResult, ListTools, RunTool, Tool
 
 
 @dataclass
@@ -338,8 +339,8 @@ class StreamReply(Call[AsyncIterator[Chunk]]):
 
     @staticmethod
     async def open(event: StreamReply) -> AsyncIterator[Chunk]:
-        """The core of the call: stream the reply from the agent's provider."""
-        return event.run.agent.provider.stream(event.prompt)
+        """The core of the call: stream the reply from the agent's provider, through its ledger."""
+        return event.run.agent.ask(event.prompt, event.run.deps)
 
 
 class Agent[T = str](BaseModel):
@@ -432,6 +433,19 @@ class Agent[T = str](BaseModel):
         description="Where sessions are kept. A run given a session goes on from what the store "
         "holds for it, and adds each message to it as the message completes.",
     )
+    ledger: BaseLedger | None = Field(
+        default=None,
+        description="Where spending is kept across runs, against limits such as a user's or a "
+        "team's. Each request to the model is refused once a limit is spent, and each reply's "
+        "cost is charged to it. It needs the provider's price.",
+    )
+    result_chars: int | None = Field(
+        default=None,
+        description="The most text, in characters, a tool result gives the model, unless its "
+        "tool sets its own. A longer one is cut to its start. With a store, the whole text is "
+        "kept there under a handle, and the read_result tool reads on from it, this many "
+        "characters at a time. None cuts only the results of tools that set a limit.",
+    )
 
     def stream(
         self,
@@ -521,7 +535,9 @@ class Agent[T = str](BaseModel):
         return run
 
     async def toolbox(self, servers: AsyncExitStack, skills: Sequence[Skill]) -> list[Tool]:
-        """Return the agent's own tools: each tool, each MCP server's, and the skill reader.
+        """Return the agent's own tools: each tool, each MCP server's, and the readers.
+
+        The skill reader comes with skills, and ``read_result`` with a store and ``result_chars``.
 
         Args:
             servers: Where each MCP server among the tools is opened, to close with it.
@@ -534,7 +550,51 @@ class Agent[T = str](BaseModel):
                 offered.extend(await entry.tools())
             else:
                 offered.append(entry)
-        return [*offered, *([Skill.tool(skills)] if skills else [])]
+        store, chars = self.store, self.result_chars
+        reader = [KeptResult.tool(store, chars)] if store is not None and chars is not None else []
+        return [*offered, *([Skill.tool(skills)] if skills else []), *reader]
+
+    async def ask(self, prompt: Prompt, deps: Any) -> AsyncGenerator[Chunk]:
+        """Stream the provider's reply to ``prompt``, checked and charged in the agent's ledger.
+
+        The ledger is checked before the request and charged with what the reply cost once it
+        ends, even when it breaks off. In a durable run, this is the reply step on a worker.
+
+        Args:
+            prompt: What the model is sent.
+            deps: The run's dependencies, which say whose limits the request counts against.
+
+        Raises:
+            LimitError: The ledger refused the request.
+            ValueError: The agent has a ledger and no price for its model.
+        """
+        ledger = self.ledger
+        if ledger is not None:
+            if self.provider.price is None:
+                raise ValueError(f"A ledger needs a price for {self.provider.model}")
+            await ledger.check(deps)
+        usage: Usage | None = None
+        try:
+            async for chunk in self.provider.stream(prompt):
+                usage = chunk.usage or usage
+                yield chunk
+        finally:
+            if ledger is not None and (cost := self.provider.charge(usage)) is not None:
+                await ledger.charge(deps, cost)
+
+    async def use(self, tool: Tool, call: ToolCall, deps: Any) -> ToolResult:
+        """Run ``tool`` for ``call``, and cut a result too long for the model.
+
+        The limit is the tool's own ``result_chars``, else the agent's. With a store and the
+        agent's ``result_chars``, a cut result is kept whole for ``read_result``. In a durable
+        run, this is the tool step on a worker.
+        """
+        result = await tool.run(call, deps)
+        limit = tool.result_chars if tool.result_chars is not None else self.result_chars
+        if limit is None:
+            return result
+        keeping = self.store if self.result_chars is not None else None
+        return await KeptResult.cut(result, limit, keeping)
 
     @property
     def compacts_natively(self) -> bool:

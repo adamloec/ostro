@@ -36,7 +36,7 @@ from temporalio.worker import WorkflowRunner
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
 from ostro.agent import Agent, ContextRead, KeepMessages, Run, StreamReply
-from ostro.lib.exceptions import ProviderError
+from ostro.lib.exceptions import LimitError, ProviderError
 from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
 from ostro.plugins.durability.base import BaseDurability
 from ostro.providers import Prompt, ToolSpec
@@ -83,7 +83,7 @@ class Temporal(BaseDurability):
     A reply is an ``ostro.reply`` activity and a tool call an ``ostro.tool`` one; the agent's tool
     list is ``ostro.specs``, and the session's loading and keeping ``ostro.load`` and
     ``ostro.append``. A call to a tool nobody offers needs no activity, and comes back as the
-    usual error. A tool that orchestrates runs in the workflow, where it can start a child
+    usual error. A tool that orchestrates runs in the workflow, uncut, where it can start a child
     workflow, such as one that runs another agent.
     """
 
@@ -113,7 +113,8 @@ class Temporal(BaseDurability):
 
         Raises:
             ActivityError: The reply failed. Its cause is an ``ApplicationError`` of type
-                ``ProviderError`` when the provider refused it, which is not tried again.
+                ``ProviderError`` when the provider refused it, or ``LimitError`` when the
+                agent's ledger did, which is not tried again.
         """
         run = event.run
         step = ReplyStep(prompt=event.prompt, context_tokens=run.context_tokens, **Step.of(run))
@@ -126,9 +127,11 @@ class Temporal(BaseDurability):
         )
 
     async def execute(self, event: RunTool) -> ToolResult:
-        """Run the call in an ``ostro.tool`` activity, or a tool that orchestrates here."""
-        if event.tool is None or event.tool.orchestrates:
+        """Run the call in an ``ostro.tool`` activity, or a tool that orchestrates here, uncut."""
+        if event.tool is None:
             return await RunTool.execute(event)
+        if event.tool.orchestrates:
+            return await event.tool.run(event.call, event.run.deps)
         step = ToolStep(call=event.call, **Step.of(event.run))
         return await workflow.execute_activity_method(
             OstroPlugin.tool,
@@ -195,7 +198,7 @@ class OstroPlugin(SimplePlugin):
     the worker, by its name and the run's dependencies, and uses its provider, its store and its
     own tools, opening its MCP servers for the step: tools a kernel's plugins offer are not on
     the worker. The provider found there holds its API key, which never enters a workflow's
-    history.
+    history, and its ledger and store, which keep their connections out of it too.
     """
 
     def __init__(
@@ -248,11 +251,12 @@ class OstroPlugin(SimplePlugin):
     async def reply(self, step: ReplyStep) -> Message:
         """Stream a reply from the agent's provider, publishing and heartbeating each chunk.
 
-        The run's ``ContextRead`` is published first.
+        The run's ``ContextRead`` is published first. The agent's ledger is checked before the
+        request and charged after it, as ``Agent.ask`` does.
 
         Raises:
-            ApplicationError: The provider refused the request as it stands. It is not tried
-                again, so the workflow hears of it at once.
+            ApplicationError: The provider refused the request as it stands, or the ledger
+                refused it. It is not tried again, so the workflow hears of it at once.
         """
         agent, deps = await self.found(step.agent, step.deps)
         message = Message(role=Role.ASSISTANT)
@@ -260,16 +264,16 @@ class OstroPlugin(SimplePlugin):
             window = agent.provider.context_window
             await self._publish(ContextRead(None, step.context_tokens, window), deps)
         try:
-            async for chunk in agent.provider.stream(step.prompt):
+            async for chunk in agent.ask(step.prompt, deps):
                 activity.heartbeat()
                 message.absorb(chunk)
                 if self._publish is not None:
                     await self._publish(chunk, deps)
-        except ProviderError as error:
-            if error.retryable:
+        except (ProviderError, LimitError) as error:
+            if isinstance(error, ProviderError) and error.retryable:
                 raise
             raise ApplicationError(
-                error.message, error.context, type=ProviderError.__name__, non_retryable=True,
+                error.message, error.context, type=type(error).__name__, non_retryable=True,
             ) from error
         return message
 
@@ -297,6 +301,9 @@ class OstroPlugin(SimplePlugin):
     async def tool(self, step: ToolStep) -> ToolResult:
         """Run the call with the agent's own tool of that name, publishing the call and result.
 
+        A result too long for the model is cut here, as ``Agent.use`` does, so it never enters
+        the workflow's history whole.
+
         Raises:
             ApplicationError: The agent on the worker has no such tool. It is not tried again.
         """
@@ -310,7 +317,7 @@ class OstroPlugin(SimplePlugin):
                 )
             if self._publish is not None:
                 await self._publish(step.call, deps)
-            result = await tools[step.call.name].run(step.call, deps)
+            result = await agent.use(tools[step.call.name], step.call, deps)
             if self._publish is not None:
                 await self._publish(result, deps)
             return result

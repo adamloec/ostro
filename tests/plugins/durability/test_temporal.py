@@ -5,6 +5,7 @@ folder after that.
 """
 
 import itertools
+import re
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -17,11 +18,12 @@ from temporalio.worker import Worker
 
 from ostro import Agent, MemoryStore
 from ostro.agent import ContextRead
+from ostro.ledgers import MemoryLedger
 from ostro.lib.exceptions import ProviderError
-from ostro.messages import Chunk, Text, ToolCall, ToolResult, Usage
+from ostro.messages import Chunk, Message, Role, Text, ToolCall, ToolResult, Usage
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.guards import InjectionScreen
-from ostro.providers import Prompt
+from ostro.providers import Price, Prompt
 from ostro.testing import Scripted, answering, calling
 from tests.plugins.durability.workflows import (
     ApprovedForecast,
@@ -213,3 +215,57 @@ async def test_a_tool_that_orchestrates_runs_another_agent_as_a_child_workflow()
     assert researching.prompts[0].messages[-1].text == "Is Paris sunny?"
     found = ToolResult(call_id="1", content=[Text(text="Sunny.")])
     assert leading.prompts[1].messages[-1].parts == [found]
+
+
+async def test_a_ledger_on_the_worker_charges_a_reply_and_refuses_the_next_without_a_retry():
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    asked = calling(looking).model_copy(update={"usage": Usage(input_tokens=2_000)})
+    provider = Scripted(replies=[asked, answering("Never sent.")], price=Price(input=1, output=1))
+    ledger = MemoryLedger(scopes=lambda deps: [deps["user"]], limits_usd={"ada": 0.001})
+    changes = {"provider": provider, "store": MemoryStore(), "ledger": ledger}
+    on_worker = weather.model_copy(update=changes)
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(
+            plugins=[OstroPlugin(agent=lambda name, deps: on_worker)],
+        ) as env,
+        Worker(env.client, task_queue=queue, workflows=[Forecast]),
+    ):
+        with pytest.raises(WorkflowFailureError) as failed:
+            await env.client.execute_workflow(
+                Forecast.run, "Find Paris.", id=queue, task_queue=queue,
+            )
+
+    activity = failed.value.cause
+    assert isinstance(activity, ActivityError)
+    refused = activity.cause
+    assert isinstance(refused, ApplicationError) and refused.type == "LimitError"
+    assert refused.non_retryable
+    assert len(provider.prompts) == 1
+    assert ledger.spent_usd == {"ada": 0.002}
+
+
+async def test_a_long_result_is_cut_on_the_worker_and_kept_in_its_store():
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("Cut.")])
+    store = MemoryStore()
+    changes = {"provider": provider, "store": store, "result_chars": 5}
+    on_worker = weather.model_copy(update=changes)
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(
+            plugins=[OstroPlugin(agent=lambda name, deps: on_worker)],
+        ) as env,
+        Worker(env.client, task_queue=queue, workflows=[Forecast]),
+    ):
+        await env.client.execute_workflow(Forecast.run, "Find Paris.", id=queue, task_queue=queue)
+
+    assert "read_result" in [spec.name for spec in provider.prompts[0].tools]
+    (cut,) = provider.prompts[1].messages[-1].parts
+    assert isinstance(cut, ToolResult)
+    seen = Message(role=Role.USER, parts=list(cut.content)).text
+    assert seen.startswith("paris\n\n[Cut to the first 5 of 9 characters. Read on with")
+    handle = re.search(r"handle (\S+),", seen)
+    assert handle is not None and store.sessions[handle[1]][0].text == "paris_042"

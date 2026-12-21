@@ -40,8 +40,8 @@ class BaseDurability(BasePlugin, ABC):
     async def execute(self, event: RunTool) -> ToolResult:
         """Return the result of ``event``'s tool call, from a durable step.
 
-        A call to a tool that orchestrates, or to one nobody offers, runs here with
-        ``RunTool.execute`` instead.
+        A call to one nobody offers runs here with ``RunTool.execute`` instead, and a call to a
+        tool that orchestrates runs here with the tool, uncut.
         """
 
     @abstractmethod
