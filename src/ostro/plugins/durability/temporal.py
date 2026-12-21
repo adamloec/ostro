@@ -23,6 +23,7 @@ and tells each activity which agent to use, and which plugins that do I/O to loa
 Needs the ``ostro[temporal]`` extra.
 """
 
+import asyncio
 import inspect
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
@@ -381,12 +382,13 @@ class OstroPlugin(SimplePlugin):
             if step.session is None:
                 return await self.ask(agent, step.whole([], {}), step.context_tokens, deps)
             store = OstroPlugin.store(agent)
-            held = await store.load(step.session)
+            held, tools = await asyncio.gather(
+                store.load(step.session), Offer.read_tools(store, step.tools_handle),
+            )
             place = step.at + len(step.unkept)
             if step.joins and activity.info().attempt > 1 and len(held) > place:
                 return held[place]
             await store.append(step.session, step.unkept, step.at)
-            tools = await Offer.read_tools(store, step.tools_handle)
             prompt = step.whole([*held[: step.at], *step.unkept], tools)
             reply = await self.ask(agent, prompt, step.context_tokens, deps)
             if step.joins:
