@@ -51,6 +51,7 @@ class OpenAIChat(BaseProvider):
             Capability.SAMPLING,
             Capability.STOP_SEQUENCES,
             Capability.PROMPT_CACHE,
+            Capability.EMBEDDING,
         },
     )
     prices: ClassVar[dict[str, Price]] = Price.table("openai")

@@ -107,6 +107,7 @@ class OpenAI(BaseProvider):
             Capability.SAMPLING,
             Capability.PROMPT_CACHE,
             Capability.COMPACTION,
+            Capability.EMBEDDING,
         },
     )
     compaction_floor: ClassVar[int] = 1_000

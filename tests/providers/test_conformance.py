@@ -7,6 +7,7 @@ works, and that a run of each kind finishes. A test of a capability a provider d
 skipped for it. A new provider is ready when it passes all of them.
 """
 
+import math
 import os
 from collections.abc import Callable
 from typing import ClassVar
@@ -44,6 +45,7 @@ class Reference:
 
     Attributes:
         models: Each provider, its reference model, and the environment variable of its key.
+        embedding: The embedding model a provider that lists embedding is tested with.
     """
 
     models: ClassVar[dict[str, tuple[Kind, str, str]]] = {
@@ -51,6 +53,7 @@ class Reference:
         "openai": (OpenAI, "gpt-5.4-nano", "OPENAI_API_KEY"),
         "openai_chat": (OpenAIChat, "gpt-4.1-mini", "OPENAI_API_KEY"),
     }
+    embedding: ClassVar[str] = "text-embedding-3-small"
 
 
 @tool
@@ -86,14 +89,17 @@ async def order_status(order_id: str) -> str:
 def make(request, recorded) -> Callable[..., BaseProvider]:
     """Return a function giving each provider, with its reference model, on one cassette.
 
-    Given a capability the provider does not list, it skips the test instead.
+    Given a capability the provider does not list, it skips the test instead. Given a model,
+    it asks for that one in place of the reference model.
     """
     kind, model, variable = Reference.models[request.param]
 
-    def provider(test: str, needs: Capability | None = None) -> BaseProvider:
+    def provider(
+        test: str, needs: Capability | None = None, asking: str | None = None,
+    ) -> BaseProvider:
         if needs is not None and needs not in kind.capabilities:
             pytest.skip(f"{kind.__name__} does not list {needs}")
-        made = kind(model=model, api_key=os.environ.get(variable, "replayed"))
+        made = kind(model=asking or model, api_key=os.environ.get(variable, "replayed"))
         made.open(recorded(f"conformance_{request.param}_{test}", made.base_url))
         return made
 
@@ -245,3 +251,17 @@ async def test_a_compacted_conversation_still_knows_what_came_before(make):
     assert any(message.summary for message in first.added)
     assert not any(log in message.text for message in second.window)
     assert "4417" in second.text
+
+
+async def test_texts_turn_into_vectors_that_put_alike_texts_close(make):
+    provider = make("embedding", Capability.EMBEDDING, Reference.embedding)
+
+    embedded = await provider.embed(
+        ["A cat sat on the mat.", "A kitten lay on the rug.", "Quarterly tax filing deadlines."],
+        dimensions=256,
+    )
+
+    cat, kitten, tax = embedded.vectors
+    assert len(cat) == len(kitten) == len(tax) == 256
+    assert math.sumprod(cat, kitten) > math.sumprod(cat, tax)
+    assert embedded.usage is not None and embedded.usage.input_tokens > 0

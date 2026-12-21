@@ -233,6 +233,7 @@ OpenAIChat(model="llama3.3", api_key="unused", base_url="http://localhost:11434/
 Providers made for the same address share one HTTP client per event loop, so a provider made for
 each run opens no connection of its own. `provider.open(client)` gives one a client of your own.
 Transient failures (408, 429, 5xx, 529 and network errors) are retried, honoring `retry-after`.
+A 429 that says the account's quota is spent is not.
 
 Each provider lists what its API does natively. A setting goes only to a provider that lists its
 capability; otherwise it is left out, and Ostro's own fallback does the work where one exists.
@@ -247,6 +248,18 @@ Each provider is listed for its reference model:
 | `stop_sequences` | yes | | yes |
 | `prompt_cache` | yes | yes | yes |
 | `compaction` | yes | yes | |
+| `embedding` | | yes | yes |
+
+A provider that lists `embedding` turns text into vectors with an embedding model, through the
+`/embeddings` API that OpenAI and the servers compatible with it share:
+
+```python
+embedded = await OpenAI(model="text-embedding-3-small", api_key=...).embed(
+    ["first text", "second text"], dimensions=256,
+)
+embedded.vectors   # one list of floats per text, in order
+embedded.usage     # tokens read, and their cost when the model's price is listed
+```
 
 A conformance suite (`tests/providers/test_conformance.py`) runs every provider through the same
 recorded tests. A new provider is ready when it passes them.
@@ -638,7 +651,7 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 
 | Error | When |
 |---|---|
-| `ProviderError` | the API refused the request after retries, or broke off a reply |
+| `ProviderError` | the API refused the request after retries, or broke off a reply. `retryable` says whether trying again could help: in a durable run, one that can't is not tried again |
 | `OutputError` | no answer fit the output type within `max_turns` |
 | `LimitError` | a run went past `token_budget` or `cost_budget_usd` |
 | `MCPError` | an MCP server refused or failed |

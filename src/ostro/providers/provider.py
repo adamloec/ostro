@@ -1,8 +1,9 @@
 """Providers — the base every model API adapter extends."""
 
 import asyncio
+import json
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from enum import StrEnum
 from importlib.resources import files
@@ -39,6 +40,8 @@ class Capability(StrEnum):
     """A prompt's repeated start is read from a cache, at a lower price, once caching is on."""
     COMPACTION = "compaction"
     """It compacts a long conversation itself, past a threshold, and the reply carries it."""
+    EMBEDDING = "embedding"
+    """It turns text into vectors, with an embedding model, through ``embed``."""
 
 
 class Price(BaseModel):
@@ -86,6 +89,15 @@ class Price(BaseModel):
         """
         listed = files("ostro.providers").joinpath("prices.json").read_text()
         return TypeAdapter(dict[str, dict[str, Price]]).validate_json(listed).get(provider, {})
+
+
+class Embeddings(BaseModel):
+    """The vectors an embedding model made, one for each text, and what they used."""
+
+    vectors: list[list[float]] = Field(description="One vector for each text, in their order.")
+    usage: Usage | None = Field(
+        default=None, description="The tokens read, and their cost when the price is known.",
+    )
 
 
 class BaseProvider(BaseModel, ABC):
@@ -218,6 +230,39 @@ class BaseProvider(BaseModel, ABC):
             if attempt == self.retries:
                 raise failure
             await asyncio.sleep(wait)
+
+    async def embed(self, texts: Sequence[str], *, dimensions: int | None = None) -> Embeddings:
+        """Return a vector for each of ``texts``, in order, from the provider's embedding model.
+
+        It posts to ``/embeddings`` in the shape OpenAI's API, and the servers compatible with
+        it, take. A provider that does not list ``Capability.EMBEDDING`` refuses.
+
+        Args:
+            texts: What to embed, each into a vector of its own.
+            dimensions: How many numbers each vector holds, for a model that can shorten them.
+                None keeps the model's own size.
+
+        Raises:
+            ProviderError: The provider does not embed text, or refused the request.
+        """
+        if Capability.EMBEDDING not in self.capabilities:
+            raise ProviderError(
+                f"{self.name} does not embed text",
+                context={"provider": self.name},
+                retryable=False,
+            )
+        body: dict[str, Any] = {
+            "model": self.model, "input": list(texts), "encoding_format": "float",
+        }
+        if dimensions is not None:
+            body["dimensions"] = dimensions
+        headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        async with self.send("/embeddings", body, headers) as response:
+            reply = json.loads(await response.aread())
+        rows = sorted(reply["data"], key=lambda row: row["index"])
+        used = reply.get("usage")
+        usage = Usage(input_tokens=used["prompt_tokens"]) if used else None
+        return Embeddings(vectors=[row["embedding"] for row in rows], usage=self.charge(usage))
 
     @abstractmethod
     def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:

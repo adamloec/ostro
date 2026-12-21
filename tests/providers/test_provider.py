@@ -1,5 +1,6 @@
 """The provider base: sending a request, and trying again when the API is busy or unreachable."""
 
+import json
 from collections.abc import Callable, Iterator
 
 import httpx2
@@ -102,6 +103,32 @@ async def test_a_spent_quota_is_not_tried_again_though_its_status_is_a_rate_limi
 
     assert not raised.value.retryable
     assert len(sent) == 1
+
+
+async def test_embeddings_come_back_in_the_order_of_their_texts(sent):
+    rows = [{"index": 1, "embedding": [0.0, 1.0]}, {"index": 0, "embedding": [1.0, 0.0]}]
+    reply = httpx2.Response(200, json={"data": rows, "usage": {"prompt_tokens": 4}})
+    local = OpenAIChat(model="nomic-embed-text", base_url="http://localhost:1234/v1")
+    transport = httpx2.MockTransport(answers(sent, reply))
+    local.open(httpx2.AsyncClient(base_url=local.base_url, transport=transport))
+
+    embedded = await local.embed(["first", "second"], dimensions=2)
+
+    assert embedded.vectors == [[1.0, 0.0], [0.0, 1.0]]
+    assert embedded.usage == Usage(input_tokens=4)
+    assert sent[0].url.path == "/v1/embeddings" and "authorization" not in sent[0].headers
+    body = json.loads(sent[0].content)
+    assert body == {
+        "model": "nomic-embed-text", "input": ["first", "second"], "encoding_format": "float",
+        "dimensions": 2,
+    }
+
+
+async def test_a_provider_that_does_not_list_embedding_refuses_to_embed():
+    with pytest.raises(ProviderError, match="does not embed") as raised:
+        await Anthropic(model="claude-haiku-5-5", api_key="k").embed(["hi"])
+
+    assert not raised.value.retryable
 
 
 def test_a_price_charges_each_kind_of_token_at_its_rate():
