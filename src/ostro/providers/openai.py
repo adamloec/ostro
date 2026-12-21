@@ -96,6 +96,7 @@ class OpenAI(BaseProvider):
             are not among them: the Responses API takes none.
         compaction_floor: The smallest compaction threshold the API takes.
         prices: Each OpenAI model's price, as ``scripts/model_lists.py`` last wrote it.
+        exhausted: The code of a 429 that means the account's quota is spent, not a rate limit.
     """
 
     capabilities: ClassVar[frozenset[Capability]] = frozenset(
@@ -110,6 +111,7 @@ class OpenAI(BaseProvider):
     )
     compaction_floor: ClassVar[int] = 1_000
     prices: ClassVar[dict[str, Price]] = Price.table("openai")
+    exhausted: ClassVar[frozenset[str]] = frozenset({"insufficient_quota"})
 
     name: str = Field(default="openai", description="The provider's name, as its errors report it.")
     model: OpenAIModel | str = Field(

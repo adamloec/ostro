@@ -36,6 +36,7 @@ from temporalio.worker import WorkflowRunner
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
 from ostro.agent import Agent, KeepMessages, Run, StreamReply
+from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
 from ostro.plugins.durability.base import BaseDurability
 from ostro.providers import Prompt, ToolSpec
@@ -98,7 +99,12 @@ class Temporal(BaseDurability):
     )
 
     async def reply(self, event: StreamReply) -> Message:
-        """Ask for the reply in an ``ostro.reply`` activity."""
+        """Ask for the reply in an ``ostro.reply`` activity.
+
+        Raises:
+            ActivityError: The reply failed. Its cause is an ``ApplicationError`` of type
+                ``ProviderError`` when the provider refused it, which is not tried again.
+        """
         step = ReplyStep(prompt=event.prompt, **Step.of(event.run))
         return await workflow.execute_activity_method(
             OstroPlugin.reply,
@@ -214,14 +220,26 @@ class OstroPlugin(SimplePlugin):
 
     @activity.defn(name="ostro.reply")
     async def reply(self, step: ReplyStep) -> Message:
-        """Stream a reply from the agent's provider, publishing and heartbeating each chunk."""
+        """Stream a reply from the agent's provider, publishing and heartbeating each chunk.
+
+        Raises:
+            ApplicationError: The provider refused the request as it stands. It is not tried
+                again, so the workflow hears of it at once.
+        """
         agent, deps = await self.found(step.agent, step.deps)
         message = Message(role=Role.ASSISTANT)
-        async for chunk in agent.provider.stream(step.prompt):
-            activity.heartbeat()
-            message.absorb(chunk)
-            if self._publish is not None:
-                await self._publish(chunk, deps)
+        try:
+            async for chunk in agent.provider.stream(step.prompt):
+                activity.heartbeat()
+                message.absorb(chunk)
+                if self._publish is not None:
+                    await self._publish(chunk, deps)
+        except ProviderError as error:
+            if error.retryable:
+                raise
+            raise ApplicationError(
+                error.message, error.context, type=ProviderError.__name__, non_retryable=True,
+            ) from error
         return message
 
     @activity.defn(name="ostro.specs")

@@ -76,16 +76,32 @@ async def test_a_refused_request_is_not_tried_again(provider, sent):
         await read(refusing)
 
     assert raised.value.context["status"] == 400
+    assert not raised.value.retryable
     assert len(sent) == 1
 
 
 async def test_the_last_failure_raises_once_the_retries_run_out(provider, sent):
     down = provider(*(httpx2.Response(503, text="down") for _ in range(3)), retries=2)
 
-    with pytest.raises(ProviderError, match="anthropic answered 503: down"):
+    with pytest.raises(ProviderError, match="anthropic answered 503: down") as raised:
         await read(down)
 
+    assert raised.value.retryable
     assert len(sent) == 3
+
+
+async def test_a_spent_quota_is_not_tried_again_though_its_status_is_a_rate_limit(sent):
+    spent = {"error": {"message": "You exceeded your quota.", "code": "insufficient_quota"}}
+    transport = httpx2.MockTransport(answers(sent, httpx2.Response(429, json=spent)))
+    openai = OpenAI(model="gpt-5.4-nano", api_key="k", retry_seconds=0)
+    openai.open(httpx2.AsyncClient(base_url=openai.base_url, transport=transport))
+
+    with pytest.raises(ProviderError, match="answered 429") as raised:
+        async with openai.send("/responses", {}, {}):
+            pass
+
+    assert not raised.value.retryable
+    assert len(sent) == 1
 
 
 def test_a_price_charges_each_kind_of_token_at_its_rate():

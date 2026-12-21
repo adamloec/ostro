@@ -5,17 +5,32 @@ folder after that.
 """
 
 import uuid
+from collections.abc import AsyncGenerator
 from typing import Any
 
+import pytest
+from temporalio.client import WorkflowFailureError
+from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from ostro import Agent, MemoryStore
+from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, Text, ToolCall, ToolResult
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.guards import InjectionScreen
+from ostro.providers import Prompt
 from tests.plugins.durability.workflows import Forecast, ScreenedForecast, weather
 from tests.scripted import Scripted, answering, calling
+
+
+class Refusing(Scripted):
+    """Refuses every request as it stands, as a provider does a bad key."""
+
+    async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
+        self.prompts.append(prompt)
+        raise ProviderError("scripted answered 401: bad key", retryable=False)
+        yield Chunk()
 
 
 async def test_a_workflow_runs_each_reply_and_tool_call_as_an_activity():
@@ -73,3 +88,27 @@ async def test_an_injection_judges_request_is_an_activity_its_worker_answers():
     assert "paris_042" in judge.prompts[0].messages[-1].text
     (withheld,) = provider.prompts[1].messages[-1].parts
     assert isinstance(withheld, ToolResult) and withheld.is_error
+
+
+async def test_a_request_the_provider_refuses_fails_the_workflow_without_another_try():
+    refusing = Refusing()
+    on_worker = weather.model_copy(update={"provider": refusing, "store": MemoryStore()})
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(
+            plugins=[OstroPlugin(agent=lambda name, deps: on_worker)],
+        ) as env,
+        Worker(env.client, task_queue=queue, workflows=[Forecast]),
+    ):
+        with pytest.raises(WorkflowFailureError) as failed:
+            await env.client.execute_workflow(
+                Forecast.run, "Find Paris.", id=queue, task_queue=queue,
+            )
+
+    activity = failed.value.cause
+    assert isinstance(activity, ActivityError)
+    refused = activity.cause
+    assert isinstance(refused, ApplicationError) and refused.type == "ProviderError"
+    assert refused.non_retryable
+    assert len(refusing.prompts) == 1

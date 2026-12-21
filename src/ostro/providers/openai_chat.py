@@ -42,6 +42,7 @@ class OpenAIChat(BaseProvider):
         stop_reasons: Each Chat Completions finish reason and the stop reason it means here.
         prices: Each OpenAI model's price, as ``scripts/model_lists.py`` last wrote it. Another
             server's models are not listed: give such a provider a ``price`` to count costs.
+        exhausted: The code of a 429 that means the account's quota is spent, not a rate limit.
     """
 
     capabilities: ClassVar[frozenset[Capability]] = frozenset(
@@ -53,6 +54,7 @@ class OpenAIChat(BaseProvider):
         },
     )
     prices: ClassVar[dict[str, Price]] = Price.table("openai")
+    exhausted: ClassVar[frozenset[str]] = frozenset({"insufficient_quota"})
     stop_reasons: ClassVar[dict[str, StopReason]] = {
         "stop": StopReason.END_TURN,
         "tool_calls": StopReason.TOOL_CALLS,

@@ -101,6 +101,8 @@ class BaseProvider(BaseModel, ABC):
     Attributes:
         retryable: The statuses worth another try: a timeout, a rate limit, an overloaded or
             failing server.
+        exhausted: Error codes that, in the body of a ``retryable`` status, mean another try
+            cannot help, such as a quota that is spent.
         clients: The shared HTTP clients, by event loop, then by address and timeout. A loop's
             go when the loop does.
         capabilities: What its API does natively. None here; each provider names its own.
@@ -111,6 +113,7 @@ class BaseProvider(BaseModel, ABC):
     """
 
     retryable: ClassVar[frozenset[int]] = frozenset({408, 429, 500, 502, 503, 504, 529})
+    exhausted: ClassVar[frozenset[str]] = frozenset()
     prices: ClassVar[dict[str, Price]] = {}
     capabilities: ClassVar[frozenset[Capability]] = frozenset()
     compaction_floor: ClassVar[int] = 0
@@ -180,7 +183,8 @@ class BaseProvider(BaseModel, ABC):
         status, is tried again up to ``retries`` times. A reply that has started streaming is not.
 
         Raises:
-            ProviderError: The API answered with another error status, or every try failed.
+            ProviderError: The API answered with another error status, or with an ``exhausted``
+                code, which is not ``retryable``; or every try failed.
         """
         request = self.client.build_request("POST", path, json=body, headers=headers)
         for attempt in range(self.retries + 1):
@@ -200,11 +204,14 @@ class BaseProvider(BaseModel, ABC):
                     return
                 await response.aread()
                 await response.aclose()
+                spent = any(code in response.text for code in self.exhausted)
+                retryable = response.status_code in self.retryable and not spent
                 failure = ProviderError(
                     f"{self.name} answered {response.status_code}: {response.text}",
                     context={"provider": self.name, "status": response.status_code},
+                    retryable=retryable,
                 )
-                if response.status_code not in self.retryable:
+                if not retryable:
                     raise failure
                 asked = response.headers.get("retry-after", "")
                 wait = float(asked) if asked.replace(".", "", 1).isdigit() else wait
