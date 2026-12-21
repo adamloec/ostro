@@ -667,6 +667,32 @@ the session, and tools by name. The workflow's history grows by the same amount 
 however long the conversation is. Without a session, every reply activity carries all of it. A
 tool's result is stored when the next reply starts; `publish` shows it at once.
 
+**Long conversations and images.** Temporal refuses any one payload over 2 MB: a session that
+long when a run loads it, or a single result with a large image. A session Ostro or the provider
+summed up is loaded from its latest summary on, so it stays small. For the rest, give the client
+storage for large payloads, as Temporal's S3 and Google Cloud drivers are. Anything past 256 KB
+then goes there, and the workflow's history holds a pointer to it:
+
+```python
+from dataclasses import replace
+
+from temporalio.contrib.aws.s3driver import S3StorageDriver
+from temporalio.contrib.aws.s3driver.aioboto3 import new_aioboto3_client
+from temporalio.converter import DataConverter, ExternalStorage
+
+driver = S3StorageDriver(client=new_aioboto3_client(s3), bucket="large-payloads")
+client = await Client.connect(
+    "localhost:7233",
+    data_converter=replace(
+        DataConverter.default, external_storage=ExternalStorage(drivers=[driver]),
+    ),
+    plugins=[plugin],
+)
+```
+
+Nothing deletes what is stored: have the bucket expire it, later than Temporal's own retention.
+A codec that encrypts payloads goes in the same `data_converter`. `OstroPlugin` keeps both.
+
 **Plugins in a durable run.** Workflow code does no I/O, so where a plugin loads depends on what
 it does:
 - **It only decides**, as `Approvals`, `Tracing`, `ToolSearch` and the guards do: load it in the

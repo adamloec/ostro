@@ -46,7 +46,9 @@ class Run[T]:
         prompt: What the user asked, or None to go on from the history or session as it stands,
             asking for the next reply. Such a run counts its turns and spending from the
             history's latest prompt.
-        history: The messages the run went on from: those given, or the session's.
+        history: The messages the run went on from: those given, or the session's. A durable run
+            leaves out what the session's latest summary covers.
+        start: The place in the session the first of its messages has.
         deps: What the tools were given, such as a database or the user.
         session: The session the run belongs to, which the agent's store keeps.
         added: The prompt, each reply, and after a reply that called tools, their results.
@@ -55,7 +57,7 @@ class Run[T]:
         skills: The skills the run's model may read, once the run has listed them.
         tools: The tools the run offers, by name, once it has listed them.
         servers: Where the agent's MCP servers are opened, to close when the run ends.
-        kept: How many of the conversation's messages the session's store holds.
+        kept: How many messages the session's store holds.
         durability: The kernel's durability, in a durable run.
         offer: What a worker gave a durable run to start from.
         context: The kernel scope the run happens in, once it is open.
@@ -78,6 +80,7 @@ class Run[T]:
     skills: list[Skill] = field(default_factory=list, repr=False)
     tools: dict[str, Tool] = field(default_factory=dict, repr=False)
     servers: AsyncExitStack = field(default_factory=AsyncExitStack, repr=False)
+    start: int = field(default=0, repr=False)
     kept: int = field(default=0, repr=False)
     durability: BaseDurability | None = field(default=None, repr=False)
     offer: Offer = field(default_factory=Offer, repr=False)
@@ -112,7 +115,7 @@ class Run[T]:
             return
         core = self.durability.append if self.durability else KeepMessages.append
         await self.context.call(KeepMessages(self.unkept, self.kept, self), core)
-        self.kept = len(self.messages)
+        self.kept = self.start + len(self.messages)
 
     @asynccontextmanager
     async def opened(self, ctx: Context) -> AsyncGenerator[Run[T]]:
@@ -191,7 +194,7 @@ class Run[T]:
     @property
     def unkept(self) -> list[Message]:
         """The latest messages, which the session's store lacks: none without a session."""
-        return self.messages[self.kept :] if self.session is not None else []
+        return self.messages[self.kept - self.start :] if self.session is not None else []
 
     @property
     def window(self) -> list[Message]:
@@ -280,7 +283,8 @@ class StartRun(Call[None]):
         run.tools = {tool.name: tool for tool in await ListTools.listed(ctx, *tools)}
         if agent.store is not None and run.session is not None:
             run.history = run.offer.history if durable else await agent.store.load(run.session)
-            run.kept = len(run.history)
+            run.start = run.offer.start
+            run.kept = run.start + len(run.history)
 
 
 @dataclass(frozen=True)

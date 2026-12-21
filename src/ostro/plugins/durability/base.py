@@ -45,8 +45,21 @@ class Offer(BaseModel):
         default="", description="What the store keeps the tools under, in a run with a session.",
     )
     history: list[Message] = Field(
-        default_factory=list, description="What the agent's store holds for the run's session.",
+        default_factory=list,
+        description="The session's messages the run goes on from, the latest the store holds.",
     )
+    start: int = Field(default=0, description="The place in the session the first of them has.")
+
+    def goes_on(self, session: list[Message]) -> None:
+        """Have the run go on from ``session``, without what no later request sends.
+
+        That is from its latest summary on, or from its latest prompt when the conversation was
+        summed up since, which the run's limits count from.
+        """
+        summed = max((at for at, message in enumerate(session) if message.summary), default=0)
+        prompts = (at for at, message in enumerate(session) if message.starts_run)
+        self.start = min(summed, max(prompts, default=summed))
+        self.history = session[self.start :]
 
     async def keep_tools(self, store: BaseStore) -> None:
         """Keep the tools in ``store``, under a handle made from what they say.
@@ -162,7 +175,7 @@ class BaseDurability(BasePlugin, ABC):
     async def stream(self, event: StreamReply) -> AsyncIterator[Chunk]:
         """The core of ``StreamReply`` in a durable run: the reply, each part in one chunk."""
         run, message = event.run, await self.reply(event)
-        run.kept = len(run.messages) + event.joins
+        run.kept = run.start + len(run.messages) + event.joins
         return BaseDurability.replay(message.chunks())
 
     @staticmethod

@@ -35,7 +35,7 @@ class Local(BaseDurability):
         async for chunk in await StreamReply.open(event):
             message.absorb(chunk)
         if event.joins:
-            await KeepMessages.append(KeepMessages([message], len(run.messages), run))
+            await KeepMessages.append(KeepMessages([message], run.start + len(run.messages), run))
         return message
 
     async def execute(self, event: RunTool) -> ToolResult:
@@ -51,7 +51,7 @@ class Local(BaseDurability):
             tools = await run.agent.toolbox(servers, run.agent.skills)
         offered = Offer(tools=[tool.spec for tool in tools])
         if run.agent.store is not None and run.session is not None:
-            offered.history = await run.agent.store.load(run.session)
+            offered.goes_on(await run.agent.store.load(run.session))
         return offered
 
     async def append(self, event: KeepMessages) -> None:

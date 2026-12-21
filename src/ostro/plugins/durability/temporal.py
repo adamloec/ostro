@@ -27,13 +27,15 @@ import asyncio
 import inspect
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any, ClassVar, Self
 
 from pydantic import BaseModel, Field, TypeAdapter
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
-from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.contrib.pydantic import PydanticPayloadConverter
+from temporalio.converter import DataConverter
 from temporalio.exceptions import ApplicationError
 from temporalio.plugin import SimplePlugin
 from temporalio.worker import WorkflowRunner
@@ -93,7 +95,7 @@ class ReplyStep(Step):
         places: dict[int, int] = {}
         offered: dict[str, ToolSpec] = {}
         if run.session is not None:
-            places = {id(message): place for place, message in enumerate(run.messages)}
+            places = {id(message): at for at, message in enumerate(run.messages, run.start)}
             offered = {spec.name: spec for spec in run.offer.tools}
         return cls(
             prompt=prompt.model_copy(update={"messages": [], "tools": []}),
@@ -256,7 +258,8 @@ class OstroPlugin(SimplePlugin):
     """The worker's side of durable runs, given to the Temporal client.
 
     It registers the activities, converts what they take and return with pydantic, and passes
-    Ostro and its HTTP client through the workflow sandbox. An activity finds the agent again on
+    Ostro and its HTTP client through the workflow sandbox. The client's own encryption, and its
+    storage for payloads too large for Temporal, stay in use. An activity finds the agent again on
     the worker, by its name and the run's dependencies, and uses its provider, its store and its
     own tools, opening its MCP servers for the step. The provider found there holds its API key,
     which never enters a workflow's history, and its ledger and store, which keep their
@@ -300,10 +303,18 @@ class OstroPlugin(SimplePlugin):
         self._publish = publish
         super().__init__(
             "ostro",
-            data_converter=pydantic_data_converter,
+            data_converter=OstroPlugin.converting,
             activities=[self.reply, self.tool, self.offer, self.append],
             workflow_runner=OstroPlugin.passing,
         )
+
+    @staticmethod
+    def converting(given: DataConverter | None) -> DataConverter:
+        """Return the client's data converter, set to convert with pydantic and else unchanged."""
+        kept = given or DataConverter.default
+        if issubclass(kept.payload_converter_class, PydanticPayloadConverter):
+            return kept
+        return replace(kept, payload_converter_class=PydanticPayloadConverter)
 
     @staticmethod
     def passing(runner: WorkflowRunner | None) -> WorkflowRunner:
@@ -426,7 +437,7 @@ class OstroPlugin(SimplePlugin):
         offered = Offer(instructions=instructions, skills=skills, tools=tools)
         if step.session is not None:
             store = OstroPlugin.store(agent)
-            offered.history = await store.load(step.session)
+            offered.goes_on(await store.load(step.session))
             await offered.keep_tools(store)
         return offered
 

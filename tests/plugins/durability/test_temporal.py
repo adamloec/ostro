@@ -10,12 +10,23 @@ import re
 import uuid
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from temporalio.api.common.v1 import Payload
 from temporalio.client import Client, WorkflowExecutionStatus, WorkflowFailureError
 from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.converter import (
+    DataConverter,
+    ExternalStorage,
+    PayloadCodec,
+    StorageDriver,
+    StorageDriverClaim,
+    StorageDriverRetrieveContext,
+    StorageDriverStoreContext,
+)
 from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
@@ -25,6 +36,7 @@ from ostro.agent import ContextRead
 from ostro.ledgers import MemoryLedger
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, Message, Role, Text, ToolCall, ToolResult, Usage
+from ostro.plugins.durability import Offer
 from ostro.plugins.durability.temporal import OstroPlugin, ReplyStep
 from ostro.plugins.guards import InjectionScreen
 from ostro.plugins.workspaces import LocalWorkspace
@@ -66,6 +78,38 @@ class Lost(MemoryStore):
         if session == "ada" and at == self.place:
             self.place = -1
             raise ConnectionError("The worker was lost")
+
+
+class Sealed(PayloadCodec):
+    """Stands for a client's encryption: turns each payload's bytes around."""
+
+    async def encode(self, payloads: Sequence[Payload]) -> list[Payload]:
+        return [Payload(data=payload.SerializeToString()[::-1]) for payload in payloads]
+
+    async def decode(self, payloads: Sequence[Payload]) -> list[Payload]:
+        return [Payload.FromString(payload.data[::-1]) for payload in payloads]
+
+
+class Shelf(StorageDriver):
+    """Stands for a client's storage for large payloads: keeps them in memory."""
+
+    def __init__(self) -> None:
+        self.held: list[Payload] = []
+
+    def name(self) -> str:
+        return "shelf"
+
+    async def store(
+        self, context: StorageDriverStoreContext, payloads: Sequence[Payload],
+    ) -> list[StorageDriverClaim]:
+        self.held.extend(payloads)
+        first = len(self.held) - len(payloads)
+        return [StorageDriverClaim({"at": str(first + at)}) for at in range(len(payloads))]
+
+    async def retrieve(
+        self, context: StorageDriverRetrieveContext, claims: Sequence[StorageDriverClaim],
+    ) -> list[Payload]:
+        return [self.held[int(claim.claim_data["at"])] for claim in claims]
 
 
 @asynccontextmanager
@@ -447,3 +491,68 @@ async def test_a_session_needs_a_store_on_the_worker_too():
 
     assert isinstance(failed.value.cause, ActivityError)
     assert "weather has no store on this worker" in str(failed.value.cause.cause)
+
+
+async def test_a_clients_encryption_and_its_storage_for_large_payloads_stay_in_use():
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
+    store, shelf = MemoryStore(), Shelf()
+    await store.append("ada", [Agent.asking("word " * 100_000), answering("Noted.")], at=0)
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+    given = replace(
+        DataConverter.default,
+        payload_codec=Sealed(),
+        external_storage=ExternalStorage(drivers=[shelf]),
+    )
+    plugin, queue = OstroPlugin(agent=lambda name, deps: on_worker), f"ostro-{uuid.uuid4()}"
+
+    async with await WorkflowEnvironment.start_time_skipping(
+        data_converter=given, plugins=[plugin],
+    ) as env, Worker(env.client, task_queue=queue, workflows=[Forecast]):
+        handle = await env.client.start_workflow(
+            Forecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+        answer = await handle.result()
+        events = (await handle.fetch_history()).events
+
+    assert answer == "Paris is paris_042."
+    assert len(shelf.held) == 1 and sum(event.ByteSize() for event in events) < 50_000
+    assert not any(b"Paris" in event.SerializeToString() for event in events)
+
+
+async def test_a_long_session_summed_up_goes_on_from_its_summary():
+    earlier = [Agent.asking("Hi."), answering("Hello."), Agent.asking("Find Rome.")]
+    notes = Message(role=Role.USER, parts=[Text(text="Rome is rome_042.")], summary=True)
+    later = [answering("Found it."), Agent.asking("Thanks."), answering("Sure.")]
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
+    store = MemoryStore()
+    await store.append("ada", [*earlier, notes, *later], at=0)
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+
+    async with serving(on_worker, Forecast) as (client, queue):
+        handle = await client.start_workflow(
+            Forecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+        await handle.result()
+        events = (await handle.fetch_history()).events
+
+    assert provider.prompts[0].messages == [notes, *later, Agent.asking("Find Paris.")]
+    assert [message.text for message in store.sessions["ada"][7:]] == [
+        "Find Paris.", "", "", "Paris is paris_042.",
+    ]
+    assert not any(b"Hello." in event.SerializeToString() for event in events)
+
+
+@pytest.mark.parametrize(
+    ("kinds", "start"),
+    [("", 0), ("p.p.", 0), ("p.p.s.", 2), ("p.s.p.s.p.", 6), (".s.", 1)],
+)
+def test_a_run_goes_on_from_the_latest_summary_or_the_prompt_summed_up_since(kinds, start):
+    made = {"p": {"starts_run": True}, "s": {"summary": True}, ".": {}}
+    session = [Message(role=Role.USER, **made[kind]) for kind in kinds]
+    offer = Offer()
+
+    offer.goes_on(session)
+
+    assert offer.start == start and offer.history == session[start:]
