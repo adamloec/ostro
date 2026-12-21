@@ -4,6 +4,7 @@ The server is a binary the Temporal SDK downloads the first time and keeps in th
 folder after that.
 """
 
+import itertools
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -15,8 +16,9 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from ostro import Agent, MemoryStore
+from ostro.agent import ContextRead
 from ostro.lib.exceptions import ProviderError
-from ostro.messages import Chunk, Text, ToolCall, ToolResult
+from ostro.messages import Chunk, Text, ToolCall, ToolResult, Usage
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.guards import InjectionScreen
 from ostro.providers import Prompt
@@ -35,13 +37,15 @@ class Refusing(Scripted):
 
 async def test_a_workflow_runs_each_reply_and_tool_call_as_an_activity():
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
-    provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
+    asked = calling(looking).model_copy(update={"usage": Usage(input_tokens=90, output_tokens=10)})
+    replies = [asked, answering("Paris is paris_042.")]
+    provider = Scripted(replies=replies, context_window=200_000)
     store = MemoryStore()
     on_worker = weather.model_copy(update={"provider": provider, "store": store})
-    published: list[tuple[Chunk, Any]] = []
+    published: list[tuple[Chunk | ToolCall | ToolResult | ContextRead, Any]] = []
 
-    async def publish(chunk: Chunk, deps: Any) -> None:
-        published.append((chunk, deps))
+    async def publish(event: Chunk | ToolCall | ToolResult | ContextRead, deps: Any) -> None:
+        published.append((event, deps))
 
     plugin = OstroPlugin(agent=lambda name, deps: on_worker, publish=publish)
     queue = f"ostro-{uuid.uuid4()}"
@@ -58,7 +62,12 @@ async def test_a_workflow_runs_each_reply_and_tool_call_as_an_activity():
     assert len(provider.prompts) == 2
     found = ToolResult(call_id="1", content=[Text(text="paris_042")])
     assert provider.prompts[1].messages[-1].parts == [found]
-    assert published and all(deps == {"user": "ada"} for _, deps in published)
+    assert all(deps == {"user": "ada"} for _, deps in published)
+    kinds = [kind for kind, _ in itertools.groupby(type(event) for event, _ in published)]
+    assert kinds == [ContextRead, Chunk, ToolCall, ToolResult, ContextRead, Chunk]
+    readings = [event for event, _ in published if isinstance(event, ContextRead)]
+    assert readings == [ContextRead(None, 0, 200_000), ContextRead(None, 100, 200_000)]
+    assert [event for event, _ in published if isinstance(event, ToolCall)] == [looking]
     offered = [spec.name for spec in provider.prompts[0].tools]
     assert offered == ["city_id", "add", "fail", "picture"]
     assert len(store.sessions["ada"]) == 4

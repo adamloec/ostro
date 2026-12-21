@@ -35,7 +35,7 @@ from temporalio.plugin import SimplePlugin
 from temporalio.worker import WorkflowRunner
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
-from ostro.agent import Agent, KeepMessages, Run, StreamReply
+from ostro.agent import Agent, ContextRead, KeepMessages, Run, StreamReply
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
 from ostro.plugins.durability.base import BaseDurability
@@ -56,9 +56,12 @@ class Step(BaseModel):
 
 
 class ReplyStep(Step):
-    """What a reply activity is given: what the agent's model is sent."""
+    """What a reply activity is given: what the agent's model is sent, and how full it is."""
 
     prompt: Prompt = Field(description="What the model is sent.")
+    context_tokens: int = Field(
+        default=0, description="About how many tokens the prompt starts from, as the run counts.",
+    )
 
 
 class ToolStep(Step):
@@ -105,7 +108,8 @@ class Temporal(BaseDurability):
             ActivityError: The reply failed. Its cause is an ``ApplicationError`` of type
                 ``ProviderError`` when the provider refused it, which is not tried again.
         """
-        step = ReplyStep(prompt=event.prompt, **Step.of(event.run))
+        run = event.run
+        step = ReplyStep(prompt=event.prompt, context_tokens=run.context_tokens, **Step.of(run))
         return await workflow.execute_activity_method(
             OstroPlugin.reply,
             step,
@@ -180,7 +184,8 @@ class OstroPlugin(SimplePlugin):
         *,
         agent: Callable[[str, Any], Agent[Any] | Awaitable[Agent[Any]]],
         deps_type: Any = None,
-        publish: Callable[[Chunk, Any], Awaitable[None]] | None = None,
+        publish: Callable[[Chunk | ToolCall | ToolResult | ContextRead, Any], Awaitable[None]]
+        | None = None,
     ) -> None:
         """Set up the activities.
 
@@ -189,8 +194,10 @@ class OstroPlugin(SimplePlugin):
                 such as an agent defined once, or one built for the run with its credentials.
             deps_type: The type the run's dependencies validate as on the worker. None leaves
                 them as they arrive, decoded from JSON.
-            publish: Called with each chunk of a reply as it streams, and the run's
-                dependencies, to show the reply live. The run itself gets each part whole.
+            publish: Called with what a run shows live, and the run's dependencies: a
+                ``ContextRead`` before each reply, each chunk of the reply as it streams, and
+                each tool call before it runs and its result after. A step Temporal tries again
+                publishes again. The run itself gets each part whole.
         """
         self._agent = agent
         self._deps = TypeAdapter(deps_type) if deps_type is not None else None
@@ -222,12 +229,17 @@ class OstroPlugin(SimplePlugin):
     async def reply(self, step: ReplyStep) -> Message:
         """Stream a reply from the agent's provider, publishing and heartbeating each chunk.
 
+        The run's ``ContextRead`` is published first.
+
         Raises:
             ApplicationError: The provider refused the request as it stands. It is not tried
                 again, so the workflow hears of it at once.
         """
         agent, deps = await self.found(step.agent, step.deps)
         message = Message(role=Role.ASSISTANT)
+        if self._publish is not None:
+            window = agent.provider.context_window
+            await self._publish(ContextRead(None, step.context_tokens, window), deps)
         try:
             async for chunk in agent.provider.stream(step.prompt):
                 activity.heartbeat()
@@ -264,7 +276,7 @@ class OstroPlugin(SimplePlugin):
 
     @activity.defn(name="ostro.tool")
     async def tool(self, step: ToolStep) -> ToolResult:
-        """Run the call with the agent's own tool of that name.
+        """Run the call with the agent's own tool of that name, publishing the call and result.
 
         Raises:
             ApplicationError: The agent on the worker has no such tool. It is not tried again.
@@ -277,4 +289,9 @@ class OstroPlugin(SimplePlugin):
                     f"{agent.name} has no tool named {step.call.name} on this worker",
                     non_retryable=True,
                 )
-            return await tools[step.call.name].run(step.call, deps)
+            if self._publish is not None:
+                await self._publish(step.call, deps)
+            result = await tools[step.call.name].run(step.call, deps)
+            if self._publish is not None:
+                await self._publish(result, deps)
+            return result

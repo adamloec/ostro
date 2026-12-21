@@ -299,9 +299,11 @@ agent = Agent(
 )
 ```
 
-- **Cost:** each reply's usage carries its cost, from a price table built from OpenRouter's public
+- **Cost:** each reply's usage carries its cost, from a model table built from OpenRouter's public
   model list (`scripts/model_lists.py`). It counts cache reads and writes and long-prompt rates.
   Pass `price=` to a provider for a model the table lacks.
+- **Context window:** `provider.context_window` comes from the same table, or pass
+  `context_window=`. Before each request the run emits `ContextRead`, for a context meter.
 - **Native compaction:** `compact_at_tokens` uses the provider's own compaction when it lists
   `compaction` and the threshold is at least its `compaction_floor`: 50,000 tokens on Anthropic,
   1,000 on OpenAI. The reply then opens with a `Compaction` part, Anthropic's readable summary or
@@ -346,6 +348,7 @@ signals:
 | `ListSkills` | once per run | offer skills |
 | `StartRun` | a run starts: its tools are listed and its history loaded | act around the start |
 | `KeepMessages` | each message a run keeps in its session's store | watch it, act around it |
+| `ContextRead` | before each model request | read how full the context is: about how many tokens the request starts from, and the model's window |
 | `RunEnded` | a run ends | watch it; it carries what ended it |
 
 ```python
@@ -613,8 +616,9 @@ client = await Client.connect("localhost:7233", plugins=[plugin])
 
 The activities find the worker's copy of the agent by name, so the API key stays on the worker
 and never enters the workflow's history. To trace durable runs, see [Tracing](#tracing).
-`OstroPlugin(publish=...)` streams each reply's chunks out as they arrive. See
-[`examples/11_durable.py`](examples/11_durable.py).
+`OstroPlugin(publish=...)` shows the run live from the worker, given each event and the run's
+deps: a `ContextRead` before each reply, the reply's chunks as they arrive, and each tool call
+before it runs and its result after. See [`examples/11_durable.py`](examples/11_durable.py).
 
 With `InjectionScreen` in the workflow's kernel, its judge's request is a reply step too. The
 factory is asked for the name `InjectionScreen.judging` and returns an agent with the judge's

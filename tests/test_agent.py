@@ -12,7 +12,7 @@ import pytest
 from pydantic import BaseModel, Field
 
 from ostro import Agent, MemoryStore, Skill, tool
-from ostro.agent import ListInstructions
+from ostro.agent import ContextRead, ListInstructions
 from ostro.kernel import BasePlugin, Context
 from ostro.lib.exceptions import LimitError, OutputError
 from ostro.lib.schema import PromptSchema
@@ -422,6 +422,26 @@ async def test_context_tokens_count_from_the_latest_reply_or_summary(weather):
 
     assert run.context_tokens == 1000
     assert compacted.context_tokens == 300
+
+
+async def test_each_request_comes_after_a_reading_of_how_full_the_context_is(kernel):
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    long = calling(looking).model_copy(update={"usage": Usage(input_tokens=140, output_tokens=20)})
+    recap = answering("Paris is city_042.", Usage(input_tokens=170, output_tokens=12))
+    provider = Scripted(replies=[long, recap, answering("Sunny.")], context_window=200_000)
+    agent = Agent(provider=provider, tools=[city_id, forecast], compact_at_tokens=150)
+    readings: list[ContextRead] = []
+
+    async def heard(reading: ContextRead) -> None:
+        readings.append(reading)
+
+    kernel.root.on(ContextRead, heard)
+    run = await agent.run("Find Paris, then its forecast.", kernel=kernel)
+
+    assert [(reading.tokens, reading.window) for reading in readings] == [
+        (0, 200_000), (160, 200_000), (12, 200_000),
+    ]
+    assert all(reading.run is run for reading in readings)
 
 
 async def test_a_prompt_starts_from_the_latest_summary_in_the_history(weather):

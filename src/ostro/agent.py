@@ -124,8 +124,11 @@ class Run[T]:
     async def reply(self, prompt: Prompt) -> AsyncIterator[Chunk]:
         """Ask the model for a reply to ``prompt`` through ``StreamReply``, and return its chunks.
 
-        In a durable run, the reply comes from a durable step, whole.
+        ``ContextRead`` is emitted first. In a durable run, the reply comes from a durable step,
+        whole.
         """
+        window = self.agent.provider.context_window
+        await self.context.emit(ContextRead(self, self.context_tokens, window))
         core = self.durability.stream if self.durability else StreamReply.open
         return await self.context.call(StreamReply(prompt, self), core)
 
@@ -268,6 +271,27 @@ class RunEnded(Signal):
 
     run: Run[Any]
     error: BaseException | None
+
+
+@dataclass(frozen=True)
+class ContextRead(Signal):
+    """How full a run's context is, emitted before each request to its model.
+
+    A reading after a compaction comes with the request that follows it, so a context meter
+    drops as the conversation is summed up.
+
+    Attributes:
+        run: The run, or None where a durable run's worker publishes the reading: there, the
+            run's deps say which run it is.
+        tokens: About how many tokens the request starts from, as ``Run.context_tokens`` counts
+            them.
+        window: The model's context window, in tokens, or None when the provider does not know
+            it.
+    """
+
+    run: Run[Any] | None
+    tokens: int
+    window: int | None
 
 
 @dataclass(frozen=True)
