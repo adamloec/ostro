@@ -61,7 +61,7 @@ uv add "ostro[temporal] @ git+https://github.com/adamloec/ostro"        # durabl
 uv add "ostro[opentelemetry] @ git+https://github.com/adamloec/ostro"   # tracing
 ```
 
-It depends only on `httpx2` and `pydantic`.
+It depends only on `httpx2`, `pydantic` and `jsonschema`.
 
 ## Agents and runs
 

@@ -31,6 +31,8 @@ from dataclasses import replace
 from datetime import timedelta
 from typing import Any, ClassVar, Self
 
+import jsonschema
+import referencing
 from pydantic import BaseModel, Field, TypeAdapter
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
@@ -258,7 +260,7 @@ class OstroPlugin(SimplePlugin):
     """The worker's side of durable runs, given to the Temporal client.
 
     It registers the activities, converts what they take and return with pydantic, and passes
-    Ostro and its HTTP client through the workflow sandbox. The client's own encryption, and its
+    Ostro and what it runs on through the workflow sandbox. The client's own encryption, and its
     storage for payloads too large for Temporal, stay in use. An activity finds the agent again on
     the worker, by its name and the run's dependencies, and uses its provider, its store and its
     own tools, opening its MCP servers for the step. The provider found there holds its API key,
@@ -318,12 +320,17 @@ class OstroPlugin(SimplePlugin):
 
     @staticmethod
     def passing(runner: WorkflowRunner | None) -> WorkflowRunner:
-        """Return the worker's sandboxed runner, passing Ostro and its HTTP client through."""
+        """Return the worker's sandboxed runner, passing Ostro and what it runs on through.
+
+        ``jsonschema`` loads here, with the worker: the sandbox stops it from loading later.
+        """
         if runner is not None and not isinstance(runner, SandboxedWorkflowRunner):
             return runner
         restrictions = runner.restrictions if runner else SandboxRestrictions.default
         return SandboxedWorkflowRunner(
-            restrictions=restrictions.with_passthrough_modules("ostro", "httpx2"),
+            restrictions=restrictions.with_passthrough_modules(
+                "ostro", "httpx2", jsonschema.__name__, referencing.__name__,
+            ),
         )
 
     async def found(self, name: str, deps: Any) -> tuple[Agent[Any], Any]:
