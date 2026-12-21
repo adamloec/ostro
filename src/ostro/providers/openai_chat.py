@@ -152,7 +152,8 @@ class OpenAIChat(BaseProvider):
         """Return the Chat Completions messages one transcript message becomes.
 
         An assistant message is one entry with its text and tool calls. Any other message
-        becomes one ``tool`` entry per tool result, then one entry for its text and files.
+        becomes one ``tool`` entry per tool result, then one entry for its text and files. A
+        ``tool`` entry holds text alone, so the files of the results go in the last entry too.
         """
         if message.role is Role.ASSISTANT:
             text = "".join(part.text for part in message.parts if isinstance(part, Text))
@@ -168,16 +169,17 @@ class OpenAIChat(BaseProvider):
                     for call in calls
                 ]
             return [entry]
+        results = [part for part in message.parts if isinstance(part, ToolResult)]
         entries: list[dict[str, Any]] = [
             {
                 "role": "tool",
                 "tool_call_id": part.call_id,
                 "content": "".join(item.text for item in part.content if isinstance(item, Text)),
             }
-            for part in message.parts
-            if isinstance(part, ToolResult)
+            for part in results
         ]
-        content = [part for part in message.parts if isinstance(part, Text | File)]
+        returned = [item for part in results for item in part.content if isinstance(item, File)]
+        content = [*returned, *(p for p in message.parts if isinstance(p, Text | File))]
         if all(isinstance(part, Text) for part in content):
             text = "".join(part.text for part in content if isinstance(part, Text))
             if text:

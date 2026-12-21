@@ -160,6 +160,19 @@ async def test_a_prompt_becomes_the_chat_completions_body():
     assert "response_format" not in body
 
 
+def test_a_tools_files_follow_its_text_in_a_message_of_their_own():
+    picture = File(media_type="image/png", data=b"\x89PNG")
+    result = ToolResult(call_id="1", content=[Text(text="Taken."), picture])
+    provider = OpenAIChat(model="gpt-4.1-mini", api_key="unused")
+
+    entries = provider.entries(Message(role=Role.USER, parts=[result]))
+
+    assert entries == [
+        {"role": "tool", "tool_call_id": "1", "content": "Taken."},
+        {"role": "user", "content": [provider.content(picture)]},
+    ]
+
+
 async def test_an_output_schema_becomes_the_response_format():
     provider = OpenAIChat(model="gpt-5.4-nano")
     schema = {"type": "object", "properties": {"city": {"type": "string"}}}

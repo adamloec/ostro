@@ -265,7 +265,11 @@ class OpenAI(BaseProvider):
             {
                 "type": "function_call_output",
                 "call_id": part.call_id,
-                "output": "".join(item.text for item in part.content if isinstance(item, Text)),
+                "output": (
+                    [OpenAI.content(item) for item in part.content]
+                    if any(isinstance(item, File) for item in part.content)
+                    else "".join(item.text for item in part.content if isinstance(item, Text))
+                ),
             }
             for part in message.parts
             if isinstance(part, ToolResult)

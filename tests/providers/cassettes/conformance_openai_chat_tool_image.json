@@ -1,0 +1,94 @@
+[
+  {
+    "request": {
+      "model": "gpt-4.1-mini",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Call swatch. What color is the picture? Answer with the color only."
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "swatch",
+            "description": "Return a picture of the color the user picked.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          }
+        }
+      ]
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-ExhDzh54wcrulpcgn7Vy13w09COHL\",\"object\":\"chat.completion.chunk\",\"created\":1797896215,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ca7dcfed6f\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"index\":0,\"id\":\"call_YsrPQVjl7FW5Onks4g8zHkGH\",\"type\":\"function\",\"function\":{\"name\":\"swatch\",\"arguments\":\"\"}}],\"refusal\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"pmvbTdUH\"}\n\ndata: {\"id\":\"chatcmpl-ExhDzh54wcrulpcgn7Vy13w09COHL\",\"object\":\"chat.completion.chunk\",\"created\":1797896215,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ca7dcfed6f\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"iLHj9eZyweQ7Jb\"}\n\ndata: {\"id\":\"chatcmpl-ExhDzh54wcrulpcgn7Vy13w09COHL\",\"object\":\"chat.completion.chunk\",\"created\":1797896215,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ca7dcfed6f\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\"}],\"usage\":null,\"obfuscation\":\"O5S3COzNbaRW6D\"}\n\ndata: {\"id\":\"chatcmpl-ExhDzh54wcrulpcgn7Vy13w09COHL\",\"object\":\"chat.completion.chunk\",\"created\":1797896215,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_ca7dcfed6f\",\"choices\":[],\"usage\":{\"prompt_tokens\":57,\"completion_tokens\":10,\"total_tokens\":67,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"PyyMLcrnn\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "gpt-4.1-mini",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Call swatch. What color is the picture? Answer with the color only."
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_YsrPQVjl7FW5Onks4g8zHkGH",
+              "type": "function",
+              "function": {
+                "name": "swatch",
+                "arguments": "{}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "call_YsrPQVjl7FW5Onks4g8zHkGH",
+          "content": "The picture is attached."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "image_url",
+              "image_url": {
+                "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAIAAAB7GkOtAAAHmklEQVR4nO3OQQ0AMBAEofVvupUxjyNBAHsbAAf1AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AIPEBCh87xVEsvp4AAAAASUVORK5CYII="
+              }
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "swatch",
+            "description": "Return a picture of the color the user picked.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          }
+        }
+      ]
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-ExhE1BmDQSR1eYJ8KjQyjZdEUT9We\",\"object\":\"chat.completion.chunk\",\"created\":1797896217,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_346145fe65\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"refusal\":null},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"uz293kQI\"}\n\ndata: {\"id\":\"chatcmpl-ExhE1BmDQSR1eYJ8KjQyjZdEUT9We\",\"object\":\"chat.completion.chunk\",\"created\":1797896217,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_346145fe65\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Red\"},\"logprobs\":null,\"finish_reason\":null}],\"usage\":null,\"obfuscation\":\"IeLHk6i\"}\n\ndata: {\"id\":\"chatcmpl-ExhE1BmDQSR1eYJ8KjQyjZdEUT9We\",\"object\":\"chat.completion.chunk\",\"created\":1797896217,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_346145fe65\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":null,\"obfuscation\":\"guo5\"}\n\ndata: {\"id\":\"chatcmpl-ExhE1BmDQSR1eYJ8KjQyjZdEUT9We\",\"object\":\"chat.completion.chunk\",\"created\":1797896217,\"model\":\"gpt-4.1-mini-2025-04-14\",\"service_tier\":\"default\",\"system_fingerprint\":\"fp_346145fe65\",\"choices\":[],\"usage\":{\"prompt_tokens\":498,\"completion_tokens\":2,\"total_tokens\":500,\"prompt_tokens_details\":{\"cached_tokens\":0,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0,\"audio_tokens\":0,\"accepted_prediction_tokens\":0,\"rejected_prediction_tokens\":0}},\"obfuscation\":\"qusxQMx6\"}\n\ndata: [DONE]\n\n"
+  }
+]

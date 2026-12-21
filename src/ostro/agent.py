@@ -1,7 +1,7 @@
 """Agent — a model with its instructions and tools, and the runs that drive it to an answer."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -18,6 +18,7 @@ from ostro.messages import (
     Chunk,
     Compaction,
     Content,
+    File,
     Message,
     Part,
     Role,
@@ -536,6 +537,15 @@ class Agent[T = str](BaseModel):
         "team's. Each request to the model is refused once a limit is spent, and each reply's "
         "cost is charged to it. It needs the provider's price.",
     )
+    load_file: Callable[[File, Any], Awaitable[File | Text]] | None = Field(
+        default=None,
+        description="Finds the file each File given by its url stands for, such as in private "
+        "storage, given it and the run's deps. It is called before every request, for each url "
+        "in the conversation, and what it returns is sent in place of the file: the file with "
+        "its bytes, or with a link that works now, or text, such as that it is gone. The "
+        "conversation keeps the file as it was given. In a durable run it is called on the "
+        "worker. None sends the url to the provider.",
+    )
     result_chars: int | None = Field(
         default=None,
         description="The most text, in characters, a tool result gives the model, unless its "
@@ -653,15 +663,29 @@ class Agent[T = str](BaseModel):
         reader = [KeptResult.tool(store, chars)] if store is not None and chars is not None else []
         return [*offered, *([Skill.tool(skills)] if skills else []), *reader]
 
+    async def loaded(self, prompt: Prompt, deps: Any) -> Prompt:
+        """Return ``prompt`` with the files it holds by URL loaded, each URL once, all together."""
+        if self.load_file is None:
+            return prompt
+        links = {url: file for message in prompt.messages for url, file in message.links.items()}
+        found = await asyncio.gather(*(self.load_file(file, deps) for file in links.values()))
+        files = dict(zip(links, found, strict=True))
+        messages = [
+            message.loaded(files) if message.links else message for message in prompt.messages
+        ]
+        return prompt.model_copy(update={"messages": messages})
+
     async def ask(self, prompt: Prompt, deps: Any) -> AsyncGenerator[Chunk]:
         """Stream the provider's reply to ``prompt``, checked and charged in the agent's ledger.
 
         The ledger is checked before the request and charged with what the reply cost once it
-        ends, even when it breaks off. In a durable run, this is the reply step on a worker.
+        ends, even when it breaks off. Files given by URL are loaded in between. In a durable
+        run, this is the reply step on a worker.
 
         Args:
             prompt: What the model is sent.
-            deps: The run's dependencies, which say whose limits the request counts against.
+            deps: The run's dependencies, which say whose limits the request counts against,
+                and whose files it may load.
 
         Raises:
             LimitError: The ledger refused the request.
@@ -672,9 +696,10 @@ class Agent[T = str](BaseModel):
             if self.provider.price is None:
                 raise ValueError(f"A ledger needs a price for {self.provider.model}")
             await ledger.check(deps)
+        asked = await self.loaded(prompt, deps)
         usage: Usage | None = None
         try:
-            async with aclosing(self.provider.stream(prompt)) as chunks:
+            async with aclosing(self.provider.stream(asked)) as chunks:
                 async for chunk in chunks:
                     usage = chunk.usage or usage
                     yield chunk

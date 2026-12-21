@@ -6,7 +6,7 @@ needs back on a later request, such as a thinking signature, rides along on its 
 ``Message.absorb`` folds, in order, into the same message a complete reply would be.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
@@ -64,7 +64,8 @@ class File(BasePart):
 
     A model is shown an image or a PDF as it is, and an inline text file as text. The provider
     fetches a URL itself, so it must be one the provider can reach, for as long as the
-    conversation is sent. OpenAI's Chat Completions takes a URL for images alone.
+    conversation is sent, unless the agent's ``load_file`` finds the file by it. OpenAI's Chat
+    Completions takes a URL for images alone.
     """
 
     model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
@@ -241,6 +242,30 @@ class Message(BaseModel):
         description="This message is the prompt a run started from. A run resumed with no "
         "prompt counts its turns and spending from the latest one.",
     )
+
+    @property
+    def links(self) -> dict[str, File]:
+        """The files it holds by URL, and those its tool results do, each by its URL."""
+        held = [
+            item
+            for part in self.parts
+            for item in (part.content if isinstance(part, ToolResult) else [part])
+        ]
+        return {item.url: item for item in held if isinstance(item, File) and item.url}
+
+    def loaded(self, files: Mapping[str, Text | File]) -> Message:
+        """Return a copy with ``files`` in place of what it and its results hold by URL."""
+        parts: list[Part] = []
+        for part in self.parts:
+            if isinstance(part, ToolResult):
+                content = [
+                    files[item.url] if isinstance(item, File) and item.url else item
+                    for item in part.content
+                ]
+                parts.append(part.model_copy(update={"content": content}))
+            else:
+                parts.append(files[part.url] if isinstance(part, File) and part.url else part)
+        return self.model_copy(update={"parts": parts})
 
     @staticmethod
     def parted(content: Content) -> list[Text | File]:

@@ -156,19 +156,37 @@ def test_a_results_data_is_not_sent_to_the_model(name):
     assert "3 overdue" in body and "INV-7" not in body
 
 
-async def test_a_prompt_shows_the_model_an_image(make):
+@pytest.fixture
+def red() -> File:
+    """Return a picture that is red all over."""
+
     def chunk(kind: bytes, data: bytes) -> bytes:
         checked = kind + data
         return struct.pack(">I", len(data)) + checked + struct.pack(">I", zlib.crc32(checked))
 
     size, rows = struct.pack(">2I5B", 512, 512, 8, 2, 0, 0, 0), (b"\0" + b"\xff\0\0" * 512) * 512
-    red = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", size)
-    red += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", size)
+    data += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    return File(media_type="image/png", data=data)
+
+
+async def test_a_prompt_shows_the_model_an_image(make, red):
     agent = Agent(provider=make("image"))
 
-    run = await agent.run(
-        [Text(text="Name this color in one word."), File(media_type="image/png", data=red)],
-    )
+    run = await agent.run([Text(text="Name this color in one word."), red])
+
+    assert "red" in run.text.lower()
+
+
+async def test_a_tool_shows_the_model_an_image(make, red):
+    @tool
+    async def swatch() -> list[Text | File]:
+        """Return a picture of the color the user picked."""
+        return [Text(text="The picture is attached."), red]
+
+    agent = Agent(provider=make("tool_image"), tools=[swatch])
+
+    run = await agent.run("Call swatch. What color is the picture? Answer with the color only.")
 
     assert "red" in run.text.lower()
 

@@ -261,6 +261,43 @@ async def test_a_prompt_holds_text_and_files_and_its_session_keeps_them(weather)
     assert provider.prompts[1].messages[0] == asked
 
 
+async def test_linked_files_are_loaded_for_each_request_and_kept_as_links(weather):
+    @tool
+    async def scan() -> list[Text | File]:
+        """Scan a page."""
+        return [Text(text="Scanned."), File(media_type="image/png", url="doc:page")]
+
+    loaded = []
+
+    async def load(file: File, deps: str) -> File | Text:
+        loaded.append((file.url, deps))
+        if file.url == "doc:gone":
+            return Text(text="notes.txt is gone.")
+        return file.model_copy(update={"url": None, "data": f"{deps} {file.url}".encode()})
+
+    calls = calling(ToolCall(id="1", name="scan", arguments="{}"))
+    agent, provider = weather(calls, answering("Done."), tools=[scan], load_file=load)
+    invoice = File(media_type="application/pdf", url="doc:invoice", name="invoice.pdf")
+    gone = File(media_type="text/plain", url="doc:gone")
+    asked = [Text(text="Pay this."), invoice, gone, invoice]
+
+    run = await agent.run(asked, deps="ada")
+
+    sent = invoice.model_copy(update={"url": None, "data": b"ada doc:invoice"})
+    missing = Text(text="notes.txt is gone.")
+    assert provider.prompts[0].messages[0].parts == [Text(text="Pay this."), sent, missing, sent]
+    (scanned,) = provider.prompts[1].messages[-1].parts
+    assert isinstance(scanned, ToolResult) and scanned.content == [
+        Text(text="Scanned."), File(media_type="image/png", data=b"ada doc:page"),
+    ]
+    assert run.added[0].parts == asked
+    assert [file.url for message in run.added for file in message.links.values()] == [
+        "doc:invoice", "doc:gone", "doc:page",
+    ]
+    first = [("doc:invoice", "ada"), ("doc:gone", "ada")]
+    assert loaded == [*first, *first, ("doc:page", "ada")]
+
+
 async def test_a_stream_yields_each_piece_as_it_happens(weather):
     thinking = Thinking(text="Find the id.")
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')

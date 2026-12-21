@@ -143,6 +143,33 @@ A model is shown images and PDFs as they are, and text files such as CSV and JSO
 file its bytes, or a `url` the provider can fetch for as long as the conversation goes on. OpenAI's
 Chat Completions takes a `url` for images alone. A tool returns files the same way.
 
+**Files in private storage, or behind links that expire:** keep a permanent address in the `url`,
+and give the agent a `load_file` that finds the file by it:
+
+```python
+async def load(file: File, deps: Deps) -> File | Text:
+    data = await deps.bucket.read(file.url)
+    if data is None:
+        return Text(text=f"{file.name} was deleted.")
+    return File(media_type=file.media_type, data=data, name=file.name)
+
+agent = Agent(provider=provider, store=store, load_file=load)
+await agent.run(
+    [
+        Text(text="What does this come to?"),
+        File(media_type="application/pdf", url="invoices/7.pdf", name="7.pdf"),
+    ],
+    session="ada",
+    deps=deps,
+)
+```
+
+It is called before every request, for each file in the conversation, and the session keeps only
+the address. Text sent in a file's place is how to say it is gone, or that a tool must read it, as
+for a Word document. Return the same bytes each time, or a link that stays the same, so the
+provider's cache still matches. In a durable run the worker's agent loads the files, so they never
+pass through Temporal.
+
 ## Tools
 
 `@tool` makes a tool of any function:

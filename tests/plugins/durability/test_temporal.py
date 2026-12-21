@@ -5,6 +5,7 @@ folder after that.
 """
 
 import asyncio
+import base64
 import itertools
 import json
 import re
@@ -39,6 +40,7 @@ from ostro.ledgers import MemoryLedger
 from ostro.lib.exceptions import ProviderError
 from ostro.messages import (
     Chunk,
+    File,
     Message,
     Role,
     StopReason,
@@ -671,3 +673,29 @@ async def test_a_cancelled_workflow_is_cancelled_and_keeps_the_text_it_had():
 
     assert isinstance(failed.value.cause, CancelledError)
     assert [message.text for message in store.sessions["ada"]] == ["Find Paris.", "Paris is"]
+
+
+async def test_files_are_loaded_on_the_worker_and_stay_out_of_the_workflows_history():
+    async def load(file: File, deps: dict[str, str]) -> File:
+        return File(media_type=file.media_type, data=f"{deps['user']}: 4417".encode())
+
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider, store = Scripted(replies=[calling(looking), answering("4417.")]), MemoryStore()
+    note = File(media_type="text/plain", url="doc:note")
+    await store.append("ada", [Agent.asking([note]), answering("Noted.")], at=0)
+    on_worker = weather.model_copy(
+        update={"provider": provider, "store": store, "load_file": load},
+    )
+
+    async with serving(on_worker, Forecast) as (client, queue):
+        handle = await client.start_workflow(
+            Forecast.run, "What does the note say?", id=queue, task_queue=queue,
+        )
+        await handle.result()
+        events = (await handle.fetch_history()).events
+
+    sent = File(media_type="text/plain", data=b"ada: 4417")
+    assert [prompt.messages[0].parts for prompt in provider.prompts] == [[sent], [sent]]
+    assert store.sessions["ada"][0].parts == [note]
+    encoded = base64.b64encode(b"ada: 4417")
+    assert not any(encoded in event.SerializeToString() for event in events)
