@@ -13,7 +13,7 @@ import os
 import struct
 import zlib
 from collections.abc import Callable
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 from pydantic import BaseModel
@@ -171,6 +171,25 @@ async def test_a_prompt_shows_the_model_an_image(make):
     )
 
     assert "red" in run.text.lower()
+
+
+async def test_an_answer_fits_a_json_schema_with_rules_the_api_does_not_take(make):
+    schema = {
+        "type": "object",
+        "properties": {
+            "city": {"type": "string"},
+            "celsius": {"type": "integer"},
+            "unit": {"type": "string"},
+        },
+        "required": ["city"],
+        "if": {"required": ["celsius"]},
+        "then": {"required": ["unit"]},
+    }
+    agent = Agent[Any](provider=make("schema"), output=schema)
+
+    run = await agent.run("Paris is 18 degrees Celsius and sunny.")
+
+    assert run.output["city"] == "Paris" and run.output["unit"]
 
 
 @pytest.mark.parametrize("media_type", ["text/csv", "application/json"])

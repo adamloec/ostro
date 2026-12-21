@@ -68,6 +68,20 @@ class SummedForecast:
 
 
 @workflow.defn
+class ShapedForecast:
+    """Runs the weather agent on a prompt, durably, for an answer that fits a JSON schema."""
+
+    @workflow.run
+    async def run(self, prompt: str) -> dict[str, Any]:
+        """Return the agent's answer."""
+        schema = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+        shaped = Agent[Any](name=weather.name, provider=weather.provider, output=schema)
+        async with Kernel() as kernel:
+            await kernel.load(Temporal())
+            return (await shaped.run(prompt, kernel=kernel)).output
+
+
+@workflow.defn
 class TracedForecast:
     """Runs the weather agent on a prompt, durably, traced through the global tracer provider."""
 

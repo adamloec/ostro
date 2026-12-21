@@ -1238,6 +1238,7 @@ version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "httpx2" },
+    { name = "jsonschema" },
     { name = "pydantic" },
 ]
 
@@ -1263,6 +1264,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx2", specifier = ">=2.18.1" },
+    { name = "jsonschema", specifier = ">=4.26" },
     { name = "opentelemetry-api", marker = "extra == 'opentelemetry'", specifier = ">=1.46.2" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "temporalio", marker = "extra == 'temporal'", specifier = ">=1.38.0" },

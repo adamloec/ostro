@@ -12,6 +12,7 @@ classifiers = [
 ]
 dependencies = [
     "httpx2>=2.18.1",
+    "jsonschema>=4.26",
     "pydantic>=2.14.4",
 ]
 

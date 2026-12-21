@@ -304,6 +304,50 @@ async def test_an_answer_that_does_not_fit_goes_back_with_the_error(weather):
     assert "celsius" in correction.parts[0].text
 
 
+async def test_a_json_schema_gives_the_answer_as_plain_json_held_to_every_rule(weather):
+    schema = {
+        "type": "object",
+        "properties": {"city": {"type": "string"}, "celsius": {"type": "integer"}},
+        "required": ["city"],
+        "if": {"required": ["celsius"]},
+        "then": {"required": ["unit"]},
+    }
+    agent, provider = weather(
+        answering('{"city": 4, "celsius": 18}'),
+        answering('{"city": "Paris", "celsius": 18, "unit": "C"}'),
+        output=schema,
+    )
+
+    run = await agent.run("Report on Paris.")
+
+    assert run.output == {"city": "Paris", "celsius": 18, "unit": "C"}
+    assert provider.prompts[0].output == schema
+    said = provider.prompts[1].messages[-1].text
+    assert "$.city: 4 is not of type 'string'" in said
+    assert "$: 'unit' is a required property" in said
+
+
+async def test_a_schema_no_answer_fits_is_named_and_one_that_is_no_schema_is_refused(weather):
+    agent, _ = weather(answering("[]"), output={"title": "Forecast", "type": "object"}, max_turns=1)
+
+    with pytest.raises(OutputError, match="No answer fit Forecast within 1 turns"):
+        await agent.run("Report on Paris.")
+    with pytest.raises(ValueError, match="Not a JSON schema"):
+        weather(output={"type": "objekt"})
+
+
+def test_a_schema_that_points_to_another_document_reads_none(weather, monkeypatch):
+    def reached(*arguments: object, **options: object) -> None:
+        raise AssertionError("A schema opened a link")
+
+    monkeypatch.setattr("urllib.request.urlopen", reached)
+    agent, _ = weather(output={"$ref": "http://169.254.169.254/latest"})
+
+    with pytest.raises(Exception, match="169.254.169.254") as refused:
+        agent.answer("{}")
+    assert not isinstance(refused.value, AssertionError)
+
+
 async def test_no_fitting_answer_within_max_turns_raises(weather):
     agent, _ = weather(answering("Warm."), answering("Still warm."), max_turns=2)
     reporter = agent.model_copy(update={"output": Report})

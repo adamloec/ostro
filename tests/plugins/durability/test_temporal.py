@@ -51,6 +51,7 @@ from tests.plugins.durability.workflows import (
     Repair,
     Research,
     ScreenedForecast,
+    ShapedForecast,
     SummedForecast,
     coder,
     lead,
@@ -556,3 +557,16 @@ def test_a_run_goes_on_from_the_latest_summary_or_the_prompt_summed_up_since(kin
     offer.goes_on(session)
 
     assert offer.start == start and offer.history == session[start:]
+
+
+async def test_an_answer_is_held_to_a_json_schema_in_a_workflow():
+    provider = Scripted(replies=[answering('{"id": 42}'), answering('{"id": "paris_042"}')])
+    on_worker = weather.model_copy(update={"provider": provider})
+
+    async with serving(on_worker, ShapedForecast) as (client, queue):
+        answer = await client.execute_workflow(
+            ShapedForecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+
+    assert answer == {"id": "paris_042"}
+    assert "42 is not of type 'string'" in provider.prompts[1].messages[-1].text

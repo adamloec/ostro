@@ -309,3 +309,26 @@ async def test_a_compacting_reply_streams_its_summary_and_bills_every_step(fold)
     assert reply.summary and reply.text == "4417"
     assert reply.usage is not None
     assert (reply.usage.input_tokens, reply.usage.output_tokens) == (60_300, 205)
+
+
+def test_a_schema_goes_without_what_structured_outputs_refuse():
+    schema = {
+        "type": "object",
+        "properties": {
+            "if": {"type": "string", "format": "phone"},
+            "day": {"type": "string", "format": "date"},
+            "sky": {"oneOf": [{"type": "string"}, {"type": "null"}]},
+        },
+        "not": {"required": ["day"]},
+        "minProperties": 1,
+    }
+
+    assert Anthropic.structured(schema) == {
+        "type": "object",
+        "properties": {
+            "if": {"type": "string"},
+            "day": {"type": "string", "format": "date"},
+            "sky": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        },
+        "additionalProperties": False,
+    }

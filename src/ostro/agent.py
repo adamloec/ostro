@@ -3,15 +3,16 @@
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, cast
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
 from ostro.kernel import Call, Context, Kernel, Listing, Signal
 from ostro.ledgers import BaseLedger
 from ostro.lib.exceptions import LimitError, OutputError, ServiceUnavailableError
-from ostro.lib.schema import PromptSchema
+from ostro.lib.schema import AnswerSchema, PromptSchema
 from ostro.mcp import BaseServer
 from ostro.messages import (
     Chunk,
@@ -444,12 +445,13 @@ class Agent[T = str](BaseModel):
         description="Skills the model may read when a task calls for them. Their names and "
         "descriptions join the instructions, and the skill tool reads them.",
     )
-    output: type[T] = Field(
+    output: type[T] | dict[str, Any] = Field(
         default=cast("type[T]", str),
-        description="The type of the final answer: str for free text, or a type pydantic "
-        "validates, such as a model, which the answer must match as JSON. A provider that can "
+        description="What the final answer is: str for free text, or a type pydantic validates, "
+        "such as a model, which the answer must match as JSON. A JSON schema gives the answer as "
+        "plain JSON values, for a shape known only as the program runs. A provider that can "
         "constrain output to a schema is asked to; an answer that does not fit goes back to the "
-        "model with the validation error, within max_turns.",
+        "model with what is wrong, within max_turns.",
     )
     token_budget: int | None = Field(
         default=None,
@@ -638,6 +640,21 @@ class Agent[T = str](BaseModel):
         keeping = self.store if self.result_chars is not None else None
         return await KeptResult.cut(result, limit, keeping)
 
+    @field_validator("output")
+    @classmethod
+    def a_schema(cls, output: type[T] | dict[str, Any]) -> type[T] | dict[str, Any]:
+        """Refuse an output given as a JSON schema that is not one."""
+        if isinstance(output, dict):
+            AnswerSchema.check(output)
+        return output
+
+    @property
+    def shape(self) -> dict[str, Any] | None:
+        """The JSON schema the answer must match, the caller's to change: None for free text."""
+        if isinstance(self.output, dict):
+            return deepcopy(self.output)
+        return PromptSchema.of(self.output) if self.output is not str else None
+
     @property
     def compacts_natively(self) -> bool:
         """Whether the provider compacts the conversation itself, at ``compact_at_tokens``."""
@@ -659,7 +676,7 @@ class Agent[T = str](BaseModel):
             messages=[*run.briefing, *run.window, *closing],
             tools=[tool.spec for tool in run.tools.values()],
             use_tools=not last,
-            output=PromptSchema.of(self.output) if self.output is not str else None,
+            output=self.shape,
             compact_at_tokens=self.compact_at_tokens if self.compacts_natively else None,
             **dict(self.settings),
         )
@@ -708,13 +725,15 @@ class Agent[T = str](BaseModel):
         return Message(role=Role.USER, parts=[*Message.parted(prompt)], starts_run=True)
 
     def answer(self, text: str) -> T:
-        """Return ``text`` as the output type: as it is for ``str``, else validated as JSON.
+        """Return ``text`` as the output: as it is for ``str``, else read as JSON that fits it.
 
         Raises:
-            ValidationError: The text does not fit the output type.
+            ValueError: The text does not fit the output.
         """
         if self.output is str:
             return cast("T", text)
+        if isinstance(self.output, dict):
+            return AnswerSchema.read(text, self.output)
         return TypeAdapter(self.output).validate_json(text)
 
     async def loop(self, run: Run[T], kernel: Kernel | None) -> AsyncGenerator[Part]:
@@ -771,12 +790,17 @@ class Agent[T = str](BaseModel):
                 try:
                     run.output = self.answer(run.text)
                     return
-                except ValidationError as error:
+                except ValueError as error:
                     retry = Text(text=f"The answer does not fit the output schema. {error}")
                     await run.add(Message(role=Role.USER, parts=[retry]))
             if self.output is not str:
+                name = (
+                    self.output.get("title", "the schema")
+                    if isinstance(self.output, dict)
+                    else self.output.__name__
+                )
                 raise OutputError(
-                    f"No answer fit {self.output.__name__} within {self.max_turns} turns",
-                    context={"output": self.output.__name__, "turns": self.max_turns},
+                    f"No answer fit {name} within {self.max_turns} turns",
+                    context={"output": name, "turns": self.max_turns},
                 )
             run.output = self.answer(run.text)

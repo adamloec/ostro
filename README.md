@@ -221,6 +221,23 @@ A provider with native structured output is held to the schema. Every answer is 
 one that does not fit goes back to the model with the error until it does, within `max_turns`.
 If it never fits, the run raises `OutputError`.
 
+For a shape known only as the program runs, such as one a user drew up, `output` takes a JSON
+schema, and the answer is plain JSON values:
+
+```python
+schema = {
+    "type": "object",
+    "properties": {"city": {"type": "string"}, "celsius": {"type": "integer"}},
+    "required": ["city", "celsius"],
+}
+run = await Agent[dict](provider=provider, output=schema).run("Report on Paris.")
+run.output["celsius"]
+```
+
+Ostro holds the answer to every rule in the schema, those the provider's API does not take
+included. A link the schema makes to another document is not opened. OpenAI takes a schema only
+when its top level is an object.
+
 ## Conversations and sessions
 
 To go on from an earlier run, pass its messages:

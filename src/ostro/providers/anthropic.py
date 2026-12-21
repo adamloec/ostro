@@ -60,6 +60,7 @@ class Anthropic(BaseProvider):
         version: The ``anthropic-version`` the requests are written against.
         unenforced: Schema limits structured outputs cannot enforce, left out of the schema
             sent; the agent still validates the answer against them.
+        formats: The text formats structured outputs take; any other is left out likewise.
         stop_reasons: Each Anthropic stop reason and the stop reason it means here.
         models: Each Claude model's price and window, as ``scripts/model_lists.py`` last wrote
             them.
@@ -95,6 +96,37 @@ class Anthropic(BaseProvider):
             "minItems",
             "maxItems",
             "uniqueItems",
+            "prefixItems",
+            "contains",
+            "minContains",
+            "maxContains",
+            "unevaluatedItems",
+            "minProperties",
+            "maxProperties",
+            "patternProperties",
+            "propertyNames",
+            "unevaluatedProperties",
+            "dependentRequired",
+            "dependentSchemas",
+            "if",
+            "then",
+            "else",
+            "not",
+            "$comment",
+        },
+    )
+    formats: ClassVar[frozenset[str]] = frozenset(
+        {
+            "date-time",
+            "date",
+            "time",
+            "duration",
+            "email",
+            "hostname",
+            "uri",
+            "ipv4",
+            "ipv6",
+            "uuid",
         },
     )
     models: ClassVar[dict[str, ModelInfo]] = ModelInfo.table("anthropic")
@@ -170,7 +202,9 @@ class Anthropic(BaseProvider):
         """Return a JSON schema as structured outputs take it.
 
         Every object is closed with ``additionalProperties: false``, which structured outputs
-        require, and the limits in ``unenforced`` are left out.
+        require, and what they refuse is left out: the rules in ``unenforced``, and a format not
+        in ``formats``. ``oneOf`` becomes ``anyOf``. The run checks each answer against the whole
+        schema, so an answer that breaks one of these goes back to the model.
         """
         if isinstance(node, list):
             return [Anthropic.structured(item) for item in node]
@@ -178,9 +212,13 @@ class Anthropic(BaseProvider):
             return node
         shaped: dict[str, Any] = {}
         for key, value in node.items():
-            if key in Anthropic.unenforced:
+            if key in Anthropic.unenforced or (
+                key == "format" and value not in Anthropic.formats
+            ):
                 continue
-            if key in ("properties", "$defs"):
+            if key == "oneOf":
+                shaped["anyOf"] = Anthropic.structured(value)
+            elif key in ("properties", "$defs"):
                 shaped[key] = {name: Anthropic.structured(child) for name, child in value.items()}
             else:
                 shaped[key] = Anthropic.structured(value)
