@@ -8,8 +8,8 @@ from pydantic import Field
 
 from ostro import Agent, Run, tool
 from ostro.messages import Text, ToolCall, ToolResult
+from ostro.testing import Scripted
 from ostro.tools import ListTools, RunTool
-from tests.scripted import Scripted
 
 
 @tool

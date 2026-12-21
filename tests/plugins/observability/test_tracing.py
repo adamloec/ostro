@@ -21,8 +21,8 @@ from ostro import Agent, MemoryStore, tool
 from ostro.messages import Message, ToolCall, Usage
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.observability import Tracing
+from ostro.testing import Scripted, answering, calling
 from tests.plugins.durability.workflows import TracedForecast, weather
-from tests.scripted import Scripted, answering, calling
 
 
 @tool

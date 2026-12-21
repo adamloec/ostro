@@ -3,8 +3,8 @@
 from ostro import Agent, Run, tool
 from ostro.messages import File, Text, ToolCall, ToolResult
 from ostro.plugins.tools import ResultLimits
+from ostro.testing import Scripted
 from ostro.tools import RunTool
-from tests.scripted import Scripted
 
 
 @tool

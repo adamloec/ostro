@@ -6,8 +6,8 @@ from ostro import Agent
 from ostro.messages import Text, ToolCall, ToolResult
 from ostro.plugins.tools import ApprovalMode, Approvals
 from ostro.plugins.workspaces import LocalWorkspace
+from ostro.testing import Scripted, answering, calling
 from ostro_coding import Coding
-from tests.scripted import Scripted, answering, calling
 
 
 @pytest.fixture

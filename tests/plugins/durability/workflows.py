@@ -12,7 +12,7 @@ with workflow.unsafe.imports_passed_through():
     from ostro.plugins.durability.temporal import Temporal
     from ostro.plugins.guards import InjectionScreen
     from ostro.plugins.observability import Tracing
-    from tests.scripted import Scripted
+    from ostro.testing import Scripted
 
 
 @tool

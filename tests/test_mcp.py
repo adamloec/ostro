@@ -15,7 +15,7 @@ from ostro import Agent, tool
 from ostro.lib.exceptions import MCPError
 from ostro.mcp import HttpServer, StdioServer
 from ostro.messages import File, Message, Role, StopReason, Text, ToolCall, ToolResult
-from tests.scripted import Scripted
+from ostro.testing import Scripted
 
 
 @pytest.fixture(params=["modern", "legacy"])

@@ -15,8 +15,8 @@ from ostro.plugins.durability import BaseDurability
 from ostro.plugins.guards import InjectionScreen
 from ostro.plugins.tools import Approvals
 from ostro.providers import ToolSpec
+from ostro.testing import Scripted, answering, calling
 from ostro.tools import ListTools, RunTool
-from tests.scripted import Scripted, answering, calling
 
 
 class Local(BaseDurability):

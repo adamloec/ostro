@@ -4,7 +4,7 @@ from ostro import Agent, tool
 from ostro.messages import ToolCall
 from ostro.plugins.tuning import AdaptiveEffort
 from ostro.providers import Effort, Settings
-from tests.scripted import Scripted, answering, calling
+from ostro.testing import Scripted, answering, calling
 
 
 @tool

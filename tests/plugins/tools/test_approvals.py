@@ -3,8 +3,8 @@
 from ostro import Agent, tool
 from ostro.messages import Text, ToolCall, ToolResult
 from ostro.plugins.tools import ApprovalMode, Approvals
+from ostro.testing import Scripted, answering, calling
 from ostro.tools import RunTool
-from tests.scripted import Scripted, answering, calling
 
 
 @tool

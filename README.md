@@ -47,6 +47,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 - [Durable runs](#durable-runs)
 - [Messages](#messages)
 - [Errors](#errors)
+- [Testing](#testing)
 - [Examples](#examples)
 - [Development](#development)
 
@@ -655,6 +656,24 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 | `OutputError` | no answer fit the output type within `max_turns` |
 | `LimitError` | a run went past `token_budget` or `cost_budget_usd` |
 | `MCPError` | an MCP server refused or failed |
+
+## Testing
+
+`ostro.testing.Scripted` is a provider that plays back replies you write, so a test drives an
+agent, its tools and its plugins with no model and no recording. It keeps every request it was
+sent in `prompts`.
+
+```python
+from ostro.testing import Scripted, answering, calling
+
+looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+provider = Scripted(replies=[calling(looking), answering("Paris is city_042.")])
+run = await Agent(provider=provider, tools=[city_id]).run("Find Paris.")
+assert run.text == "Paris is city_042." and len(provider.prompts) == 2
+```
+
+`Scripted(reply=...)` takes a function from each request to its reply instead, for a test whose
+replies depend on what the agent sent.
 
 ## Examples
 

@@ -37,8 +37,8 @@ from ostro.providers import (
     Settings,
 )
 from ostro.skills import ListSkills
+from ostro.testing import Scripted, answering, calling
 from ostro.tools import ListTools, RunTool
-from tests.scripted import Scripted, answering, calling
 
 
 class Compacting(Scripted):

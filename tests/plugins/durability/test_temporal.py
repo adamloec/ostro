@@ -20,8 +20,8 @@ from ostro.messages import Chunk, Text, ToolCall, ToolResult
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.guards import InjectionScreen
 from ostro.providers import Prompt
+from ostro.testing import Scripted, answering, calling
 from tests.plugins.durability.workflows import Forecast, ScreenedForecast, weather
-from tests.scripted import Scripted, answering, calling
 
 
 class Refusing(Scripted):

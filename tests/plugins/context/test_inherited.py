@@ -3,7 +3,7 @@
 from ostro import Agent
 from ostro.messages import Message, Role, Text
 from ostro.plugins.context import InheritedHistory
-from tests.scripted import Scripted, answering
+from ostro.testing import Scripted, answering
 
 
 def earlier(model: str) -> list[Message]:

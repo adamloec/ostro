@@ -3,7 +3,7 @@
 from ostro import Agent, tool
 from ostro.messages import ToolCall, ToolResult
 from ostro.plugins.guards import InjectionScreen, Risk
-from tests.scripted import Scripted, answering, calling
+from ostro.testing import Scripted, answering, calling
 
 
 @tool
