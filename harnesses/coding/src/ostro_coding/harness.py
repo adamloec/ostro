@@ -2,6 +2,7 @@
 
 import shlex
 from collections.abc import Awaitable, Callable
+from itertools import takewhile
 from pathlib import Path, PurePosixPath
 from typing import Annotated, ClassVar
 
@@ -20,7 +21,8 @@ class Coding(BasePlugin):
     Loaded beside a workspace, it gives every run in the kernel its tools, its skills, and its
     prompt ahead of the agent's own instructions, then the workspace's ``AGENTS.md`` when there is
     one. Every path is relative to the workspace's root, and glob and grep refuse one that leads
-    outside it. read, glob and grep only read, so ``Approvals`` runs them in every mode.
+    outside it. read, glob and grep only read, so ``Approvals`` runs them in every mode. write,
+    edit and run each run alone, so what a reply changes happens in the order the model sent it.
 
     Attributes:
         requires: The workspace its tools act on.
@@ -28,6 +30,11 @@ class Coding(BasePlugin):
         noting: What opens the repository's ``AGENTS.md`` in the instructions.
         skills: The skills it ships, read once from ``skills/``.
         found: The most lines glob and grep return.
+        listing: The shell script that lists the files at ``$at``, a path from the workspace's
+            root, in path order: the file itself, or all in a folder. git lists a folder it does
+            not ignore, so what it ignores is left out, and ``find`` any other. ``find`` also
+            drops what git lists but is gone, and goes into repositories inside the folder.
+            Installed packages are left out, unless ``$at`` leads into them.
     """
 
     requires: ClassVar[tuple[type, ...]] = (BaseWorkspace,)
@@ -37,6 +44,24 @@ class Coding(BasePlugin):
         Skill.load(folder) for folder in sorted(Path(__file__).with_name("skills").iterdir())
     ]
     found: ClassVar[int] = 200
+    listing: ClassVar[str] = r"""
+        if [ -d "$at" ]; then
+            cd "$at" || exit
+            git check-ignore -q . 2>/dev/null
+            if [ $? -eq 1 ]; then
+                git ls-files -zco --exclude-standard | tr '\0' '\n' |
+                    sed -E 's|^|./|; /\/(node_modules|\.venv|__pycache__)\//d'
+            else
+                echo .
+            fi | tr '\n' '\0' | xargs -0 -r sh -c '
+                find "$@" \( -name .git -o -name node_modules -o -name .venv -o -name venv \
+                    -o -name __pycache__ \) -prune -o -type f -print 2>/dev/null
+            ' sh | LC_ALL=C sort -u |
+                LC_ALL=C awk '{ print ENVIRON["at"] substr($0, 2) }'
+        else
+            printf '%s\n' "$at"
+        fi
+    """
 
     timeout_seconds: float = Field(
         default=300,
@@ -54,7 +79,10 @@ class Coding(BasePlugin):
         """Offer the tools, the skills and the instructions to every run in the kernel."""
         self._workspace = ctx.get(BaseWorkspace)
         reading = [Tool.of(function, None, True) for function in (self.read, self.glob, self.grep)]
-        changing = [Tool.of(function, None) for function in (self.write, self.edit, self.run)]
+        changing = [
+            Tool.of(function, None, runs_alone=True)
+            for function in (self.write, self.edit, self.run)
+        ]
         ctx.on(ListTools, ListTools.offering(*reading, *changing))
         ctx.on(ListSkills, ListSkills.offering(*self.skills))
         ctx.on(ListInstructions, self.instruct)
@@ -90,13 +118,16 @@ class Coding(BasePlugin):
         self,
         pattern: Annotated[str, Field(description="A glob pattern, such as src/**/*.py.")],
     ) -> str:
-        """List the files whose paths match a glob pattern, one a line."""
-        Coding.inside(pattern)
-        listing = "find . -name .git -prune -o -type f -print"
-        ran = await self._workspace.execute(listing, self.timeout_seconds)
-        paths = sorted(line.removeprefix("./") for line in ran.output.splitlines())
+        """List the files whose paths match a glob pattern, one a line, in path order.
+
+        Files git ignores and installed packages are left out, unless pattern starts with their
+        folder.
+        """
+        folders = PurePosixPath(pattern).parts[:-1]
+        named = takewhile(lambda folder: not set("*?[") & set(folder), folders)
+        paths = await self.search(str(PurePosixPath(*named)), "cat")
         matched = [path for path in paths if PurePosixPath(path).full_match(pattern)]
-        return "\n".join(matched[: self.found]) or "No file matches"
+        return self.counted(matched[: self.found], len(matched)) or "No file matches"
 
     async def grep(
         self,
@@ -105,16 +136,15 @@ class Coding(BasePlugin):
     ) -> str:
         """Search files for lines matching a regular expression: each with its file and number.
 
-        Lines list file by file, in path order.
+        Lines list file by file, in path order. Files git ignores and installed packages are left
+        out, unless path leads to them.
         """
-        Coding.inside(path)
-        searching = (
-            f"grep -rnIE --exclude-dir=.git -e {shlex.quote(pattern)} -- {shlex.quote(path)} "
-            f"| head -n {self.found}"
+        *lines, total = await self.search(
+            path,
+            f"tr '\\n' '\\0' | xargs -0 -r grep -nHIE -e {shlex.quote(pattern)} -- 2>&1 "
+            f"| LC_ALL=C awk 'NR <= {self.found}; END {{ print NR }}'",
         )
-        ran = await self._workspace.execute(searching, self.timeout_seconds)
-        lines = sorted(ran.output.splitlines(), key=lambda line: line.split(":", 1)[0])
-        return "\n".join(lines) or "No line matches"
+        return self.counted(lines, int(total)) or "No line matches"
 
     async def write(
         self,
@@ -154,6 +184,29 @@ class Coding(BasePlugin):
         if ran.exit_code is None:
             return f"Stopped after {self.timeout_seconds:g} seconds\n{output}"
         return f"Exit code {ran.exit_code}\n{output}"
+
+    async def search(self, path: str, command: str) -> list[str]:
+        """Pipe the paths of the files at ``path`` into ``command``, and return its lines.
+
+        Raises:
+            ValueError: ``path`` leads outside the workspace.
+            TimeoutError: The command ran past ``timeout_seconds``.
+        """
+        Coding.inside(path)
+        at = shlex.quote(f"./{PurePosixPath(path)}".removesuffix("/."))
+        ran = await self._workspace.execute(
+            f"export at={at}\n{{ {self.listing} }} | {command}", self.timeout_seconds,
+        )
+        if ran.exit_code is None:
+            raise TimeoutError(f"The search ran past {self.timeout_seconds:g} seconds")
+        return [line.removeprefix("./") for line in ran.output.splitlines()]
+
+    @classmethod
+    def counted(cls, lines: list[str], total: int) -> str:
+        """Return ``lines``, the first ``found`` of ``total``, then how many that leaves out."""
+        left = total - cls.found
+        more = [f"({left:,} more: narrow the search to see them)"] if left > 0 else []
+        return "\n".join([*lines, *more])
 
     @staticmethod
     def inside(path: str) -> None:

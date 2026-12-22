@@ -221,6 +221,9 @@ run = await agent.run("Where is order 42?", deps=Shop(...))
 - **Reuse:** a function becomes one tool, made once.
 - **Read only:** `@tool(reads_only=True)` marks a tool that changes nothing, so `Approvals` runs
   it in every mode. The model never sees the mark.
+- **Order:** the calls of one reply run together. `@tool(runs_alone=True)` marks a tool whose calls
+  each wait for those before them and hold up those after, such as one that changes what others
+  read.
 - **Agents as tools:** a tool can run another agent and return its answer, such as
   `(await researcher.run(question, deps=deps)).text`. In a durable run, the other agent runs in a
   child workflow instead: see [Durable runs](#durable-runs).
@@ -580,6 +583,12 @@ async with Kernel() as kernel:
 - **Skills:** `commit` and `review-a-change`, each read only when the model needs it.
 - **Permissions:** `read`, `glob` and `grep` only read. `Approvals` runs them in every mode and
   decides about the rest, so the prompt and the tools stay the same whatever is allowed.
+- **Searches:** `glob` and `grep` leave out what git ignores, and installed packages such as
+  `node_modules`, unless asked for a path inside. Past 200 results, they say how many more there
+  are.
+- **Order:** `write`, `edit` and `run` each run alone, in the order the model sent them, so a reply
+  can hold several edits to a file and the command that checks them. `Approvals` asks about each in
+  its turn.
 - **Long output:** a command's output past `output_chars` keeps its start and its end, and says
   how much was cut between them.
 - **Paths:** `glob` and `grep` refuse a path outside the repository. `run` is not confined: on a

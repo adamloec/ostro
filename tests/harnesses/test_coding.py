@@ -1,5 +1,8 @@
 """The coding harness: its tools on a workspace, and what it tells the model."""
 
+import json
+import subprocess
+
 import pytest
 
 from ostro import Agent
@@ -87,6 +90,87 @@ async def test_glob_and_grep_find_files_and_lines_and_stay_inside(repo):
         await harness.grep("root", "/etc")
 
 
+async def test_searches_in_a_git_repository_leave_out_what_it_ignores_unless_asked(repo, tmp_path):
+    harness = await repo()
+    (tmp_path / ".gitignore").write_text("build/\n")
+    for folder in ("build", "node_modules", "lib/deep"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "tax.py").write_text("RATE = 0.3\n")
+    (tmp_path / "gone.py").write_text("RATE = 0.4\n")
+    for command in ("git init -q", "git add src README.md gone.py", "rm gone.py"):
+        subprocess.run(command, shell=True, check=True, cwd=tmp_path)
+
+    assert await harness.glob("**/*.py") == "lib/deep/tax.py\nsrc/prices.py\nsrc/tax.py"
+    assert await harness.grep("RATE") == "lib/deep/tax.py:1:RATE = 0.3\nsrc/tax.py:1:RATE = 0.2"
+    assert await harness.glob("build/*.py") == "build/tax.py"
+    assert await harness.grep("RATE", "build") == "build/tax.py:1:RATE = 0.3"
+    assert await harness.grep("RATE", "build/tax.py") == "build/tax.py:1:RATE = 0.3"
+    assert await harness.grep("RATE", "node_modules") == "node_modules/tax.py:1:RATE = 0.3"
+
+
+async def test_searches_outside_git_leave_out_installed_packages_and_go_into_repositories(
+    repo, tmp_path,
+):
+    harness = await repo()
+    for folder in ("node_modules/pkg", "app/.venv/lib", "app/out", "app/src"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "tax.py").write_text("RATE = 0.3\n")
+    (tmp_path / "app" / ".gitignore").write_text("out/\n")
+    subprocess.run(["git", "init", "-q"], check=True, cwd=tmp_path / "app")
+
+    assert await harness.glob("app/src/**") == "app/src/tax.py"
+    assert await harness.grep("RATE", "app") == "app/src/tax.py:1:RATE = 0.3"
+    assert await harness.grep("RATE", "node_modules/") == "node_modules/pkg/tax.py:1:RATE = 0.3"
+    assert await harness.glob("**/src/*.py") == "app/src/tax.py\nsrc/prices.py\nsrc/tax.py"
+
+    subprocess.run(["git", "init", "-q"], check=True, cwd=tmp_path)
+    assert "app/src/tax.py" in await harness.glob("**/*.py")
+    assert "app/src/tax.py:1:RATE = 0.3" in await harness.grep("RATE")
+
+
+@pytest.mark.parametrize("in_git", [True, False])
+async def test_searches_find_files_and_text_with_odd_characters(repo, tmp_path, in_git):
+    harness = await repo()
+    names = ["-e.py", "[slug]/it's.py", "a b/$HOME.py", "caf\u00e9.py"]
+    for name in names:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("--it's \"5\" $HOME\n")
+    if in_git:
+        subprocess.run(["git", "init", "-q"], check=True, cwd=tmp_path)
+
+    found = await harness.grep("--it's \"\\w\" \\$HOME\\b")
+
+    assert found.splitlines() == [f"{name}:1:--it's \"5\" $HOME" for name in names]
+    assert (await harness.glob("**/*.py")).splitlines() == [*names, "src/prices.py", "src/tax.py"]
+    assert await harness.grep("5", "[slug]") == "[slug]/it's.py:1:--it's \"5\" $HOME"
+
+
+async def test_a_search_says_how_much_it_left_out_and_why_it_failed(repo, tmp_path):
+    harness = await repo()
+    for number in range(1_201):
+        (tmp_path / f"{number:04}.txt").write_text("a match\n")
+
+    lines = (await harness.grep("a match")).splitlines()
+    paths = (await harness.glob("*.txt")).splitlines()
+
+    assert lines[:2] == ["0000.txt:1:a match", "0001.txt:1:a match"]
+    assert len(lines) == len(paths) == Coding.found + 1
+    assert lines[-1] == paths[-1] == "(1,001 more: narrow the search to see them)"
+    (tmp_path / "pages.md").write_text("a page\f\n" * 150)
+    assert (await harness.grep("a page")).count("a page") == 150
+    assert "No such file" in await harness.grep("a match", "nowhere")
+    assert "parenthes" in (await harness.grep("(", "src")).lower()
+
+
+async def test_a_search_that_runs_out_of_time_says_so(repo):
+    harness = await repo(timeout_seconds=0.001)
+
+    with pytest.raises(TimeoutError, match="0.001 seconds"):
+        await harness.grep("RATE")
+    with pytest.raises(TimeoutError, match="0.001 seconds"):
+        await harness.glob("**/*.py")
+
+
 async def test_edit_replaces_text_found_once_and_refuses_what_is_missing_or_repeated(
     repo, tmp_path,
 ):
@@ -128,3 +212,34 @@ async def test_a_model_fixes_a_bug_through_the_tools(kernel, repo, tmp_path):
     assert (tmp_path / "src" / "prices.py").read_text().endswith("return sum(items) \n")
     checked = ToolResult(call_id="2", content=[Text(text="Exit code 0\n1\n")])
     assert run.added[4].parts == [checked]
+
+
+async def test_changes_in_one_reply_happen_in_the_order_the_model_sent_them(
+    kernel, repo, tmp_path,
+):
+    await repo()
+    path = "src/tax.py"
+    sent = [
+        ("read", {"path": path}),
+        ("run", {"command": f"sleep 0.1; cat {path}"}),
+        ("edit", {"path": path, "old": "RATE", "new": "VAT"}),
+        ("edit", {"path": path, "old": "0.2", "new": "0.25"}),
+        ("run", {"command": f"cat {path}"}),
+        ("read", {"path": path}),
+    ]
+    calls = [
+        ToolCall(id=str(at), name=name, arguments=json.dumps(arguments))
+        for at, (name, arguments) in enumerate(sent)
+    ]
+    provider = Scripted(replies=[calling(*calls), answering("Done.")])
+
+    run = await Agent(provider=provider).run("Raise the rate.", kernel=kernel)
+
+    assert [part.content[0].text for part in run.added[2].parts] == [
+        "     1\tRATE = 0.2",
+        "Exit code 0\nRATE = 0.2\n",
+        "Edited src/tax.py",
+        "Edited src/tax.py",
+        "Exit code 0\nVAT = 0.25\n",
+        "     1\tVAT = 0.25",
+    ]

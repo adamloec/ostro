@@ -402,6 +402,37 @@ async def test_a_workers_plugins_offer_their_tools_skills_and_instructions(tmp_p
     assert len(results) == 3
 
 
+async def test_a_durable_reply_changes_files_in_the_order_the_model_sent_the_calls(tmp_path: Path):
+    (tmp_path / "notes.txt").write_text("The sky is green.")
+    calls = [
+        ToolCall(id=str(at), name=name, arguments=json.dumps(arguments))
+        for at, (name, arguments) in enumerate([
+            ("edit", {"path": "notes.txt", "old": "green", "new": "blue"}),
+            ("edit", {"path": "notes.txt", "old": "sky", "new": "sea"}),
+            ("run", {"command": "cat notes.txt"}),
+        ])
+    ]
+    provider = Scripted(replies=[calling(*calls), answering("Fixed.")])
+    on_worker = coder.model_copy(update={"provider": provider})
+    plugin = OstroPlugin(
+        agent=lambda name, deps: on_worker,
+        plugins=lambda name, deps: [LocalWorkspace(root=Path(deps["repo"])), Coding()],
+    )
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(plugins=[plugin]) as env,
+        Worker(env.client, task_queue=queue, workflows=[Repair]),
+    ):
+        await env.client.execute_workflow(
+            Repair.run, args=["Fix the notes.", str(tmp_path)], id=queue, task_queue=queue,
+        )
+
+    printed = provider.prompts[1].messages[-1].parts[-1]
+    assert isinstance(printed, ToolResult)
+    assert printed.content == [Text(text="Exit code 0\nThe sea is blue.")]
+
+
 async def test_a_reply_step_carries_only_what_the_session_does_not_hold():
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
     provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])

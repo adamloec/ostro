@@ -32,6 +32,11 @@ class ToolSpec(BaseModel):
         description="Whether the tool only reads, changing nothing. No provider sends it: it "
         "tells a review, such as Approvals, that a call can run in any mode.",
     )
+    runs_alone: bool = Field(
+        default=False,
+        description="Whether each call runs with no other call of its reply, in the order the "
+        "model sent them. No provider sends it: it tells the run.",
+    )
 
 
 class Settings(BaseModel):

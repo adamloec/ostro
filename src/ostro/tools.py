@@ -71,6 +71,8 @@ class Tool:
             nothing.
         result_chars: The most text, in characters, one of its results gives the model, in
             place of its agent's ``result_chars``. None takes the agent's.
+        runs_alone: Whether each of its calls waits for those before it in the reply to finish,
+            and holds up those after it, as one that changes what others read must.
     """
 
     name: str
@@ -82,10 +84,11 @@ class Tool:
     reads_only: bool = False
     orchestrates: bool = False
     result_chars: int | None = None
+    runs_alone: bool = False
 
     @cached_property
     def spec(self) -> ToolSpec:
-        """The tool as a model sees it, and whether it only reads, made once."""
+        """The tool as a model sees it, with its marks, made once."""
         parameters = self.parameters
         schema = parameters if isinstance(parameters, dict) else PromptSchema.of(parameters)
         return ToolSpec(
@@ -93,6 +96,7 @@ class Tool:
             description=self.description,
             parameters=schema,
             reads_only=self.reads_only,
+            runs_alone=self.runs_alone,
         )
 
     @staticmethod
@@ -103,6 +107,7 @@ class Tool:
         reads_only: bool = False,
         orchestrates: bool = False,
         result_chars: int | None = None,
+        runs_alone: bool = False,
     ) -> Tool:
         """Return the tool of ``function``, made the first time it is asked for, as ``tool`` says.
 
@@ -138,6 +143,7 @@ class Tool:
             reads_only,
             orchestrates,
             result_chars,
+            runs_alone,
         )
 
     def arguments(self, raw: str) -> dict[str, Any]:
@@ -193,6 +199,7 @@ def tool(
     reads_only: bool = False,
     orchestrates: bool = False,
     result_chars: int | None = None,
+    runs_alone: bool = False,
 ) -> Tool: ...
 
 
@@ -203,6 +210,7 @@ def tool(
     reads_only: bool = False,
     orchestrates: bool = False,
     result_chars: int | None = None,
+    runs_alone: bool = False,
 ) -> Callable[[ToolFunction | BlockingFunction], Tool]: ...
 
 
@@ -214,6 +222,7 @@ def tool(
     reads_only: bool = False,
     orchestrates: bool = False,
     result_chars: int | None = None,
+    runs_alone: bool = False,
 ) -> Tool | Callable[[ToolFunction | BlockingFunction], Tool]:
     """Make a tool of a function, used as ``@tool`` or ``@tool(timeout_seconds=30)``.
 
@@ -241,6 +250,9 @@ def tool(
         result_chars: The most text, in characters, one of its results gives the model, in
             place of its agent's ``result_chars``, such as more for a tool whose results are
             read whole.
+        runs_alone: Whether each call waits for those before it in the reply to finish, and holds
+            up those after it, such as for a tool that changes what others read. The calls of a
+            reply run together otherwise.
     """
     if function is None:
         return lambda decorated: tool(
@@ -249,8 +261,11 @@ def tool(
             reads_only=reads_only,
             orchestrates=orchestrates,
             result_chars=result_chars,
+            runs_alone=runs_alone,
         )
-    return Tool.of(function, timeout_seconds, reads_only, orchestrates, result_chars)
+    return Tool.of(
+        function, timeout_seconds, reads_only, orchestrates, result_chars, runs_alone,
+    )
 
 
 @dataclass(frozen=True)

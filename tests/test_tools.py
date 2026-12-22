@@ -118,6 +118,17 @@ def test_a_tool_that_only_reads_says_so_beside_its_spec():
     assert not tool(look).reads_only
 
 
+def test_a_tool_that_runs_alone_says_so_beside_its_spec():
+    async def change(city: str) -> str:
+        """Change a city."""
+        return city
+
+    marked = tool(change, runs_alone=True)
+
+    assert marked.runs_alone and marked.spec.runs_alone
+    assert not tool(change).runs_alone
+
+
 async def test_a_tool_takes_the_runs_deps_which_the_model_never_sees():
     call = ToolCall(id="1", name="greet", arguments='{"greeting": "Hello"}')
 

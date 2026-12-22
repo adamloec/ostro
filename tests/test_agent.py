@@ -338,6 +338,41 @@ async def test_calls_in_one_reply_answer_together_in_one_message(weather):
     ]
 
 
+async def test_a_tool_that_runs_alone_waits_for_the_calls_before_it_and_holds_up_the_rest():
+    happened: list[str] = []
+
+    async def note(name: str) -> str:
+        happened.append(f"{name} starts")
+        await asyncio.sleep(0.01)
+        happened.append(f"{name} ends")
+        return name
+
+    @tool
+    async def look(name: str) -> str:
+        """Look at something."""
+        return await note(name)
+
+    @tool(runs_alone=True)
+    async def change(name: str) -> str:
+        """Change something."""
+        return await note(name)
+
+    sent = [("look", "a"), ("look", "b"), ("change", "c"), ("change", "d"), ("look", "e")]
+    calls = [
+        ToolCall(id=name, name=used, arguments=json.dumps({"name": name})) for used, name in sent
+    ]
+    provider = Scripted(replies=[calling(*calls), answering("Done.")])
+
+    run = await Agent(provider=provider, tools=[look, change]).run("Go.")
+
+    assert happened == [
+        "a starts", "b starts", "a ends", "b ends",
+        "c starts", "c ends", "d starts", "d ends",
+        "e starts", "e ends",
+    ]
+    assert [part.call_id for part in run.added[2].parts] == ["a", "b", "c", "d", "e"]
+
+
 async def test_bad_calls_come_back_as_errors_and_the_run_goes_on(weather):
     agent, _ = weather(
         calling(

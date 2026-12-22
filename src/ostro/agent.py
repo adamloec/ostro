@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, 
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
@@ -214,10 +215,19 @@ class Run[T]:
     async def execute(self, calls: list[ToolCall]) -> list[ToolResult]:
         """Run ``calls`` together, and add their results as one message.
 
+        A call to a tool that ``runs_alone`` starts once those before it are done, and those
+        after it wait for it.
+
         Returns:
             The results, in the order of the calls.
         """
-        results = await asyncio.gather(*map(self.perform, calls))
+        alone = {name for name, tool in self.tools.items() if tool.runs_alone}
+        results: list[ToolResult] = []
+        for in_turn, batch in groupby(calls, lambda call: call.name in alone):
+            if in_turn:
+                results.extend([await self.perform(call) for call in batch])
+            else:
+                results.extend(await asyncio.gather(*map(self.perform, batch)))
         await self.add(Message(role=Role.USER, parts=list(results)))
         return results
 
@@ -826,10 +836,10 @@ class Agent[T = str](BaseModel):
         prompt counted. Each turn, the conversation is compacted first when it has grown too
         long, and the model is asked for a reply, which streams as text and thinking parts
         holding just what each chunk added. A compaction the provider wrote is yielded once the
-        reply is whole. A run past its budget stops. A reply's tool calls are yielded, then run
-        together, and their results yielded in the order of the calls. A reply without calls is
-        the answer, validated as ``output``; one that does not fit goes back with the error.
-        Before the last reply ``max_turns`` allows, the model is told to answer.
+        reply is whole. A run past its budget stops. A reply's tool calls are yielded, then run,
+        and their results yielded in the order of the calls. A reply without calls is the
+        answer, validated as ``output``; one that does not fit goes back with the error. Before
+        the last reply ``max_turns`` allows, the model is told to answer.
 
         Args:
             run: The run to drive. Its prompt, each reply and each message of tool results are
