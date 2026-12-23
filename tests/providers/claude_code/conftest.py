@@ -22,6 +22,7 @@ class FakeAnthropic:
         requests: The body of every request it was sent, in order, but a subagent's.
         aside: The replies to give a subagent, whose prompt says SUBTASK.
         asides: The body of every request a subagent sent.
+        titles: The titles to give a conversation, one for each request for one.
         keys: The credentials they came with.
         tokens: How many tokens it says each request held.
     """
@@ -31,6 +32,7 @@ class FakeAnthropic:
         self.requests: list[dict[str, Any]] = []
         self.aside: list[Message] = []
         self.asides: list[dict[str, Any]] = []
+        self.titles: list[str] = []
         self.keys: set[str] = set()
         self.tokens = 10
 
@@ -56,9 +58,13 @@ class FakeAnthropic:
                     nested = "SUBTASK" in json.dumps(body["messages"][0])
                     asked = self.asides if nested else self.requests
                     replies = self.aside if nested else self.replies
-                    asked.append(body)
+                    if "<session>" in json.dumps(body["messages"]):
+                        title = Text(text=json.dumps({"title": self.titles.pop(0)}))
+                        reply = Message(role="assistant", parts=[title])
+                    else:
+                        asked.append(body)
+                        reply = replies[min(len(asked), len(replies)) - 1]
                     self.keys.add(headers.get("x-api-key") or headers.get("authorization", ""))
-                    reply = replies[min(len(asked), len(replies)) - 1]
                     if isinstance(reply, int):
                         said = {"type": "invalid_request_error", "message": "No, says the API"}
                         body = json.dumps({"type": "error", "error": said}).encode()

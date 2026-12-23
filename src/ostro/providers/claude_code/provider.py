@@ -78,6 +78,12 @@ class ClaudeCode(Anthropic):
     adapter: str = Field(
         default="claude-agent-acp", description="The program that speaks ACP for Claude Code.",
     )
+    titled: bool = Field(
+        default=False,
+        description="Have Claude Code give each conversation a title, as it does in a terminal, "
+        "and put it on each reply, as ``title``. It asks a small model for it once, beside the "
+        "first reply.",
+    )
 
     @model_validator(mode="after")
     def on_a_plan(self) -> Self:

@@ -216,6 +216,7 @@ class Chunk:
         beside: What was used besides the reply so far; replaces the earlier.
         stop: Why the model stopped.
         model: The model that wrote the message.
+        title: What the conversation is called now, from what gives it a title.
     """
 
     index: int = 0
@@ -226,13 +227,14 @@ class Chunk:
     beside: Usage | None = None
     stop: StopReason | None = None
     model: str | None = None
+    title: str | None = None
 
 
 class Message(BaseModel):
     """One message of a transcript.
 
-    The usage, stop and model fields are set on an assistant message a model wrote, and usage on
-    a summary too, for the reply that wrote it.
+    The usage, stop, model and title fields are set on an assistant message a model wrote, and
+    usage on a summary too, for the reply that wrote it.
     """
 
     role: Role = Field(description="Who the message is from.")
@@ -250,6 +252,11 @@ class Message(BaseModel):
     )
     stop: StopReason | None = Field(default=None, description="Why the model stopped.")
     model: str | None = Field(default=None, description="The model that wrote the reply.")
+    title: str | None = Field(
+        default=None,
+        description="What the conversation was called when the reply was done, when something "
+        "gives it a title, such as Claude Code.",
+    )
     summary: bool = Field(
         default=False,
         description="This message sums up everything before it, so prompts start from the "
@@ -320,6 +327,7 @@ class Message(BaseModel):
         starts = [Chunk(index=index, part=part) for index, part in enumerate(self.parts)]
         return [*starts, Chunk(
             usage=self.usage, beside=self.beside, stop=self.stop, model=self.model,
+            title=self.title,
         )]
 
     def added(self, chunk: Chunk) -> Text | Thinking | None:
@@ -338,8 +346,8 @@ class Message(BaseModel):
         """Apply one streamed chunk to this message, in place.
 
         A part in the chunk starts at its index; text and provider data join the part at that
-        index; usage, stop reason and model replace what was there. Folding a stream's chunks in
-        order gives the same message as the complete reply.
+        index; usage, stop reason, model and title replace what was there. Folding a stream's
+        chunks in order gives the same message as the complete reply.
 
         Raises:
             ValueError: The chunk adds text to a part that holds none.
@@ -365,3 +373,5 @@ class Message(BaseModel):
             self.stop = chunk.stop
         if chunk.model:
             self.model = chunk.model
+        if chunk.title:
+            self.title = chunk.title

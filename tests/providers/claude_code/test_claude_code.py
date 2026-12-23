@@ -59,9 +59,13 @@ class Around(BasePlugin):
 @pytest.fixture
 def make(root, tmp_path, program, adapter):
     """Make an agent whose Claude Code works in ``root``, on a key of its own."""
-    def agent(*, model="claude-opus-5-5", account=None, adapter=adapter, **fields) -> Agent:
+    def agent(
+        *, model="claude-opus-5-5", account=None, adapter=adapter, titled=False, **fields,
+    ) -> Agent:
         account = account or ClaudeCodeAccount(api_key="sk-mine", command=program)
-        claude = ClaudeCode(root=root, account=account, adapter=adapter, model=model)
+        claude = ClaudeCode(
+            root=root, account=account, adapter=adapter, model=model, titled=titled,
+        )
         return Agent(provider=claude, **fields)
     return agent
 
@@ -676,6 +680,22 @@ async def test_a_session_goes_on_and_survives_losing_what_claude_code_saved(
     for said in ("First thing", "echo PLUM", "It said plum.", "Second thing", "Third thing"):
         assert said in told
     assert third.output == "Third." and len(third.messages) == 8
+
+
+async def test_claude_code_titles_a_conversation_once_when_asked_to(anthropic, make):
+    anthropic.replies = [answering("Fixed."), answering("Yes."), answering("Nothing to name.")]
+    anthropic.titles = ["Fix the flaky import test"]
+    store = MemoryStore()
+
+    agent = make(store=store, titled=True)
+    first = await agent.run("The import test fails now and then", session="s")
+    await agent.run("Does it pass now?", session="s")
+    plain = await make().run("Say that nothing is named here")
+
+    kept = [message.title for message in await store.load("s")]
+    assert kept == [None, "Fix the flaky import test"] * 2
+    assert first.usage.output_tokens == 10
+    assert plain.added[-1].title is None and not anthropic.titles
 
 
 async def test_a_session_of_typed_answers_goes_on(anthropic, make, calls):

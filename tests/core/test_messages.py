@@ -120,6 +120,7 @@ def test_a_messages_chunks_fold_back_into_the_same_message():
         usage=Usage(input_tokens=3, output_tokens=4),
         stop=StopReason.TOOL_CALLS,
         model="m",
+        title="A greeting",
     )
     folded = Message(role=Role.ASSISTANT)
 

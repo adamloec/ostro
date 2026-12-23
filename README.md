@@ -766,6 +766,8 @@ The agent is like any other: tools, MCP servers, skills, `output`, sessions, `st
   done is not done again. It can also move to another provider and back.
 - **`root`** is the folder it works in. The tools that only read are kept to it. An approved write
   or shell command is not.
+- **It can name the conversation.** With `ClaudeCode(titled=True)`, Claude Code gives it a title as
+  it does in a terminal, and each reply carries it as `title`. That asks a small model once.
 - **Settings are fixed when a run starts,** so a plugin that changes them between replies, such as
   `AdaptiveEffort` or `ToolSearch`, fails the run.
 - **Durable runs** hold it on one worker, and another takes over when that one is lost: see

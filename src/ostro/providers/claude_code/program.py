@@ -28,6 +28,8 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from acp import schema
+
 from ostro.core.messages import (
     Chunk,
     Compaction,
@@ -106,6 +108,8 @@ class ClaudeCodeProgram(BaseProgram):
             it lets run, and the rest, such as a read outside the folder, are refused.
         patience: How long, in seconds, Claude Code waits for a hook: a person may be deciding.
         grace: How long, in seconds, it has to end a turn the run is done with.
+        naming: How long, in seconds, the first turn waits at its end for the title, if one is
+            wanted.
         unsigned: The code ACP answers with when nobody is signed in.
         stopping: What a hook answers for Claude Code to stop there, with no other request.
         quiet: What keeps Claude Code to what the run sees: no work left running in the
@@ -131,6 +135,7 @@ class ClaudeCodeProgram(BaseProgram):
     asking: ClassVar[str] = "default"
     patience: ClassVar[int] = 1_000_000
     grace: ClassVar[float] = 1
+    naming: ClassVar[float] = 5
     unsigned: ClassVar[int] = -32000
     stopping: ClassVar[dict[str, Any]] = {
         "continue": False, "stopReason": "The run was stopped.",
@@ -167,6 +172,7 @@ class ClaudeCodeProgram(BaseProgram):
         self.fresh = True
         self.result: dict[str, Any] | None = None
         self.asides: dict[str, tuple[str, Usage]] = {}
+        self.title: asyncio.Future[str] = pending()
 
     # What the run does.
 
@@ -212,7 +218,10 @@ class ClaudeCodeProgram(BaseProgram):
         if self.spent is not None:
             saved["spent"] = self.spent.model_dump()
         data = {self.provider.name: saved} if parts else {}
-        yield Chunk(index=max(parts - 1, 0), provider_data=data, beside=beside)
+        if self.provider.titled and not self.calling:
+            await asyncio.wait([self.title], timeout=self.naming)
+        title = self.title.result() if self.title.done() else None
+        yield Chunk(index=max(parts - 1, 0), provider_data=data, beside=beside, title=title)
 
     async def beside(self, reply: Usage) -> Usage | None:
         """Return what Claude Code used besides ``reply`` since the one before, if anything.
@@ -320,7 +329,7 @@ class ClaudeCodeProgram(BaseProgram):
             [adapter],
             root=provider.root,
             env={**self.quiet, **limit, **account.env, "CLAUDE_CODE_EXECUTABLE": found},
-            hear=lambda session, update: None,
+            hear=self.hear,
             notice=self.notice,
             toolsets=[
                 Toolset(self.server, lambda: own, self.answer),
@@ -359,9 +368,9 @@ class ClaudeCodeProgram(BaseProgram):
     def options(self, prompt: Prompt, own: Sequence[ToolSpec]) -> dict[str, Any]:
         """Return how Claude Code is set for a run whose first request is ``prompt``.
 
-        An agent's tool takes the place of one of Claude Code's with the same name. A new
-        conversation is titled with how it opens, or Claude Code would ask a model for a title,
-        which the run would not see.
+        An agent's tool takes the place of one of Claude Code's with the same name. Unless a
+        title is wanted, a new conversation is titled with how it opens, or Claude Code would
+        ask a model for one.
         """
         opening = next((m.text for m in prompt.messages if m.role is Role.USER and m.text), "Ostro")
         system = "\n\n".join(m.text for m in prompt.messages if m.role is Role.SYSTEM)
@@ -377,8 +386,9 @@ class ClaudeCodeProgram(BaseProgram):
             "settings": {"hooks": {event: [{"hooks": [hook]}] for event in self.events}},
             "disallowedTools": [f"mcp__{self.hooks}__hook", *(spec.name for spec in own)],
             "forwardSubagentText": True,
-            "title": opening.strip().split("\n")[0][:80],
         }
+        if not self.provider.titled:
+            options["title"] = opening.strip().split("\n")[0][:80]
         if not prompt.use_tools:
             options["tools"] = []
         if self.provider.model != "default":
@@ -414,6 +424,13 @@ class ClaudeCodeProgram(BaseProgram):
             self.turn.cancel()
 
     # What Claude Code does.
+
+    def hear(self, _: str, update: Any) -> None:
+        """Take in the conversation's title, when one is wanted, each time it changes."""
+        named = isinstance(update, schema.SessionInfoUpdate) and update.title
+        if self.provider.titled and named:
+            self.title = pending() if self.title.done() else self.title
+            self.title.set_result(named)
 
     def notice(self, method: str, params: dict[str, Any]) -> None:
         """Take in one message of Claude Code's: an event of a reply, a result, or a turn's end.
