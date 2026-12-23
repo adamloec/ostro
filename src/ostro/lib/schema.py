@@ -14,9 +14,6 @@ from typing import Any
 from pydantic import TypeAdapter
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaMode, JsonSchemaValue
 from pydantic_core import CoreSchema
-lazy from jsonschema import Draft202012Validator, SchemaError
-lazy from jsonschema.validators import validator_for
-lazy from referencing import Registry
 
 
 class PromptSchema(GenerateJsonSchema):
@@ -49,7 +46,10 @@ class PromptSchema(GenerateJsonSchema):
 
 
 class AnswerSchema:
-    """A JSON schema an application was given, such as one its user wrote, for answers to fit."""
+    """A JSON schema an application was given, such as one its user wrote, for answers to fit.
+
+    ``jsonschema`` loads when one is first used, so importing Ostro does not wait for it.
+    """
 
     @staticmethod
     def check(schema: dict[str, Any]) -> None:
@@ -58,6 +58,9 @@ class AnswerSchema:
         Raises:
             ValueError: It breaks the rules of JSON Schema.
         """
+        from jsonschema import Draft202012Validator, SchemaError
+        from jsonschema.validators import validator_for
+
         try:
             validator_for(schema, Draft202012Validator).check_schema(schema)
         except SchemaError as error:
@@ -72,6 +75,10 @@ class AnswerSchema:
         Raises:
             ValueError: The text is not JSON, or does not fit: one line says each reason.
         """
+        from jsonschema import Draft202012Validator
+        from jsonschema.validators import validator_for
+        from referencing import Registry
+
         answer = json.loads(text)
         checker = validator_for(schema, Draft202012Validator)(schema, registry=Registry())
         reasons = [f"{error.json_path}: {error.message}" for error in checker.iter_errors(answer)]

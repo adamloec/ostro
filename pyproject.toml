@@ -5,10 +5,10 @@ description = "An agent framework built to get the most out of models: fast, acc
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.15"
+requires-python = ">=3.14"
 classifiers = [
     "Development Status :: 1 - Planning",
-    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
     "httpx2>=2.18.1",
@@ -52,7 +52,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py315"
+target-version = "py314"
 src = ["src", "tests", "harnesses/coding/src"]
 
 [tool.ruff.lint]

@@ -53,7 +53,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 
 ## Install
 
-Ostro needs Python 3.15. It is not on PyPI yet, so install it from GitHub:
+Ostro needs Python 3.14 or later. It is not on PyPI yet, so install it from GitHub:
 
 ```bash
 uv add "ostro @ git+https://github.com/adamloec/ostro"
