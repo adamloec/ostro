@@ -50,8 +50,9 @@ class Agent[T = str](BaseModel):
     ``store`` and each run the same ``session``. Each run happens in its own scope of a kernel.
     Given none, a run makes a private kernel, so an agent needs nothing but its provider. Given a
     host's kernel, it also reaches the tools and wrappers the plugins offer. For a different
-    loop, subclass it and override ``loop``, which builds on ``Run.opened``, ``Run.reply``,
-    ``Run.execute`` and the agent's ``prompt``, ``compact``, ``limit`` and ``answer``.
+    loop, subclass it and override ``loop``, which builds on ``Run.opened``, ``Run.receive``,
+    ``Run.reply``, ``Run.execute`` and the agent's ``prompt``, ``compact``, ``limit`` and
+    ``answer``.
     """
 
     summarizing: ClassVar[str] = (
@@ -432,12 +433,13 @@ class Agent[T = str](BaseModel):
 
         A run with no prompt goes on from its history, with the turns it has used since its
         prompt counted. Each turn, the conversation is compacted first when it has grown too
-        long, and the model is asked for a reply, which streams as text and thinking parts
-        holding just what each chunk added. A compaction the provider wrote is yielded once the
-        reply is whole. A run past its budget stops. A reply's tool calls are yielded, then run,
-        and their results yielded in the order of the calls. A reply without calls is the
-        answer, validated as ``output``; one that does not fit goes back with the error. Before
-        the last reply ``max_turns`` allows, the model is told to answer.
+        long, what was sent to the run joins it, and the model is asked for a reply, which
+        streams as text and thinking parts holding just what each chunk added. A compaction the
+        provider wrote is yielded once the reply is whole. A run past its budget stops. A reply's
+        tool calls are yielded, then run, and their results yielded in the order of the calls. A
+        reply without calls is the answer, validated as ``output``; one that does not fit goes
+        back with the error. When something was sent to the run meanwhile, it goes on to another.
+        Before the last reply ``max_turns`` allows, the model is told to answer.
 
         Args:
             run: The run to drive. Its prompt, each reply and each message of tool results are
@@ -460,6 +462,7 @@ class Agent[T = str](BaseModel):
             for turn in range(run.turns, self.max_turns):
                 last = turn == self.max_turns - 1
                 await self.compact(run)
+                await run.receive()
                 reply = Message(role=Role.ASSISTANT)
                 async for chunk in run.reply(self.prompt(run, last=last)):
                     reply.absorb(chunk)
@@ -485,11 +488,14 @@ class Agent[T = str](BaseModel):
                         yield result
                     continue
                 try:
-                    run.output = self.answer(run.text)
-                    return
+                    answer = self.answer(run.text)
                 except ValueError as error:
                     retry = Text(text=f"The answer does not fit the output schema. {error}")
                     await run.add(Message(role=Role.USER, parts=[retry]))
+                    continue
+                if last or not run.sent:
+                    run.output, run.over = answer, True
+                    return
             if self.output is not str:
                 name = (
                     self.output.get("title", "the schema")
@@ -500,4 +506,4 @@ class Agent[T = str](BaseModel):
                     f"No answer fit {name} within {self.max_turns} turns",
                     context={"output": name, "turns": self.max_turns},
                 )
-            run.output = self.answer(run.text)
+            run.output, run.over = self.answer(run.text), True

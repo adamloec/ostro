@@ -128,6 +128,27 @@ tool still running is cancelled, and its result says so. The iteration then ends
 true and `run.output` is not set. The conversation can go on in a later run. A plain function's
 tool runs in a thread, which cannot be cancelled: it runs on, and what it returns is dropped.
 
+### Sending a message to a run
+
+`run.send()` gives a run another message while it works:
+
+```python
+run = agent.stream("Check the weather in Paris.", session="ada")
+
+# elsewhere, as the run goes
+if not run.send("Also check Oslo."):
+    ...  # the run is over: start a new one with the message
+```
+
+Nothing is cut off. The model reads the message with its next reply, once the reply it is writing and
+that reply's tools are done, so a long tool holds the message up. A run that has just answered goes on
+to answer the message too, and `run.output` is its last answer.
+
+The message counts against the run's own `max_turns` and budgets. One the run has no turn left to
+answer, or is stopped before reading, stays at the end of the conversation, and
+`agent.run(None, session="ada")` answers it. `send` returns `False` once the run has its answer, was
+stopped or failed.
+
 ### Images and files
 
 A prompt can hold files beside its text:
@@ -913,6 +934,16 @@ class Chat:
 
 A step hears of it with its next heartbeat, within about two seconds. Those heartbeats also tell
 Temporal soon when a worker is lost. Temporal Cloud bills each one as an action.
+
+**Sending a message to a run.** A signal does this too. One that comes before the run starts, or once
+it is over, is the workflow's to run next:
+
+```python
+    @workflow.signal
+    def send(self, text: str) -> None:
+        if not (self.going and self.going.send(text)):
+            self.unsent.append(text)
+```
 
 **Plugins in a durable run.** Workflow code does no I/O, so where a plugin loads depends on what
 it does:

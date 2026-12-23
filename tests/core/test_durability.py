@@ -6,6 +6,8 @@ from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any, ClassVar
 
+import pytest
+
 from ostro import (
     Agent,
     BasePlugin,
@@ -149,6 +151,34 @@ async def test_a_durable_run_lists_mcp_tools_and_keeps_its_session_through_steps
     assert [spec.name for spec in provider.prompts[0].tools] == ["add", "fail", "picture"]
     assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="5")])]
     assert len(store.sessions["ada"]) == 4
+
+
+async def test_a_message_sent_as_a_run_is_handed_off_goes_on_under_its_limits(kernel):
+    class HandedOff(BaseException):
+        """What an engine raises to end the run here."""
+
+    class Handing(Local):
+        async def hand_off(self, run: Run[Any]) -> None:
+            if run.turns:
+                assert run.send("And Oslo.")
+                raise HandedOff
+
+        async def append(self, event: KeepMessages) -> None:
+            if len(event.messages) > 1:
+                assert event.run.send("And Rome.")
+            await super().append(event)
+
+    await kernel.load(Handing())
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider, store = Scripted(replies=[calling(looking)]), MemoryStore()
+    agent = Agent(provider=provider, tools=[city_id], store=store)
+
+    with pytest.raises(HandedOff):
+        await agent.run("Find Paris.", session="ada", kernel=kernel)
+
+    kept = store.sessions["ada"]
+    assert [message.text for message in kept[-2:]] == ["And Oslo.", "And Rome."]
+    assert [message.starts_run for message in kept] == [True, False, False, False, False]
 
 
 async def test_an_injection_judge_replies_through_the_durability_and_nothing_else(kernel):

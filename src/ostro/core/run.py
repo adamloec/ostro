@@ -71,6 +71,8 @@ class Run[T]:
         output: The final answer as the agent's output type, set when the run is done. A run
             stopped before its answer has none.
         stopped: Whether ``stop`` was called.
+        sent: What ``send`` gave the run that has not joined the conversation yet.
+        over: Whether the run takes no more messages: it has its answer, was stopped, or failed.
         scopes: What the run is waiting for now, for ``stop`` to end.
         unfinished: What the model reads as the result of a tool call the run was stopped in.
 
@@ -100,6 +102,8 @@ class Run[T]:
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
     stopped: bool = False
+    sent: list[Message] = field(default_factory=list, repr=False)
+    over: bool = False
     scopes: set[asyncio.Timeout] = field(default_factory=set, repr=False)
 
     def __post_init__(self) -> None:
@@ -122,9 +126,37 @@ class Run[T]:
         iteration then ends with no ``output``, and the conversation can go on in a later run.
         Call it from the event loop the run goes in: in a durable run, from its workflow.
         """
-        self.stopped = True
+        self.stopped = self.over = True
         for scope in self.scopes:
             scope.reschedule(asyncio.get_running_loop().time())
+
+    def send(self, content: Content) -> bool:
+        """Send the run a message as it goes, and return whether it took it.
+
+        The message joins the conversation once the reply being written and its tool calls are
+        done, and the model reads it with the next reply. A run that has just answered goes on to
+        answer the message too, and its ``output`` is its last answer. The message brings no turns
+        or budget of its own: one sent as the run writes the last reply ``max_turns`` allows, or
+        is stopped before reading it, ends the conversation unanswered, for the next run to
+        answer. Call it from the event loop the run goes in: in a durable run, from its workflow.
+
+        Returns:
+            False when the run is over, and the message is for a new run.
+        """
+        if self.over:
+            return False
+        self.sent.append(Message(role=Role.USER, parts=[*Message.parted(content)]))
+        return True
+
+    async def receive(self) -> None:
+        """Add what was sent to the run to the conversation, each a message of its own.
+
+        A run that is over answers none of it, so there each is marked as a prompt to start from.
+        """
+        while self.sent:
+            message = self.sent.pop(0)
+            message.starts_run = self.over
+            await self.add(message)
 
     async def unless_stopped[R](self, work: Awaitable[R], instead: R) -> R:
         """Return what ``work`` returns, or once the run is stopped, cancel it for ``instead``."""
@@ -163,8 +195,8 @@ class Run[T]:
 
         It finds the kernel's durability, opens the agent's provider for the run unless the run is
         durable, and starts the run through ``StartRun``. Once the run is over, however it ends,
-        what its session's store lacks is kept, its servers and its provider are closed, and
-        ``RunEnded`` is emitted.
+        what was sent to it joins the conversation, what its session's store lacks is kept, its
+        servers and its provider are closed, and ``RunEnded`` is emitted.
         """
         self.context = ctx
         try:
@@ -181,11 +213,14 @@ class Run[T]:
                 try:
                     yield self
                 finally:
-                    await self.keep()
+                    while self.sent or self.unkept:
+                        await self.receive()
+                        await self.keep()
         except BaseException as error:
             failure = error
             raise
         finally:
+            self.over = True
             await ctx.emit(RunEnded(self, failure))
 
     async def reply(self, prompt: Prompt, *, joins: bool = True) -> AsyncGenerator[Chunk]:
@@ -309,8 +344,10 @@ class Run[T]:
 
     @property
     def text(self) -> str:
-        """The text of the last message: the model's answer, once the run is done."""
-        return self.added[-1].text
+        """The text of the latest reply: the model's answer, once the run is done."""
+        replies = (message for message in reversed(self.added) if message.role is Role.ASSISTANT)
+        reply = next(replies, None)
+        return reply.text if reply else ""
 
     @property
     def usage(self) -> Usage:

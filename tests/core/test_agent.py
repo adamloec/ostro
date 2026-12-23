@@ -309,6 +309,127 @@ async def test_a_run_stopped_before_or_after_its_work_starts_nothing_and_changes
     assert done.output == "Hello."
 
 
+def said(text: str) -> Message:
+    return Message(role=Role.USER, parts=[Text(text=text)])
+
+
+async def test_a_message_sent_as_tools_run_is_read_with_their_results(weather):
+    @tool
+    async def dig(site: str) -> str:
+        """Dig at a site."""
+        assert run.send("Also dig in Oslo.") and run.send("And in Rome.")
+        return f"Found a coin in {site}."
+
+    digging = calling(ToolCall(id="1", name="dig", arguments='{"site": "Paris"}'))
+    agent, provider = weather(digging, answering("A coin."), tools=[dig], store=MemoryStore())
+
+    run = agent.stream("Dig in Paris.", session="ada")
+    pieces = [piece async for piece in run]
+
+    results, *sent = provider.prompts[1].messages[-3:]
+    assert results.parts == [ToolResult(call_id="1", content=[Text(text="Found a coin in Paris.")])]
+    assert sent == [said("Also dig in Oslo."), said("And in Rome.")]
+    assert len(provider.prompts) == 2 and run.output == "A coin."
+    assert not any(isinstance(piece, Text) and "Oslo" in piece.text for piece in pieces)
+    assert agent.store.sessions["ada"] == run.added
+
+
+async def test_a_message_sent_as_the_run_answers_is_answered_too(weather):
+    agent, provider = weather(answering("Sunny."), answering("Rainy."))
+    run = agent.stream("How is Paris?")
+    sent = False
+
+    async for _ in run:
+        if not sent:
+            sent = run.send([Text(text="And Oslo?")])
+
+    assert provider.prompts[1].messages[-2:] == [run.added[1], said("And Oslo?")]
+    assert [message.text for message in run.added] == [
+        "How is Paris?", "Sunny.", "And Oslo?", "Rainy.",
+    ]
+    assert run.output == run.text == "Rainy."
+
+
+async def test_a_message_sent_before_the_run_starts_joins_its_first_request(weather):
+    agent, provider = weather(answering("Both are sunny."))
+
+    run = agent.stream("How is Paris?")
+    run.send("And Oslo?")
+    async for _ in run:
+        pass
+
+    assert provider.prompts[0].messages == [Agent.asking("How is Paris?"), said("And Oslo?")]
+
+
+async def test_a_run_that_is_over_takes_no_message(weather):
+    agent, _ = weather(answering("Sunny."))
+    done = await agent.run("How is Paris?")
+    stopped = agent.stream("How is Paris?")
+    stopped.stop()
+    failed = agent.stream("How is Paris?")
+    with pytest.raises(IndexError):
+        [piece async for piece in failed]
+
+    taken = [run.send("And Oslo?") for run in (done, stopped, failed)]
+
+    assert taken == [False, False, False]
+    assert done.text == "Sunny." and len(done.added) == 2
+
+
+async def test_a_message_sent_too_late_to_answer_is_kept_for_the_next_run(weather):
+    agent, provider = weather(
+        answering("Sunny."), answering("Rainy."), max_turns=1, store=MemoryStore(),
+    )
+    run = agent.stream("How is Paris?", session="ada")
+    async for _ in run:
+        if not run.sent:
+            run.send("And Oslo?")
+
+    assert len(provider.prompts) == 1 and run.output == run.text == "Sunny."
+    assert run.added[-1].text == "And Oslo?"
+
+    later = await agent.run(None, session="ada")
+
+    assert provider.prompts[1].messages[:3] == run.added
+    assert later.output == "Rainy."
+
+
+async def test_a_run_stopped_before_it_reads_a_message_keeps_it(weather):
+    agent, _ = weather()
+    stopping = agent.model_copy(update={"provider": Slow(), "store": MemoryStore()})
+    run = stopping.stream("Find Paris.", session="ada")
+
+    async for piece in run:
+        if isinstance(piece, Text):
+            run.send("And Oslo.")
+            run.stop()
+
+    assert [message.text for message in run.added] == ["Find Paris.", "Paris is", "And Oslo."]
+    assert run.text == "Paris is" and not hasattr(run, "output")
+    assert stopping.store.sessions["ada"] == run.added
+
+
+async def test_a_message_sent_as_the_conversation_is_summed_up_is_not_summed_up_with_it(weather):
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    looking.usage = Usage(input_tokens=200)
+
+    def write(prompt: Prompt) -> Message:
+        if prompt.messages[-1].text == Agent.summarizing:
+            run.send("And Oslo?")
+            return answering("Paris is city_042.")
+        return looking if len(prompt.messages) == 1 else answering("Done.")
+
+    provider = Scripted(reply=write)
+    agent = Agent(provider=provider, tools=[city_id], compact_at_tokens=150)
+
+    run = agent.stream("Find Paris.")
+    async for _ in run:
+        pass
+
+    summary, sent = provider.prompts[2].messages
+    assert summary.summary and sent == said("And Oslo?")
+
+
 async def test_a_prompt_holds_text_and_files_and_its_session_keeps_them(weather):
     agent, provider = weather(answering("A cat."), answering("Tabby."))
     keeper = agent.model_copy(update={"store": MemoryStore()})
