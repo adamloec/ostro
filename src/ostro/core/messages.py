@@ -6,6 +6,8 @@ needs back on a later request, such as a thinking signature, rides along on its 
 ``Message.absorb`` folds, in order, into the same message a complete reply would be.
 """
 
+from __future__ import annotations
+
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum

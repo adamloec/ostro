@@ -1,5 +1,7 @@
 """Run — one run of an agent: its conversation, and the steps its replies and tool calls take."""
 
+from __future__ import annotations
+
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager

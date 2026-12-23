@@ -12,6 +12,8 @@ An agent lists its skills' names and descriptions in its instructions, and reads
 any file in its folder, through the ``skill`` tool only when it needs to.
 """
 
+from __future__ import annotations
+
 import asyncio
 from collections.abc import Sequence
 from functools import partial

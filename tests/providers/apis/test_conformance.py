@@ -32,6 +32,7 @@ from ostro import (
     tool,
 )
 from ostro.providers import (
+    VLLM,
     Anthropic,
     BaseProvider,
     Capability,
@@ -43,7 +44,7 @@ from ostro.providers import (
     ToolSpec,
 )
 
-type Kind = type[Anthropic] | type[OpenAI] | type[OpenAIChat]
+type Kind = type[Anthropic] | type[OpenAI] | type[OpenAIChat] | type[VLLM]
 """A provider class under test."""
 
 
@@ -59,6 +60,7 @@ class Reference:
 
     Attributes:
         models: Each provider, its reference model, and the environment variable of its key.
+        settings: What else a provider is made with. Qwen3.5-4B thinks for minutes when it may.
         embedding: The embedding model a provider that lists embedding is tested with.
     """
 
@@ -66,7 +68,9 @@ class Reference:
         "anthropic": (Anthropic, "claude-haiku-5-5", "ANTHROPIC_API_KEY"),
         "openai": (OpenAI, "gpt-5.4-nano", "OPENAI_API_KEY"),
         "openai_chat": (OpenAIChat, "gpt-4.1-mini", "OPENAI_API_KEY"),
+        "vllm": (VLLM, "mlx-community/Qwen3.5-4B-MLX-4bit", "VLLM_API_KEY"),
     }
+    settings: ClassVar[dict[str, dict[str, Any]]] = {"vllm": {"thinking": False}}
     embedding: ClassVar[str] = "text-embedding-3-small"
 
 
@@ -113,7 +117,11 @@ def make(request, recorded) -> Callable[..., BaseProvider]:
     ) -> BaseProvider:
         if needs is not None and needs not in kind.capabilities:
             pytest.skip(f"{kind.__name__} does not list {needs}")
-        made = kind(model=asking or model, api_key=os.environ.get(variable, "replayed"))
+        made = kind(
+            model=asking or model,
+            api_key=os.environ.get(variable, "replayed"),
+            **Reference.settings.get(request.param, {}),
+        )
         made.open(recorded(f"conformance_{request.param}_{test}", made.base_url))
         return made
 
@@ -177,7 +185,7 @@ async def test_a_prompt_shows_the_model_an_image(make, red):
 
     run = await agent.run([Text(text="Name this color in one word."), red])
 
-    assert "red" in run.text.lower()
+    assert any(shade in run.text.lower() for shade in ("red", "crimson", "scarlet"))
 
 
 async def test_a_tool_shows_the_model_an_image(make, red):

@@ -3,6 +3,8 @@
 A plugin wraps a ``Call`` or a ``Listing`` to change what it does or gives, and hears a ``Signal``.
 """
 
+from __future__ import annotations
+
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any

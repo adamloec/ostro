@@ -1,5 +1,7 @@
 """The base of every durability plugin: what a durable run asks of its engine."""
 
+from __future__ import annotations
+
 import hashlib
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator

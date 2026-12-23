@@ -1,0 +1,638 @@
+[
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Your final answer is JSON alone, with no other text and no code fence. It matches this JSON schema:\n{\"description\": \"A city's weather.\", \"properties\": {\"city\": {\"type\": \"string\"}, \"celsius\": {\"type\": \"integer\"}}, \"required\": [\"city\", \"celsius\"], \"type\": \"object\"}"
+        },
+        {
+          "role": "user",
+          "content": "Report the weather in Oslo, by the city's name."
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-8fbad5a1335023fe\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-8fbad5a1335023fe\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"chatcmpl-tool-92b09eed9ea1460e\",\"type\":\"function\",\"index\":0,\"function\":{\"name\":\"city_id\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8fbad5a1335023fe\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"name\\\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8fbad5a1335023fe\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"Os\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8fbad5a1335023fe\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"lo\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8fbad5a1335023fe\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8fbad5a1335023fe\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8fbad5a1335023fe\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":442,\"total_tokens\":469,\"completion_tokens\":27,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Your final answer is JSON alone, with no other text and no code fence. It matches this JSON schema:\n{\"description\": \"A city's weather.\", \"properties\": {\"city\": {\"type\": \"string\"}, \"celsius\": {\"type\": \"integer\"}}, \"required\": [\"city\", \"celsius\"], \"type\": \"object\"}"
+        },
+        {
+          "role": "user",
+          "content": "Report the weather in Oslo, by the city's name."
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-92b09eed9ea1460e",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\": \"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-92b09eed9ea1460e",
+          "content": "city_007"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"chatcmpl-tool-86c3a95c0ddfae11\",\"type\":\"function\",\"index\":0,\"function\":{\"name\":\"forecast\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"city\\\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"city\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"_\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"0\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"0\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"7\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8c4ae08a09c8ed3d\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":491,\"total_tokens\":521,\"completion_tokens\":30,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Your final answer is JSON alone, with no other text and no code fence. It matches this JSON schema:\n{\"description\": \"A city's weather.\", \"properties\": {\"city\": {\"type\": \"string\"}, \"celsius\": {\"type\": \"integer\"}}, \"required\": [\"city\", \"celsius\"], \"type\": \"object\"}"
+        },
+        {
+          "role": "user",
+          "content": "Report the weather in Oslo, by the city's name."
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-92b09eed9ea1460e",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\": \"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-92b09eed9ea1460e",
+          "content": "city_007"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-86c3a95c0ddfae11",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"city_007\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-86c3a95c0ddfae11",
+          "content": "-4C and snowing"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-af7bddbcf4b47fdd\",\"object\":\"chat.completion.chunk\",\"created\":1798057563,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-af7bddbcf4b47fdd\",\"object\":\"chat.completion.chunk\",\"created\":1798057563,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-af7bddbcf4b47fdd\",\"object\":\"chat.completion.chunk\",\"created\":1798057563,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Os\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-af7bddbcf4b47fdd\",\"object\":\"chat.completion.chunk\",\"created\":1798057563,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-af7bddbcf4b47fdd\",\"object\":\"chat.completion.chunk\",\"created\":1798057563,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-af7bddbcf4b47fdd\",\"object\":\"chat.completion.chunk\",\"created\":1798057563,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-af7bddbcf4b47fdd\",\"object\":\"chat.completion.chunk\",\"created\":1798057563,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":544,\"total_tokens\":549,\"completion_tokens\":5,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":528},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Your final answer is JSON alone, with no other text and no code fence. It matches this JSON schema:\n{\"description\": \"A city's weather.\", \"properties\": {\"city\": {\"type\": \"string\"}, \"celsius\": {\"type\": \"integer\"}}, \"required\": [\"city\", \"celsius\"], \"type\": \"object\"}"
+        },
+        {
+          "role": "user",
+          "content": "Report the weather in Oslo, by the city's name."
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-92b09eed9ea1460e",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\": \"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-92b09eed9ea1460e",
+          "content": "city_007"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-86c3a95c0ddfae11",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"city_007\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-86c3a95c0ddfae11",
+          "content": "-4C and snowing"
+        },
+        {
+          "role": "assistant",
+          "content": "\"Oslo\""
+        },
+        {
+          "role": "user",
+          "content": "The answer does not fit the output schema. 1 validation error for Report\n  Input should be an object [type=model_type, input_value='Oslo', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-b79f3a7a5f95ba94\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-b79f3a7a5f95ba94\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"chatcmpl-tool-822c541f6c476aa6\",\"type\":\"function\",\"index\":0,\"function\":{\"name\":\"forecast\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b79f3a7a5f95ba94\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"city\\\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b79f3a7a5f95ba94\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"Os\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b79f3a7a5f95ba94\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"lo\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b79f3a7a5f95ba94\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b79f3a7a5f95ba94\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b79f3a7a5f95ba94\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":608,\"total_tokens\":635,\"completion_tokens\":27,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":528},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Your final answer is JSON alone, with no other text and no code fence. It matches this JSON schema:\n{\"description\": \"A city's weather.\", \"properties\": {\"city\": {\"type\": \"string\"}, \"celsius\": {\"type\": \"integer\"}}, \"required\": [\"city\", \"celsius\"], \"type\": \"object\"}"
+        },
+        {
+          "role": "user",
+          "content": "Report the weather in Oslo, by the city's name."
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-92b09eed9ea1460e",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\": \"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-92b09eed9ea1460e",
+          "content": "city_007"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-86c3a95c0ddfae11",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"city_007\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-86c3a95c0ddfae11",
+          "content": "-4C and snowing"
+        },
+        {
+          "role": "assistant",
+          "content": "\"Oslo\""
+        },
+        {
+          "role": "user",
+          "content": "The answer does not fit the output schema. 1 validation error for Report\n  Input should be an object [type=model_type, input_value='Oslo', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-822c541f6c476aa6",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-822c541f6c476aa6",
+          "content": "ValueError: No city has the id Oslo. Find it with city_id first."
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"chatcmpl-tool-aa1db11b090a272d\",\"type\":\"function\",\"index\":0,\"function\":{\"name\":\"forecast\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"city\\\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"city\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"_\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"0\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"0\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"7\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-97104d03490f6721\",\"object\":\"chat.completion.chunk\",\"created\":1798057565,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":669,\"total_tokens\":699,\"completion_tokens\":30,\"prompt_tokens_details\":{\"cached_tokens\":528,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Your final answer is JSON alone, with no other text and no code fence. It matches this JSON schema:\n{\"description\": \"A city's weather.\", \"properties\": {\"city\": {\"type\": \"string\"}, \"celsius\": {\"type\": \"integer\"}}, \"required\": [\"city\", \"celsius\"], \"type\": \"object\"}"
+        },
+        {
+          "role": "user",
+          "content": "Report the weather in Oslo, by the city's name."
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-92b09eed9ea1460e",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\": \"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-92b09eed9ea1460e",
+          "content": "city_007"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-86c3a95c0ddfae11",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"city_007\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-86c3a95c0ddfae11",
+          "content": "-4C and snowing"
+        },
+        {
+          "role": "assistant",
+          "content": "\"Oslo\""
+        },
+        {
+          "role": "user",
+          "content": "The answer does not fit the output schema. 1 validation error for Report\n  Input should be an object [type=model_type, input_value='Oslo', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-822c541f6c476aa6",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"Oslo\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-822c541f6c476aa6",
+          "content": "ValueError: No city has the id Oslo. Find it with city_id first."
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-aa1db11b090a272d",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"city_007\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-aa1db11b090a272d",
+          "content": "-4C and snowing"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"{\\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"city\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\":\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Os\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\",\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"c\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"elsius\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\":\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" -\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"4\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"}\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a18723f8f8535c38\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":722,\"total_tokens\":737,\"completion_tokens\":15,\"prompt_tokens_details\":{\"cached_tokens\":528,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  }
+]

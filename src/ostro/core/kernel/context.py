@@ -8,6 +8,8 @@ outermost scope of a run holds the kernel's current generation, so the plugins i
 stay in place until it ends.
 """
 
+from __future__ import annotations
+
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from functools import partial

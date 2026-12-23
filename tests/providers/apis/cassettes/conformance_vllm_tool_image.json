@@ -1,0 +1,100 @@
+[
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Call swatch. What color is the picture? Answer with the color only."
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "swatch",
+            "description": "Return a picture of the color the user picked.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-a8f41d5c8d2cc29d\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-a8f41d5c8d2cc29d\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"chatcmpl-tool-9ffed32345ec9d00\",\"type\":\"function\",\"index\":0,\"function\":{\"name\":\"swatch\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a8f41d5c8d2cc29d\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{}\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a8f41d5c8d2cc29d\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-a8f41d5c8d2cc29d\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":280,\"total_tokens\":295,\"completion_tokens\":15,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Call swatch. What color is the picture? Answer with the color only."
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-9ffed32345ec9d00",
+              "type": "function",
+              "function": {
+                "name": "swatch",
+                "arguments": "{}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-9ffed32345ec9d00",
+          "content": "The picture is attached."
+        },
+        {
+          "role": "user",
+          "content": [
+            {
+              "type": "image_url",
+              "image_url": {
+                "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAIAAAB7GkOtAAAHmklEQVR4nO3OQQ0AMBAEofVvupUxjyNBAHsbAAf1AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AINEPAEj0AwAS/QCARD8AIPEBCh87xVEsvp4AAAAASUVORK5CYII="
+              }
+            }
+          ]
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "swatch",
+            "description": "Return a picture of the color the user picked.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-ad469cd7f671cf41\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-ad469cd7f671cf41\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Red\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-ad469cd7f671cf41\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-ad469cd7f671cf41\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":576,\"total_tokens\":578,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":528,\"multimodal_tokens\":{\"image\":256}},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  }
+]

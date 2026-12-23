@@ -5,9 +5,10 @@ description = "An agent framework built to get the most out of models: fast, acc
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.14"
+requires-python = ">=3.13"
 classifiers = [
     "Development Status :: 1 - Planning",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
@@ -23,6 +24,11 @@ acp = [
 claude-code = [
     "ostro[acp]",
 ]
+vllm = [
+    "vllm==0.35.0 ; sys_platform == 'linux' and python_version < '3.15'",
+    "vllm @ https://github.com/vllm-project/vllm/releases/download/v0.35.0/vllm-0.35.0%2Bcpu-cp38-abi3-macosx_11_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64' and python_version < '3.14'",
+    "vllm-metal @ https://github.com/vllm-project/vllm-metal/releases/download/v0.35.0/vllm_metal-0.35.0-cp313-cp313-macosx_15_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64' and python_version < '3.14'",
+]
 temporal = [
     "temporalio>=1.38.0",
 ]
@@ -33,6 +39,7 @@ opentelemetry = [
 [dependency-groups]
 dev = [
     "agent-client-protocol==1.1.0",
+    "huggingface-hub>=2.8.0",
     "opentelemetry-sdk>=1.46.2",
     "ostro-coding[harbor]",
     "pydantic-ai-slim[temporal]>=2.83.0",
@@ -40,6 +47,12 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.8",
     "temporalio>=1.38.0",
+]
+
+[tool.uv]
+conflicts = [
+    [{ extra = "vllm" }, { group = "dev" }],
+    [{ extra = "vllm" }, { package = "ostro-coding", extra = "harbor" }],
 ]
 
 [tool.uv.workspace]
@@ -59,7 +72,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py314"
+target-version = "py313"
 src = ["src", "tests", "harnesses/coding/src"]
 
 [tool.ruff.lint]

@@ -3,7 +3,7 @@ name = "ostro-coding"
 version = "0.0.1"
 description = "A coding harness for Ostro: the tools and instructions of an agent that works in a repository."
 license = "MIT"
-requires-python = ">=3.14"
+requires-python = ">=3.13"
 dependencies = [
     "ostro",
 ]

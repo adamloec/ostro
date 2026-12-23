@@ -1,5 +1,7 @@
 """Providers — the base of whatever powers an agent, and what is known of its models."""
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from enum import StrEnum

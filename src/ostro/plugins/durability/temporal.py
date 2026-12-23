@@ -26,6 +26,8 @@ in the workflow reaches both functions as ``given``.
 Needs the ``ostro[temporal]`` extra.
 """
 
+from __future__ import annotations
+
 import asyncio
 import inspect
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping, Sequence

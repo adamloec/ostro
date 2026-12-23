@@ -1,0 +1,22 @@
+[
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Reply with the single word: ready"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-9d7e744900912116\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-9d7e744900912116\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ready\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-9d7e744900912116\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-9d7e744900912116\",\"object\":\"chat.completion.chunk\",\"created\":1798057560,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":19,\"total_tokens\":21,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  }
+]

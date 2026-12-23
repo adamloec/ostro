@@ -44,6 +44,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 - [Plugins](#plugins)
 - [Coding harness](#coding-harness)
 - [Claude Code](#claude-code)
+- [Local models](#local-models)
 - [Serving agents to other apps](#serving-agents-to-other-apps)
 - [Tracing](#tracing)
 - [Durable runs](#durable-runs)
@@ -55,7 +56,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 
 ## Install
 
-Ostro needs Python 3.14 or later. It is not on PyPI yet, so install it from GitHub:
+Ostro needs Python 3.13 or later. It is not on PyPI yet, so install it from GitHub:
 
 ```bash
 uv add "ostro @ git+https://github.com/adamloec/ostro"
@@ -63,6 +64,7 @@ uv add "ostro[temporal] @ git+https://github.com/adamloec/ostro"        # durabl
 uv add "ostro[opentelemetry] @ git+https://github.com/adamloec/ostro"   # tracing
 uv add "ostro[claude-code] @ git+https://github.com/adamloec/ostro"     # Claude Code
 uv add "ostro[acp] @ git+https://github.com/adamloec/ostro"             # serving other apps
+uv add "ostro[vllm] @ git+https://github.com/adamloec/ostro"            # models on this machine
 ```
 
 It depends only on `httpx2`, `pydantic` and `jsonschema`.
@@ -382,7 +384,8 @@ OpenAIChat(model="llama3.3", api_key="unused", base_url="http://localhost:11434/
 - **`OpenAI`** is the Responses API, run statelessly (`store: false`). Each output item OpenAI
   streams, encrypted reasoning included, goes back unchanged.
 - **`OpenAIChat`** is Chat Completions, which most other servers copy. Point its `base_url` at
-  Ollama, vLLM, OpenRouter or a gateway.
+  Ollama, OpenRouter or a gateway.
+- **`VLLM`** runs an open model on this machine: see [Local models](#local-models).
 
 Providers made for the same address share one HTTP client per event loop, so a provider made for
 each run opens no connection of its own. `provider.open(client)` gives one a client of your own.
@@ -393,16 +396,16 @@ Each provider lists what its API does natively. A setting goes only to a provide
 capability; otherwise it is left out, and Ostro's own fallback does the work where one exists.
 Each provider is listed for its reference model:
 
-| Capability | Anthropic | OpenAI | OpenAIChat |
-|---|---|---|---|
-| `structured_output` | yes | yes | yes |
-| `effort` | yes | yes | |
-| `readable_thinking` | yes | yes | |
-| `sampling` | | yes | yes |
-| `stop_sequences` | yes | | yes |
-| `prompt_cache` | yes | yes | yes |
-| `compaction` | yes | | |
-| `embedding` | | yes | yes |
+| Capability | Anthropic | OpenAI | OpenAIChat | VLLM |
+|---|---|---|---|---|
+| `structured_output` | yes | yes | yes | yes |
+| `effort` | yes | yes | | |
+| `readable_thinking` | yes | yes | | |
+| `sampling` | | yes | yes | yes |
+| `stop_sequences` | yes | | yes | yes |
+| `prompt_cache` | yes | yes | yes | yes |
+| `compaction` | yes | | | |
+| `embedding` | | yes | yes | |
 
 A provider that lists `embedding` turns text into vectors with an embedding model, through the
 `/embeddings` API that OpenAI and the servers compatible with it share:
@@ -421,8 +424,8 @@ A provider of your own subclasses one of two bases, and streams each reply from 
   with a loop of its own, as Claude Code is, returns a `BaseProgram` from `program`. The run and
   the program pass each other only messages, so plugins, approvals and budgets hold for it too.
 
-A conformance suite (`tests/providers/apis/test_conformance.py`) runs every model API's provider through
-the same recorded tests. A new one is ready when it passes them.
+A conformance suite (`tests/providers/apis/test_conformance.py`) runs every model
+API's provider through the same recorded tests. A new one is ready when it passes them.
 
 ## Settings
 
@@ -782,6 +785,55 @@ agent = Agent(provider=ClaudeCode(account=account))
   that is about to end.
 - **Whose plan:** Anthropic allows a plan for your own use. A product for others
   [needs an API key](https://code.claude.com/docs/en/legal-and-compliance).
+
+## Local models
+
+`VLLM` runs an open model from Hugging Face on this machine, with [vLLM](https://docs.vllm.ai). It
+is a provider like any other: tools, typed output, plugins and sessions work the same.
+
+```python
+from ostro.providers import VLLM
+
+model = VLLM(model="mlx-community/Qwen3.5-4B-MLX-4bit", context_window=32_768)
+agent = Agent(provider=model, tools=[order_status])
+run = await agent.run("When does order 81 arrive?")
+await model.stop()   # frees the memory
+```
+
+The first reply downloads the model and loads it. An app can do each itself, and show how far it is:
+
+```python
+found = await VLLM.search("qwen")       # id, size_bytes, license, downloads, gated, fits
+
+async for step in model.download():     # goes on where it was broken off
+    print(step.done_bytes, step.total_bytes)
+await model.start()
+```
+
+- **Where it runs:** a Mac with Apple silicon, macOS 15 and Python 3.13, or Linux with an NVIDIA
+  GPU. On Windows, run Ostro in WSL. On a Mac, take a model converted for it, as `search` returns.
+- **What it needs:** `ostro[vllm]`, about 2 GB of packages. vLLM asks for exact versions of some, so
+  it can clash with others you use. On a Mac, installing it needs `git`.
+- **Models** go in Hugging Face's own cache, `~/.cache/huggingface`, which other programs share.
+- **Sharing:** agents whose providers load a model the same way share it. It stays loaded until
+  `stop`, or until your process ends, however that ends.
+- **Reach:** it answers on a socket only your user can open, not on a network port.
+- **Memory:** a model whose files are larger than the free memory is refused. `fits` in a search
+  says whether it could load with nothing else running.
+- **Tools and thinking:** models write these in different ways, told by the model's chat template.
+  For one Ostro does not know, set `tool_parser` and `reasoning_parser` to vLLM's names for them.
+- **Typed output:** the model is told the schema. vLLM can hold it to the schema or let it call
+  tools, not both in one reply, so while it has tools Ostro checks the answer and asks again.
+
+Small models can think for a long time, even about simple things. `thinking=False` has one answer at
+once.
+
+These settings load the model, so another value loads it again: `context_window`, `memory`,
+`parallel`, `tool_parser`, `reasoning_parser`, and `options` for anything else vLLM's command takes.
+These hold for each reply: `thinking`, `top_k`, `min_p`, `repetition_penalty` and `seed`, beside
+`Settings(temperature=..., top_p=...)`. Left unset, they are as the model's makers advise.
+
+For a vLLM that already runs somewhere, use `OpenAIChat` with its address.
 
 ## Serving agents to other apps
 
@@ -1234,6 +1286,7 @@ Each example runs on its own, with the API key it names in the environment:
 | [`13_coding.py`](examples/13_coding.py) | The coding harness fixing a failing test |
 | [`14_claude_code.py`](examples/14_claude_code.py) | Claude Code fixing one on your Claude plan, asking before each change |
 | [`15_acp_server.py`](examples/15_acp_server.py) | A coding agent for an editor that speaks ACP, such as Zed |
+| [`16_local_model.py`](examples/16_local_model.py) | An open model on this machine, downloaded, loaded and asked |
 
 ```bash
 ANTHROPIC_API_KEY=... uv run examples/01_hello.py

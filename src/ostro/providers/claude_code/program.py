@@ -17,6 +17,8 @@ When the run ends, each hook still waiting tells Claude Code to stop there. One 
 dropped would let it go on, and send its model what the run had held back.
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import shutil

@@ -1,0 +1,59 @@
+[
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "system",
+          "content": "Your final answer is JSON alone, with no other text and no code fence. It matches this JSON schema:\n{\"type\": \"object\", \"properties\": {\"city\": {\"type\": \"string\"}, \"celsius\": {\"type\": \"integer\"}, \"unit\": {\"type\": \"string\"}}, \"required\": [\"city\"], \"if\": {\"required\": [\"celsius\"]}, \"then\": {\"required\": [\"unit\"]}}"
+        },
+        {
+          "role": "user",
+          "content": "Paris is 18 degrees Celsius and sunny."
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "response_format": {
+        "type": "json_schema",
+        "json_schema": {
+          "name": "output",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              },
+              "celsius": {
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "if": {
+              "required": [
+                "celsius"
+              ]
+            },
+            "then": {
+              "required": [
+                "unit"
+              ]
+            }
+          }
+        }
+      },
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"{\\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"city\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\":\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Paris\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\",\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"c\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"elsius\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\":\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"1\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"8\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\",\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"unit\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\":\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \\\"\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"C\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"elsius\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"}\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-acb971732b8999ea\",\"object\":\"chat.completion.chunk\",\"created\":1798057556,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":115,\"total_tokens\":137,\"completion_tokens\":22,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  }
+]

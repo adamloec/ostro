@@ -75,10 +75,14 @@ class BaseAPI(BaseProvider):
         if self._client is not None:
             return self._client
         shared = BaseAPI.clients.setdefault(asyncio.get_running_loop(), {})
-        key = (self.base_url, self.timeout_seconds)
+        key = (self.address, self.timeout_seconds)
         if key not in shared:
-            shared[key] = httpx2.AsyncClient(base_url=self.base_url, timeout=self.timeout_seconds)
+            shared[key] = self.connect()
         return shared[key]
+
+    def connect(self) -> httpx2.AsyncClient:
+        """Return a new HTTP client for the address, to be shared."""
+        return httpx2.AsyncClient(base_url=self.base_url, timeout=self.timeout_seconds)
 
     def open(self, client: httpx2.AsyncClient) -> None:
         """Give the provider its own HTTP client in place of the shared one, for you to close."""

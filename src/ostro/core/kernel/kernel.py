@@ -12,6 +12,8 @@ never pulls a service out from under a run. With no runs open, the old plugin is
 before its replacement starts.
 """
 
+from __future__ import annotations
+
 import asyncio
 import importlib
 import sys

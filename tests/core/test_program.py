@@ -1,5 +1,7 @@
 """A provider's program: an agent with a loop of its own, held to the run's."""
 
+from __future__ import annotations
+
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any

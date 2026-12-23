@@ -6,6 +6,8 @@ approve, refuse or trim. A result too long for the model is cut, and can be kept
 handle that ``read_result`` reads on from.
 """
 
+from __future__ import annotations
+
 import asyncio
 import inspect
 import json
@@ -128,7 +130,7 @@ class Tool:
         a pydantic model for its parameters, so the same function, timeout and markings give the
         same tool. The 1,024 asked for most recently are kept.
         """
-        signature = inspect.signature(function).parameters
+        signature = inspect.signature(function, eval_str=True).parameters
         fields: dict[str, Any] = {
             name: (
                 Any if parameter.annotation is parameter.empty else parameter.annotation,

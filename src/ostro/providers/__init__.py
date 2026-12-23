@@ -1,7 +1,8 @@
 """Providers: what powers an agent, each behind the same base.
 
 A model API's provider streams a prompt to it, and its reply back as chunks. Claude Code is a
-program with a loop, tools and sign-in of its own, and has its own package.
+program with a loop, tools and sign-in of its own, and has its own package. So has vLLM, which
+runs open models on this machine.
 """
 
 from ostro.core.account import BaseAccount, SignIn
@@ -18,8 +19,10 @@ from ostro.providers.apis import (
     OpenAIModel,
 )
 from ostro.providers.claude_code import ClaudeCode, ClaudeCodeAccount
+from ostro.providers.vllm import VLLM, OpenModel, Progress
 
 __all__ = [
+    "VLLM",
     "Anthropic",
     "AnthropicModel",
     "BaseAPI",
@@ -35,7 +38,9 @@ __all__ = [
     "OpenAI",
     "OpenAIChat",
     "OpenAIModel",
+    "OpenModel",
     "Price",
+    "Progress",
     "Prompt",
     "Settings",
     "SignIn",

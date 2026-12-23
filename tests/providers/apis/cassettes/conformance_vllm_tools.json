@@ -1,0 +1,356 @@
+[
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the weather in Paris today?"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-ab36fec0ef65b7fc\",\"object\":\"chat.completion.chunk\",\"created\":1798057561,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-ab36fec0ef65b7fc\",\"object\":\"chat.completion.chunk\",\"created\":1798057561,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"chatcmpl-tool-9234ab813d5583dd\",\"type\":\"function\",\"index\":0,\"function\":{\"name\":\"city_id\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-ab36fec0ef65b7fc\",\"object\":\"chat.completion.chunk\",\"created\":1798057561,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"name\\\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-ab36fec0ef65b7fc\",\"object\":\"chat.completion.chunk\",\"created\":1798057561,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"Paris\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-ab36fec0ef65b7fc\",\"object\":\"chat.completion.chunk\",\"created\":1798057561,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-ab36fec0ef65b7fc\",\"object\":\"chat.completion.chunk\",\"created\":1798057561,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-ab36fec0ef65b7fc\",\"object\":\"chat.completion.chunk\",\"created\":1798057561,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":366,\"total_tokens\":392,\"completion_tokens\":26,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the weather in Paris today?"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-9234ab813d5583dd",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\": \"Paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-9234ab813d5583dd",
+          "content": "city_042"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-b6cac2d6a2c1dc18\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-b6cac2d6a2c1dc18\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"chatcmpl-tool-bf80666fb8c68384\",\"type\":\"function\",\"index\":0,\"function\":{\"name\":\"forecast\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b6cac2d6a2c1dc18\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"city\\\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b6cac2d6a2c1dc18\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"Paris\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b6cac2d6a2c1dc18\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b6cac2d6a2c1dc18\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-b6cac2d6a2c1dc18\",\"object\":\"chat.completion.chunk\",\"created\":1798057562,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":414,\"total_tokens\":440,\"completion_tokens\":26,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the weather in Paris today?"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-9234ab813d5583dd",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\": \"Paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-9234ab813d5583dd",
+          "content": "city_042"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-bf80666fb8c68384",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"Paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-bf80666fb8c68384",
+          "content": "ValueError: No city has the id Paris. Find it with city_id first."
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"I\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" apologize\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" for\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" the\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" confusion\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" The\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" forecast\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" function\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" requires\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" the\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" city\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"'s\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" ID\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\",\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" not\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" the\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" name\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" Let\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" me\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" get\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" the\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" forecast\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" for\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" the\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" correct\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" ID\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" (\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"city\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"_\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"0\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"4\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"2\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\")\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" we\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" found\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\n\\n\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"id\":\"chatcmpl-tool-a372f352a17f5291\",\"type\":\"function\",\"index\":0,\"function\":{\"name\":\"forecast\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"city\\\": \\\"\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"city\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"_\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"0\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"4\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"2\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"}\"}}]},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"tool_calls\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-888260fe839ad039\",\"object\":\"chat.completion.chunk\",\"created\":1798057564,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":474,\"total_tokens\":543,\"completion_tokens\":69,\"prompt_tokens_details\":{\"cached_tokens\":0,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+    "request": {
+      "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is the weather in Paris today?"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-9234ab813d5583dd",
+              "type": "function",
+              "function": {
+                "name": "city_id",
+                "arguments": "{\"name\": \"Paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-9234ab813d5583dd",
+          "content": "city_042"
+        },
+        {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-bf80666fb8c68384",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"Paris\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-bf80666fb8c68384",
+          "content": "ValueError: No city has the id Paris. Find it with city_id first."
+        },
+        {
+          "role": "assistant",
+          "content": "I apologize for the confusion. The forecast function requires the city's ID, not the name. Let me get the forecast for the correct ID (city_042) we found.\n\n",
+          "tool_calls": [
+            {
+              "id": "chatcmpl-tool-a372f352a17f5291",
+              "type": "function",
+              "function": {
+                "name": "forecast",
+                "arguments": "{\"city\": \"city_042\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "tool_call_id": "chatcmpl-tool-a372f352a17f5291",
+          "content": "18C and sunny"
+        }
+      ],
+      "stream": true,
+      "stream_options": {
+        "include_usage": true
+      },
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "city_id",
+            "description": "Find a city's id by its name. A forecast takes the id, not the name.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          }
+        },
+        {
+          "type": "function",
+          "function": {
+            "name": "forecast",
+            "description": "Get today's forecast for a city, by the id city_id returns.",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "city"
+              ],
+              "type": "object"
+            }
+          }
+        }
+      ],
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      }
+    },
+    "status": 200,
+    "body": "data: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"logprobs\":null,\"finish_reason\":null}],\"prompt_token_ids\":null,\"prompt_text\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"The\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" weather\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" in\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" Paris\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" today\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" is\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" \"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"1\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"8\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u00b0C\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" and\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" sunny\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"logprobs\":null,\"finish_reason\":null,\"token_ids\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[{\"index\":0,\"delta\":{},\"logprobs\":null,\"finish_reason\":\"stop\",\"stop_reason\":null,\"token_ids\":null,\"weight_versions\":null}],\"kv_transfer_params\":null}\n\ndata: {\"id\":\"chatcmpl-8b7f9ff94e361dbd\",\"object\":\"chat.completion.chunk\",\"created\":1798057566,\"model\":\"mlx-community/Qwen3.5-4B-MLX-4bit\",\"choices\":[],\"usage\":{\"prompt_tokens\":565,\"total_tokens\":579,\"completion_tokens\":14,\"prompt_tokens_details\":{\"cached_tokens\":528,\"created_cache_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":0}},\"system_fingerprint\":\"vllm-0.35.0-7b047473\"}\n\ndata: [DONE]\n\n"
+  }
+]

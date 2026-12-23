@@ -8,6 +8,8 @@ it is. One from before it gets the ``initialize`` handshake first. Only tools ar
 server: its prompts, resources and other features are not.
 """
 
+from __future__ import annotations
+
 import asyncio
 import base64
 import itertools

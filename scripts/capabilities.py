@@ -7,12 +7,12 @@ names, and tests/providers/apis/test_conformance.py checks every one against the
 cell is a setting the provider leaves out, and Ostro's fallback covers where there is one.
 """
 
-from ostro.providers import Anthropic, Capability, OpenAI, OpenAIChat
+from ostro.providers import VLLM, Anthropic, Capability, OpenAI, OpenAIChat
 
 
 def main() -> None:
     """Print the table."""
-    providers = [Anthropic, OpenAI, OpenAIChat]
+    providers = [Anthropic, OpenAI, OpenAIChat, VLLM]
     print("| capability | " + " | ".join(kind.__name__ for kind in providers) + " |")
     print("|---" * (len(providers) + 1) + "|")
     for capability in Capability:

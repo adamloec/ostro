@@ -6,6 +6,8 @@ It is used as any provider is:
     run = await agent.run("Why does checkout fail?", kernel=kernel)
 """
 
+from __future__ import annotations
+
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from pathlib import Path

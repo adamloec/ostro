@@ -1,5 +1,7 @@
 """Agent — a model with its instructions and tools, and the runs that drive it to an answer."""
 
+from __future__ import annotations
+
 import asyncio
 import re
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
