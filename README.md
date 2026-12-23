@@ -659,10 +659,10 @@ Ostro is getting agents that run on their own programs, with Claude Code first. 
 account Claude Code runs on: a Claude plan, or an API key.
 
 ```python
-from ostro.agents import ClaudeAccount
+from ostro.agents import ClaudeCodeAccount
 
-account = ClaudeAccount()                  # the Claude plan signed in to on this machine
-account = ClaudeAccount(api_key=...)       # or each request billed to a key
+account = ClaudeCodeAccount()              # the Claude plan signed in to on this machine
+account = ClaudeCodeAccount(api_key=...)   # or each request billed to a key
 
 if not (await account.status()).signed_in:
     await account.sign_in()                # opens Anthropic's own sign-in

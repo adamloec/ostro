@@ -1,6 +1,6 @@
 """Claude Code — the account it runs on: a person's own Claude plan, or an API key.
 
-    account = ClaudeAccount()
+    account = ClaudeCodeAccount()
     if not (await account.status()).signed_in:
         await account.sign_in()
 
@@ -20,7 +20,7 @@ from ostro.agents.base import BaseAccount, SignIn
 from ostro.lib.exceptions import SignInError
 
 
-class ClaudeAccount(BaseAccount):
+class ClaudeCodeAccount(BaseAccount):
     """The account Claude Code runs on: the plan it is signed in to, or an API key given here.
 
     Without an ``api_key``, it runs on the Claude plan of whoever signed in to Claude Code on this
