@@ -94,7 +94,7 @@ class ClaudeCode(Anthropic):
         """None: Claude Code sums its conversation up by itself."""
         return None
 
-    def program(self, perform: Callable[[ToolCall], Awaitable[ToolResult]]) -> BaseProgram:
+    def program(self, perform: Callable[[ToolCall], Awaitable[object]]) -> BaseProgram:
         """Return a Claude Code for one run, which starts with the first reply.
 
         Raises:

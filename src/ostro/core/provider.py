@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from ostro.core.messages import Chunk, ToolCall, ToolResult, Usage
+from ostro.core.messages import Chunk, ToolCall, Usage
 from ostro.core.prompt import Prompt
 
 if TYPE_CHECKING:
@@ -155,7 +155,7 @@ class BaseProvider(BaseModel, ABC):
         return None
 
     def program(
-        self, perform: Callable[[ToolCall], Awaitable[ToolResult]],
+        self, perform: Callable[[ToolCall], Awaitable[object]],
     ) -> BaseProgram | None:
         """Return the program that answers a run, not started yet, or None when an API does.
 
@@ -163,8 +163,8 @@ class BaseProvider(BaseModel, ABC):
         whether there is one.
 
         Args:
-            perform: What the program calls to run a tool call it makes outside its reply. It
-                returns the call's final result.
+            perform: What the program calls to have the run take a tool call it makes outside
+                its reply. The call's final result comes to ``settle``.
         """
         return None
 

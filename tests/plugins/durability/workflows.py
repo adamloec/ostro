@@ -16,6 +16,7 @@ with workflow.unsafe.imports_passed_through():
     from ostro.protocols.mcp import StdioServer
     from ostro.storage import MemoryStore
     from ostro.testing import Scripted
+    from tests.core.test_program import Hosting
 
 
 @tool
@@ -269,4 +270,21 @@ class Repair:
         async with Kernel() as kernel:
             await kernel.load(Temporal(given={"repo": repo}))
             run = await coder.run(prompt, kernel=kernel)
+        return run.text
+
+
+hosted = Agent(name="hosted", provider=Hosting(), tools=[city_id], store=MemoryStore())
+"""An agent whose provider runs a program, which only its worker's starts."""
+
+
+@workflow.defn
+class HostedForecast:
+    """Runs the hosted agent on a prompt, durably."""
+
+    @workflow.run
+    async def run(self, prompt: str) -> str:
+        """Return the agent's answer."""
+        async with Kernel() as kernel:
+            await kernel.load(Temporal(given=caller))
+            run = await hosted.run(prompt, session="ada", kernel=kernel)
         return run.text

@@ -59,10 +59,12 @@ from ostro.providers import Price, Prompt
 from ostro.storage import MemoryLedger, MemoryStore
 from ostro.testing import Scripted, answering, calling
 from ostro_coding import Coding
+from tests.core.test_program import Hosting, finding, result, running
 from tests.plugins.durability.workflows import (
     ApprovedForecast,
     Forecast,
     HandedOffForecast,
+    HostedForecast,
     Lead,
     MovedForecast,
     Repair,
@@ -72,6 +74,7 @@ from tests.plugins.durability.workflows import (
     StoppableForecast,
     SummedForecast,
     coder,
+    hosted,
     lead,
     researcher,
     weather,
@@ -828,3 +831,84 @@ async def test_files_are_loaded_on_the_worker_and_stay_out_of_the_workflows_hist
     assert store.sessions["ada"][0].parts == [note]
     encoded = base64.b64encode(b"ada: 4417")
     assert not any(encoded in event.SerializeToString() for event in events)
+
+
+async def test_a_program_is_held_by_one_worker_and_its_run_goes_as_any_other_does():
+    used = {"usage": Usage(input_tokens=90, output_tokens=10)}
+    asked = calling(running("own"), finding("theirs")).model_copy(update=used)
+    provider = Hosting(
+        aside=[running("aside")], replies=[asked, answering("Done.")],
+        price=Price(input=1, output=1),
+    )
+    store, ledger = MemoryStore(), MemoryLedger()
+    on_worker = hosted.model_copy(
+        update={"provider": provider, "store": store, "ledger": ledger, "scopes": ["ada"]},
+    )
+    published: list[Any] = []
+
+    async def publish(event: Any, given: Any) -> None:
+        published.append(event)
+
+    plugin = OstroPlugin(agent=lambda name, given: on_worker, publish=publish)
+    queue = f"ostro-{uuid.uuid4()}"
+    async with (
+        await WorkflowEnvironment.start_time_skipping(plugins=[plugin]) as env,
+        Worker(env.client, task_queue=queue, workflows=[HostedForecast]),
+    ):
+        flow = await env.client.start_workflow(
+            HostedForecast.run, "Go.", id=queue, task_queue=queue,
+        )
+        assert await flow.result() == "Done."
+        async with asyncio.timeout(10):
+            while "closed" not in provider.programs[-1].seen:
+                await asyncio.sleep(0.05)
+
+    [program] = provider.programs
+    settled = [entry for entry in program.seen if isinstance(entry, ToolResult)]
+    assert program.seen.count("reply") == 2
+    for one in (result("aside", "ran ls"), result("own", "ran ls"), result("theirs", "paris_042")):
+        assert one in settled and one in published
+    assert len(store.sessions["ada"]) == 4
+    assert ledger.spent_usd["ada"] > 0
+
+
+async def test_a_worker_that_shuts_down_leaves_its_program_to_the_next():
+    provider = Hosting(replies=[calling(finding("theirs")), answering("Done.")])
+    began, go_on = asyncio.Event(), asyncio.Event()
+
+    @tool
+    async def city_id(name: str) -> str:
+        """Find a city's id once told to."""
+        began.set()
+        await go_on.wait()
+        return "paris_042"
+
+    store = MemoryStore()
+    on_worker = hosted.model_copy(
+        update={"provider": provider, "store": store, "tools": [city_id]},
+    )
+    plugin = OstroPlugin(agent=lambda name, given: on_worker)
+    queue = f"ostro-{uuid.uuid4()}"
+
+    async with await WorkflowEnvironment.start_time_skipping(plugins=[plugin]) as env:
+        def worker() -> Worker:
+            return Worker(
+                env.client, task_queue=queue, workflows=[HostedForecast], max_cached_workflows=0,
+            )
+
+        async with asyncio.timeout(20):
+            async with worker():
+                flow = await env.client.start_workflow(
+                    HostedForecast.run, "Go.", id=queue, task_queue=queue,
+                )
+                await began.wait()
+            assert provider.programs[0].seen[-1] == "closed"
+            go_on.set()
+            async with worker():
+                assert await flow.result() == "Done."
+
+    first, second = provider.programs
+    assert first.seen.count("reply") == second.seen.count("reply") == 1
+    assert [message.role for message in store.sessions["ada"]] == [
+        Role.USER, Role.ASSISTANT, Role.USER, Role.ASSISTANT,
+    ]

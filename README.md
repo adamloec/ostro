@@ -732,7 +732,8 @@ The agent is like any other: tools, MCP servers, skills, `output`, sessions, `st
   or shell command is not.
 - **Settings are fixed when a run starts,** so a plugin that changes them between replies, such as
   `AdaptiveEffort` or `ToolSearch`, fails the run.
-- **Not there yet:** durable runs, which refuse it.
+- **Durable runs** hold it on one worker, and another takes over when that one is lost: see
+  [Durable runs](#durable-runs).
 
 ### Its account
 
@@ -983,6 +984,18 @@ Return new plugins each time. A call can run on any worker, so a plugin keeps no
 the next, and `given` says where what it acts on lives. A command `Coding` runs may take
 300 seconds, as long as a tool call may: for longer ones, set `Temporal(tool_seconds=...)` above
 `Coding(timeout_seconds=...)`, so the harness stops a command before Temporal stops the call.
+
+**Claude Code in a durable run.** Give the workflow's agent and the worker's a `ClaudeCode` with the
+same model, and the worker's its account and `root`. One worker holds Claude Code until the run
+ends, on a task queue of the run's own. Its replies and its own tools run there as steps, and
+plugins in the workflow decide on each call, its subagents' included. When that worker is lost or
+shut down, another takes over and tells a new Claude Code the conversation:
+- Work that is done is not done again. A call that was running comes back as an error that says so,
+  for the model to look at what it left behind.
+- `root` must hold the same files on every worker, as a shared volume does.
+- Each run under way takes one of its worker's places for activities, which are 100 unless you set
+  `max_concurrent_activities`.
+- `tool_seconds` does not limit Claude Code's own tools, which have limits of their own.
 
 **Waiting for a person.** `Approvals.review` runs in the workflow, around the tool step, so it can
 wait on a signal for as long as a person takes. The app learns that a call is waiting from the

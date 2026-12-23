@@ -87,8 +87,8 @@ class ClaudeCodeProgram(BaseProgram):
 
     Claude Code saves each conversation under an id, which every reply keeps in its
     ``provider_data``, with its place there. A later run goes on from that place. When what is
-    saved is gone, as on another machine, Claude Code is told the conversation instead, its tool
-    calls and results included.
+    saved is gone, as on another machine, or was cut short, as when Claude Code was killed, it is
+    told the conversation instead, its tool calls and results included.
 
     Attributes:
         server: The name Claude Code knows the agent's own tools by.
@@ -101,8 +101,7 @@ class ClaudeCodeProgram(BaseProgram):
             it lets run, and the rest, such as a read outside the folder, are refused.
         patience: How long, in seconds, Claude Code waits for a hook: a person may be deciding.
         grace: How long, in seconds, it has to end a turn the run is done with.
-        gone: The code ACP answers with when a session is not there.
-        unsigned: The code it answers with when nobody is signed in.
+        unsigned: The code ACP answers with when nobody is signed in.
         stopping: What a hook answers for Claude Code to stop there, with no other request.
         quiet: What keeps Claude Code to what the run sees: no work left running in the
             background, no change of model when a reply is refused, every tool listed from the
@@ -127,7 +126,6 @@ class ClaudeCodeProgram(BaseProgram):
     asking: ClassVar[str] = "default"
     patience: ClassVar[int] = 1_000_000
     grace: ClassVar[float] = 1
-    gone: ClassVar[int] = -32002
     unsigned: ClassVar[int] = -32000
     stopping: ClassVar[dict[str, Any]] = {
         "continue": False, "stopReason": "The run was stopped.",
@@ -146,7 +144,7 @@ class ClaudeCodeProgram(BaseProgram):
     )
 
     def __init__(
-        self, provider: ClaudeCode, perform: Callable[[ToolCall], Awaitable[ToolResult]],
+        self, provider: ClaudeCode, perform: Callable[[ToolCall], Awaitable[object]],
     ) -> None:
         self.provider, self.perform = provider, perform
         self.calls: defaultdict[str, HeldCall] = defaultdict(HeldCall)
@@ -283,9 +281,7 @@ class ClaudeCodeProgram(BaseProgram):
                     await self.connection.resume(mark["session"], **self.meta(
                         {**options, "resumeSessionAt": mark["message"]},
                     ))
-                except ACPError as error:
-                    if error.context.get("code") != self.gone:
-                        raise
+                except ACPError:
                     mark = {}
             self.session = mark.get("session") or await self.connection.new(**self.meta(options))
             await self.connection.mode(self.session, self.asking)
