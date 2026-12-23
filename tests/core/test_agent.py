@@ -965,6 +965,29 @@ async def test_the_users_own_words_outlive_every_summary(weather):
     assert provider.prompts[-1].messages == two.added[:2]
 
 
+async def test_a_message_sent_as_a_run_goes_outlives_a_summary_and_the_runs_own_does_not(weather):
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    agent, provider = weather(
+        looking, answering("Warm.", Usage(input_tokens=2_000)), answering("A recap."),
+        answering("18"), compact_at_tokens=1_000, output=int,
+    )
+    history = [said("Answer in Celsius."), answering("Noted.")]
+
+    run = agent.stream("How warm is Paris?", history=history)
+    async for part in run:
+        if isinstance(part, ToolCall):
+            run.send("Round it down.")
+
+    assert run.output == 18
+    assert "does not fit" in provider.prompts[2].messages[-2].text
+    assert provider.prompts[3].messages[0].parts == [
+        Compaction(text=Agent.summarized + "A recap."),
+        wrote("Answer in Celsius."),
+        wrote("How warm is Paris?"),
+        wrote("Round it down."),
+    ]
+
+
 async def test_a_long_paste_is_cut_so_the_users_other_words_stay_whole(weather):
     agent, _ = weather(answering("A recap."), answering("Done."), compact_at_tokens=1_000)
     history = [

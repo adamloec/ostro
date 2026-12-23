@@ -367,6 +367,7 @@ class Run[T]:
     def said(self, room: int) -> list[Text]:
         """Return the user's own messages in ``window``, for a summary of it to put back.
 
+        They are the prompts, what was sent to a run, and what a history given to it holds.
         They are word for word, oldest first, those an earlier summary put back included. When
         they hold more than ``room`` characters in all, the longest are cut to their start until
         they fit, so a long paste goes before a short rule does. Files are left to the summary.
@@ -375,7 +376,7 @@ class Run[T]:
         for message in self.window:
             if message.summary:
                 said.extend(part for part in message.parts if isinstance(part, Text))
-            elif message.starts_run and message.text:
+            elif message.role is Role.USER and message.text and not message.automatic:
                 said.append(Text(text=self.wrote + message.text))
         most = room
         while sum(min(len(part.text), most) for part in said) > room:

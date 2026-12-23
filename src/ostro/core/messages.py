@@ -238,6 +238,11 @@ class Message(BaseModel):
         "for it to answer. A run resumed with no prompt counts its turns and spending from the "
         "latest one.",
     )
+    automatic: bool = Field(
+        default=False,
+        description="The run wrote this message, such as to say that an answer does not fit, and "
+        "not the user, whose own messages a summary puts back.",
+    )
 
     @property
     def links(self) -> dict[str, File]:

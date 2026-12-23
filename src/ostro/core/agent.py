@@ -517,7 +517,7 @@ class Agent[T = str](BaseModel):
                     answer = self.answer(run.text)
                 except ValueError as error:
                     retry = Text(text=f"The answer does not fit the output schema. {error}")
-                    await run.add(Message(role=Role.USER, parts=[retry]))
+                    await run.add(Message(role=Role.USER, parts=[retry], automatic=True))
                     continue
                 if last or not run.sent:
                     run.output, run.over = answer, True

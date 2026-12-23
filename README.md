@@ -458,8 +458,8 @@ agent = Agent(
   conversation before it summed up first, since nothing is half done then. With
   `step_tool=True` the model gets a `step_done` tool too, to say when a piece of a long run is
   finished. Models differ in how well they judge that, so try it on yours.
-- **What a summary keeps:** the user's own messages go back word for word after it, so a rule the
-  user gave early on is not lost. A very long one, such as a pasted log, is cut to its start.
+- **What a summary keeps:** the user's own messages go back word for word after it, those sent to a
+  run as it went included, so a rule the user gave early on is not lost. A very long one, such as a pasted log, is cut to its start.
   Files are not sent again.
 - **Who writes it:** Claude sums a conversation up itself, on every model since 4.6. Any other
   model is asked to. Either way the request repeats the conversation, so it is read from the
