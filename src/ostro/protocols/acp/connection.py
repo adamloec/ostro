@@ -9,6 +9,7 @@ give it tools of its own over the same connection.
 """
 
 import asyncio
+import logging
 import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
@@ -29,8 +30,8 @@ class ACPConnection:
 
     What it writes to its standard error is kept off this process's, and the end of it is in the
     context of the error when the program ends early. It is offered neither files nor a terminal:
-    it uses its own. A permission it asks for is refused, since
-    what decides about a tool call is the run it belongs to.
+    it uses its own. A permission it asks for is refused, since what decides about a tool call is
+    the run it belongs to.
 
     Attributes:
         client: How Ostro introduces itself to a program.
@@ -81,6 +82,7 @@ class ACPConnection:
             ACPError: It could not be started, speaks another version, or cannot take tools over
                 the connection when it is given some.
         """
+        logging.getLogger("acp.connection").addFilter(self.known)
         spawned = acp.spawn_agent_process(
             self,  # type: ignore[arg-type]
             *self.command,
@@ -196,8 +198,12 @@ class ACPConnection:
         """Pass on what the program says it is doing."""
         self.hear(session_id, update)
 
-    async def auth_status_update(self, **_: Any) -> None:
-        """Leave out who is signed in: a prompt that needs a sign-in fails and says so."""
+    @staticmethod
+    def known(record: logging.LogRecord) -> bool:
+        """Keep a notice that Ostro has no use for out of the log, where ACP reports an error."""
+        error = record.exc_info[1] if record.exc_info else None
+        unknown = acp.RequestError.method_not_found("").code
+        return not (isinstance(error, acp.RequestError) and error.code == unknown)
 
     async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
         """Pass on a notice only this program sends."""

@@ -102,6 +102,7 @@ class Agent:
             case "news":
                 self.send({"method": "_shop/news", "params": {"open": True}})
                 self.send({"method": "auth/status_update", "params": {"state": "unknown"}})
+                self.send({"method": "quota/status_update", "params": {"left": 1}})
                 self.say("told")
             case "noise":
                 sys.stderr.write("noise\n" * 100_000)
