@@ -1069,6 +1069,7 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 | `ConflictError` | another run wrote to the run's session |
 | `LimitError` | a run went past `token_budget` or `cost_budget_usd`, or its agent's ledger refused a request |
 | `MCPError` | an MCP server refused or failed |
+| `ACPError` | an agent program reached over ACP refused a request, broke off, or could not be started |
 | `SignInError` | an outside agent, such as Claude Code, could not be signed in, or its program is missing |
 
 ## Testing
@@ -1130,7 +1131,7 @@ Where the code is, in `src/ostro/`:
 | `providers/` | what powers an agent: model APIs, and Claude Code |
 | `plugins/` | what changes how an agent behaves, such as approvals, guards and tracing |
 | `storage/` | where conversations and spending are kept |
-| `protocols/` | how Ostro talks to other programs, such as MCP servers |
+| `protocols/` | how Ostro talks to other programs, such as MCP servers and agents that speak ACP |
 | `lib/` | small helpers, and the errors |
 
 `core/` imports no other folder but `lib/`, and an application imports from `ostro` rather than

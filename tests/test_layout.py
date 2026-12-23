@@ -65,6 +65,7 @@ def test_every_name_has_one_place_to_import_it_from():
         "ostro",
         "ostro.plugins.durability",
         "ostro.protocols",
+        "ostro.protocols.acp",
         "ostro.protocols.mcp",
         "ostro.providers",
         "ostro.storage",

@@ -17,6 +17,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+acp = [
+    "agent-client-protocol==1.1.0",
+]
 claude-code = [
     "claude-agent-sdk>=0.2.203",
     "mcp>=2.4.0",
@@ -30,6 +33,7 @@ opentelemetry = [
 
 [dependency-groups]
 dev = [
+    "agent-client-protocol==1.1.0",
     "claude-agent-sdk>=0.2.203",
     "mcp>=2.4.0",
     "opentelemetry-sdk>=1.46.2",
