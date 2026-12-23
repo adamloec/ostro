@@ -158,7 +158,8 @@ async def test_a_search_says_how_much_it_left_out_and_why_it_failed(repo, tmp_pa
     (tmp_path / "pages.md").write_text("a page\f\n" * 150)
     assert (await harness.grep("a page")).count("a page") == 150
     assert "No such file" in await harness.grep("a match", "nowhere")
-    assert "parenthes" in (await harness.grep("(", "src")).lower()
+    unmatched = (await harness.grep("(", "src")).lower()
+    assert "parenthes" in unmatched or "unmatched (" in unmatched
 
 
 async def test_a_search_that_runs_out_of_time_says_so(repo):
