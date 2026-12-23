@@ -17,6 +17,9 @@ dependencies = [
     "pydantic>=2.14.4",
 ]
 
+[project.urls]
+Repository = "https://github.com/adamloec/ostro"
+
 [project.optional-dependencies]
 acp = [
     "agent-client-protocol==1.1.0",
@@ -26,8 +29,8 @@ claude-code = [
 ]
 vllm = [
     "vllm==0.35.0 ; sys_platform == 'linux' and python_version < '3.15'",
-    "vllm @ https://github.com/vllm-project/vllm/releases/download/v0.35.0/vllm-0.35.0%2Bcpu-cp38-abi3-macosx_11_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64' and python_version < '3.14'",
-    "vllm-metal @ https://github.com/vllm-project/vllm-metal/releases/download/v0.35.0/vllm_metal-0.35.0-cp313-cp313-macosx_15_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64' and python_version < '3.14'",
+    "vllm==0.35.0 ; sys_platform == 'darwin' and platform_machine == 'arm64' and python_version < '3.14'",
+    "vllm-metal==0.35.0 ; sys_platform == 'darwin' and platform_machine == 'arm64' and python_version < '3.14'",
 ]
 temporal = [
     "temporalio>=1.38.0",
@@ -60,6 +63,8 @@ members = ["harnesses/*"]
 
 [tool.uv.sources]
 ostro-coding = { workspace = true }
+vllm = { url = "https://github.com/vllm-project/vllm/releases/download/v0.35.0/vllm-0.35.0%2Bcpu-cp38-abi3-macosx_11_0_arm64.whl", marker = "sys_platform == 'darwin'" }
+vllm-metal = { url = "https://github.com/vllm-project/vllm-metal/releases/download/v0.35.0/vllm_metal-0.35.0-cp313-cp313-macosx_15_0_arm64.whl", marker = "sys_platform == 'darwin'" }
 
 [build-system]
 requires = ["uv_build>=0.14.0,<0.15.0"]

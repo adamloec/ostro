@@ -56,15 +56,31 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 
 ## Install
 
-Ostro needs Python 3.13 or later. It is not on PyPI yet, so install it from GitHub:
+Ostro needs Python 3.13 or later. Every change to `main` is released, once its tests pass.
 
 ```bash
-uv add "ostro @ git+https://github.com/adamloec/ostro"
-uv add "ostro[temporal] @ git+https://github.com/adamloec/ostro"        # durable runs
-uv add "ostro[opentelemetry] @ git+https://github.com/adamloec/ostro"   # tracing
-uv add "ostro[claude-code] @ git+https://github.com/adamloec/ostro"     # Claude Code
-uv add "ostro[acp] @ git+https://github.com/adamloec/ostro"             # serving other apps
-uv add "ostro[vllm] @ git+https://github.com/adamloec/ostro"            # models on this machine
+uv add ostro
+uv add "ostro[temporal]"        # durable runs
+uv add "ostro[opentelemetry]"   # tracing
+uv add "ostro[claude-code]"     # Claude Code
+uv add "ostro[acp]"             # serving other apps
+uv add "ostro[vllm]"            # models on this machine
+```
+
+vLLM for Macs is not on PyPI, so a project for one names it, and where it is, in its
+`pyproject.toml`:
+
+```toml
+[project]
+requires-python = ">=3.13,<3.14"
+dependencies = ["ostro[vllm]", "vllm", "vllm-metal"]
+
+[tool.uv]
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
+
+[tool.uv.sources]
+vllm = { url = "https://github.com/vllm-project/vllm/releases/download/v0.35.0/vllm-0.35.0%2Bcpu-cp38-abi3-macosx_11_0_arm64.whl" }
+vllm-metal = { url = "https://github.com/vllm-project/vllm-metal/releases/download/v0.35.0/vllm_metal-0.35.0-cp313-cp313-macosx_15_0_arm64.whl" }
 ```
 
 It depends only on `httpx2`, `pydantic` and `jsonschema`.
