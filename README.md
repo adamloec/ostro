@@ -421,7 +421,7 @@ A provider of your own subclasses one of two bases, and streams each reply from 
   with a loop of its own, as Claude Code is, returns a `BaseProgram` from `program`. The run and
   the program pass each other only messages, so plugins, approvals and budgets hold for it too.
 
-A conformance suite (`tests/providers/test_conformance.py`) runs every model API's provider through
+A conformance suite (`tests/providers/apis/test_conformance.py`) runs every model API's provider through
 the same recorded tests. A new one is ready when it passes them.
 
 ## Settings

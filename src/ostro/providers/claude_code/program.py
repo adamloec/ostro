@@ -42,7 +42,7 @@ from ostro.core.prompt import Prompt, ToolSpec
 from ostro.core.provider import ModelInfo
 from ostro.lib.exceptions import ACPError, OstroException, ProviderError
 from ostro.protocols.acp import ACPConnection, Toolset
-from ostro.providers.anthropic import Anthropic
+from ostro.providers.apis import Anthropic
 from ostro.providers.claude_code.builtin import BuiltIn
 
 if TYPE_CHECKING:

@@ -16,8 +16,8 @@ from typing import Any, ClassVar
 
 from pydantic import Field
 
+from ostro.core.account import BaseAccount, SignIn
 from ostro.lib.exceptions import SignInError
-from ostro.providers.account import BaseAccount, SignIn
 
 
 class ClaudeCodeAccount(BaseAccount):

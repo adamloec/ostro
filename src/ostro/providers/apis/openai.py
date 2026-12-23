@@ -24,8 +24,8 @@ from ostro.core.prompt import Prompt
 from ostro.core.provider import Capability, ModelInfo
 from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
-from ostro.providers.api import BaseAPI
-from ostro.providers.models import ModelTable
+from ostro.providers.apis.base import BaseAPI
+from ostro.providers.apis.models import ModelTable
 
 type OpenAIModel = Literal[
     "chat-latest",

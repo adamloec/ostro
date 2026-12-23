@@ -13,5 +13,5 @@ class ModelTable:
     @staticmethod
     def of(provider: str) -> dict[str, ModelInfo]:
         """Return what the table lists for each of ``provider``'s models, by id."""
-        listed = files("ostro.providers").joinpath("models.json").read_text()
+        listed = files("ostro.providers.apis").joinpath("models.json").read_text()
         return TypeAdapter(dict[str, dict[str, ModelInfo]]).validate_json(listed).get(provider, {})

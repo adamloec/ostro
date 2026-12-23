@@ -4,15 +4,20 @@ A model API's provider streams a prompt to it, and its reply back as chunks. Cla
 program with a loop, tools and sign-in of its own, and has its own package.
 """
 
+from ostro.core.account import BaseAccount, SignIn
 from ostro.core.program import BaseProgram
 from ostro.core.prompt import Effort, Prompt, Settings, ToolSpec
 from ostro.core.provider import BaseProvider, Capability, ModelInfo, Price
-from ostro.providers.account import BaseAccount, SignIn
-from ostro.providers.anthropic import Anthropic, AnthropicModel
-from ostro.providers.api import BaseAPI, Embeddings
+from ostro.providers.apis import (
+    Anthropic,
+    AnthropicModel,
+    BaseAPI,
+    Embeddings,
+    OpenAI,
+    OpenAIChat,
+    OpenAIModel,
+)
 from ostro.providers.claude_code import ClaudeCode, ClaudeCodeAccount
-from ostro.providers.openai import OpenAI, OpenAIModel
-from ostro.providers.openai_chat import OpenAIChat
 
 __all__ = [
     "Anthropic",

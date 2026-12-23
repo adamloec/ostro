@@ -110,15 +110,15 @@ def declare(path: Path, alias: str, models: list[str]) -> None:
 
 async def main() -> None:
     """Fetch the lists, prices and windows, and write them into the provider package."""
-    providers = Path(__file__).resolve().parents[1] / "src" / "ostro" / "providers"
+    apis = Path(__file__).resolve().parents[1] / "src" / "ostro" / "providers" / "apis"
     async with httpx2.AsyncClient(timeout=30) as client:
         listed = {
             "anthropic": await anthropic_models(client),
             "openai": await openai_models(client),
         }
         known = await openrouter_models(client)
-    declare(providers / "anthropic.py", "AnthropicModel", listed["anthropic"])
-    declare(providers / "openai.py", "OpenAIModel", listed["openai"])
+    declare(apis / "anthropic.py", "AnthropicModel", listed["anthropic"])
+    declare(apis / "openai.py", "OpenAIModel", listed["openai"])
     table = {
         vendor: {
             model: {
@@ -130,7 +130,7 @@ async def main() -> None:
         }
         for vendor, models in listed.items()
     }
-    (providers / "models.json").write_text(json.dumps(table, indent=2) + "\n")
+    (apis / "models.json").write_text(json.dumps(table, indent=2) + "\n")
 
 
 if __name__ == "__main__":

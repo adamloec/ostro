@@ -17,7 +17,7 @@ from ostro.core.messages import Chunk, ToolCall, ToolResult
 from ostro.core.prompt import Prompt
 from ostro.core.provider import Capability, Price
 from ostro.lib.exceptions import ProviderError
-from ostro.providers.anthropic import Anthropic
+from ostro.providers.apis import Anthropic
 from ostro.providers.claude_code.account import ClaudeCodeAccount
 
 if TYPE_CHECKING:

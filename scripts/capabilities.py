@@ -3,7 +3,7 @@
     uv run scripts/capabilities.py
 
 Each provider lists its own capabilities, as they hold with the reference model its docstring
-names, and tests/providers/test_conformance.py checks every one against the real API. A blank
+names, and tests/providers/apis/test_conformance.py checks every one against the real API. A blank
 cell is a setting the provider leaves out, and Ostro's fallback covers where there is one.
 """
 
