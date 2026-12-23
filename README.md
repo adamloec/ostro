@@ -60,6 +60,7 @@ Ostro needs Python 3.14 or later. It is not on PyPI yet, so install it from GitH
 uv add "ostro @ git+https://github.com/adamloec/ostro"
 uv add "ostro[temporal] @ git+https://github.com/adamloec/ostro"        # durable runs
 uv add "ostro[opentelemetry] @ git+https://github.com/adamloec/ostro"   # tracing
+uv add "ostro[claude-code] @ git+https://github.com/adamloec/ostro"     # Claude Code
 ```
 
 It depends only on `httpx2`, `pydantic` and `jsonschema`.
@@ -655,8 +656,40 @@ approvals.mode = ApprovalMode.READ
 
 ## Claude Code
 
-Ostro is getting agents that run on their own programs, with Claude Code first. So far it has the
-account Claude Code runs on: a Claude plan, or an API key.
+With the `claude-code` extra, `ClaudeCode` is an agent whose replies and built-in tools are Claude
+Code's, on your Claude plan or an API key. It needs
+[Claude Code](https://code.claude.com/docs/en/setup) installed.
+
+```python
+from ostro.agents import ClaudeCode
+
+agent = ClaudeCode(root="my-project", tools=[look_up_order])
+async with Kernel() as kernel:
+    await kernel.load(Approvals(mode=ApprovalMode.ASK, review=review))
+    run = await agent.run("Why does checkout fail?", kernel=kernel)
+```
+
+It is used like any other agent: tools, MCP servers, skills, `output`, `stream`, `stop`, limits and
+plugins. `instructions` add to Claude Code's own system prompt.
+
+- **Every tool call goes through `RunTool`,** Claude Code's own included: `Read`, `Glob`, `Grep`,
+  `Write`, `Edit`, `Bash`, `WebFetch` and `WebSearch`. A call a plugin refuses never runs, and the
+  model reads a result as the plugins left it. When Claude Code cannot take a changed result, as
+  for a command that failed, the run fails before the model reads it.
+- **Budgets, `max_turns` and the ledger are checked between replies:** Claude Code waits for the
+  run before it asks its model again. On a plan, a reply costs nothing.
+- **What is not counted:** the requests Claude Code makes by itself, to sum up a long conversation
+  or read a web page for `WebFetch`, and one it may start as a cut-off reply ends the run.
+- **`root`** is the folder it works in. The tools that only read are kept to it. An approved write
+  or shell command is not.
+- **Your own Claude Code setup is not loaded:** settings, hooks, plugins, memory, MCP servers and
+  `CLAUDE.md`. They would run where the kernel's plugins do not see them.
+- **Settings are fixed when a run starts,** so a plugin that changes them between replies, such as
+  `AdaptiveEffort` or `ToolSearch`, fails the run.
+- **Not there yet:** history, sessions, durable runs and Claude Code's subagents. `ClaudeCode`
+  refuses a run with any of the first three.
+
+### Its account
 
 ```python
 from ostro.agents import ClaudeCodeAccount
@@ -666,9 +699,9 @@ account = ClaudeCodeAccount(api_key=...)   # or each request billed to a key
 
 if not (await account.status()).signed_in:
     await account.sign_in()                # opens Anthropic's own sign-in
-```
 
-It needs [Claude Code](https://code.claude.com/docs/en/setup) installed.
+agent = ClaudeCode(account=account)
+```
 
 - **Ostro never sees a token.** Claude Code signs the person in and keeps the sign-in. For a machine
   with no browser, make a year-long token with `claude setup-token` and set it as
@@ -676,6 +709,10 @@ It needs [Claude Code](https://code.claude.com/docs/en/setup) installed.
 - **Only the account you chose is billed.** Claude Code prefers an `ANTHROPIC_API_KEY` in the
   environment to a plan, so one meant for something else would be billed. Ostro blanks it, and
   every other credential that comes before the account's.
+- **A shell command can read an API key,** since Claude Code passes its variables on. It does not
+  pass on the year-long token, but on Linux a command can still find it in `/proc`. To hide both,
+  set [`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`](https://code.claude.com/docs/en/env-vars), which on
+  Linux needs `bubblewrap`.
 - **`status()`** gives `signed_in`, the `method` Claude Code would use, and `expires_at` when it is
   known. It does not try the credential, so a revoked one shows as signed in until a run fails.
 - **`sign_in()`** waits for the person, and cancelling it gives up. Use it again to renew a sign-in
@@ -1026,6 +1063,7 @@ Each example runs on its own, with the API key it names in the environment:
 | [`11_durable.py`](examples/11_durable.py) | A durable run on Temporal |
 | [`12_tracing.py`](examples/12_tracing.py) | Runs, replies and tool calls as OpenTelemetry spans |
 | [`13_coding.py`](examples/13_coding.py) | The coding harness fixing a failing test |
+| [`14_claude_code.py`](examples/14_claude_code.py) | Claude Code fixing one on your Claude plan, asking before each change |
 
 ```bash
 ANTHROPIC_API_KEY=... uv run examples/01_hello.py

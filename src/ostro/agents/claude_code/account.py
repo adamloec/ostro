@@ -64,7 +64,8 @@ class ClaudeCodeAccount(BaseAccount):
         repr=False,
         exclude=True,
         description="An Anthropic API key to bill each request to. None uses the Claude plan "
-        "Claude Code is signed in to. It never shows in repr or a dump.",
+        "Claude Code is signed in to. It never shows in repr or a dump, but a shell command "
+        "Claude Code runs can read it.",
     )
     command: str = Field(default="claude", description="The Claude Code program.")
     timeout_seconds: float = Field(
