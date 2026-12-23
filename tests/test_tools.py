@@ -1,15 +1,18 @@
 import asyncio
+import gc
 import threading
 import time
+import weakref
 from dataclasses import replace
 from datetime import date
 from typing import Annotated
 
+import pytest
 from pydantic import BaseModel, Field
 
 from ostro import Agent, Result, Run, tool
 from ostro.messages import Text, ToolCall, ToolResult
-from ostro.testing import Scripted
+from ostro.testing import Scripted, answering, calling
 from ostro.tools import ListTools, RunTool
 
 
@@ -137,6 +140,73 @@ async def test_a_tool_takes_the_runs_deps_which_the_model_never_sees():
     assert result == ToolResult(call_id="1", content=[Text(text="Hello, Ada")])
     assert list(greet.spec.parameters["properties"]) == ["greeting"]
     assert greet.takes_deps and not echo.takes_deps
+
+
+class Shop:
+    def __init__(self, customer: str) -> None:
+        self.customer = customer
+
+    @tool(reads_only=True)
+    async def status(self, order: str) -> str:
+        """Get an order's status."""
+        return f"{self.customer}'s order {order} is on its way"
+
+    @tool
+    def refund(self, order: str) -> str:
+        """Refund an order."""
+        ran = "the loop" if threading.current_thread() is threading.main_thread() else "a thread"
+        return f"{self.customer}'s order {order} is refunded from {ran}"
+
+
+async def test_a_method_is_a_tool_of_each_object_which_the_model_never_sees():
+    call = ToolCall(id="1", name="status", arguments='{"order": "42"}')
+    ada, bob = Shop("Ada"), Shop("Bob")
+
+    results = await asyncio.gather(ada.status.run(call), bob.status.run(call))
+
+    texts = [result.content[0].text for result in results]
+    assert texts == ["Ada's order 42 is on its way", "Bob's order 42 is on its way"]
+    assert ada.status.spec.name == "status" and ada.status.spec.reads_only
+    assert list(ada.status.spec.parameters["properties"]) == ["order"]
+    assert ada.status.parameters is bob.status.parameters
+
+
+async def test_a_plain_method_runs_in_a_thread():
+    call = ToolCall(id="1", name="refund", arguments='{"order": "42"}')
+
+    result = await Shop("Ada").refund.run(call)
+
+    assert result.content == [Text(text="Ada's order 42 is refunded from a thread")]
+
+
+async def test_an_agent_runs_a_method_on_the_object_it_was_given():
+    asked = calling(ToolCall(id="1", name="status", arguments='{"order": "42"}'))
+    provider = Scripted(replies=[asked, answering("It is on its way.")])
+
+    await Agent(provider=provider, tools=[Shop("Ada").status]).run("Where is order 42?")
+
+    [result] = provider.prompts[1].messages[-1].parts
+    assert result.content == [Text(text="Ada's order 42 is on its way")]
+
+
+async def test_a_method_without_its_object_is_refused_before_the_model_is_asked():
+    provider = Scripted(replies=[answering("Hi.")])
+
+    with pytest.raises(TypeError, match="status is a method"):
+        await Agent(provider=provider, tools=[Shop.status]).run("Where is order 42?")
+
+    assert provider.prompts == []
+
+
+def test_an_object_is_let_go_once_its_tools_are():
+    shop = Shop("Ada")
+    kept = weakref.ref(shop)
+    assert shop.status.spec.name == "status"
+
+    del shop
+    gc.collect()
+
+    assert kept() is None
 
 
 async def test_invalid_arguments_come_back_as_an_error_the_model_can_read():

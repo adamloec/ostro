@@ -201,6 +201,23 @@ run = await agent.run("Where is order 42?", deps=Shop(...))
 
 - **`deps`:** a parameter named `deps` receives what the run was given, such as a database or the
   signed-in user. It is not shown to the model.
+- **Methods:** `@tool` on a method makes a tool of each object, which holds what the tool needs.
+  Nothing is passed to the run. Make the object and its agent for each request: the schema is made
+  once, with the class.
+
+  ```python
+  class Shop:
+      def __init__(self, database: Database, customer: str) -> None:
+          self.database, self.customer = database, customer
+
+      @tool
+      async def order_status(self, order: str) -> str:
+          """Get an order's status."""
+          return await self.database.status(order, self.customer)
+
+  agent = Agent(provider=provider, tools=[Shop(database, "ada").order_status])
+  ```
+
 - **Errors:** an error a tool raises goes back to the model as `TypeName: message`, so it can fix
   its call. In measured runs on GPT-5.4 nano, this wording got far more calls fixed than a JSON
   error object.

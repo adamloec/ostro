@@ -12,7 +12,7 @@ import json
 import sys
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache, partial
 from typing import TYPE_CHECKING, Any, overload
 
@@ -73,6 +73,11 @@ class Tool:
             place of its agent's ``result_chars``. None takes the agent's.
         runs_alone: Whether each of its calls waits for those before it in the reply to finish,
             and holds up those after it, as one that changes what others read must.
+        takes_self: Whether ``function`` is a method still without its object, as on the class.
+            Read from an object, as ``shop.order_status``, the tool holds that object.
+
+    Raises:
+        TypeError: Its ``spec`` was asked for while it is a method without its object.
     """
 
     name: str
@@ -85,10 +90,23 @@ class Tool:
     orchestrates: bool = False
     result_chars: int | None = None
     runs_alone: bool = False
+    takes_self: bool = False
+
+    def __get__(self, instance: object | None, owner: type | None = None) -> Tool:
+        """Return the tool holding the object it is read from, when it is a method.
+
+        The tool of every object shares the parameters made once with the class, so a new
+        object for each run costs next to nothing.
+        """
+        if instance is None or not self.takes_self:
+            return self
+        return replace(self, function=partial(self.function, instance), takes_self=False)
 
     @cached_property
     def spec(self) -> ToolSpec:
         """The tool as a model sees it, with its marks, made once."""
+        if self.takes_self:
+            raise TypeError(f"{self.name} is a method: give the tool of an object, not its class's")
         parameters = self.parameters
         schema = parameters if isinstance(parameters, dict) else PromptSchema.of(parameters)
         return ToolSpec(
@@ -122,7 +140,7 @@ class Tool:
                 ... if parameter.default is parameter.empty else parameter.default,
             )
             for name, parameter in signature.items()
-            if name != "deps"
+            if name not in ("self", "deps")
         }
         parameters = create_model(
             function.__name__, __config__=ConfigDict(extra="forbid"), **fields,
@@ -144,6 +162,7 @@ class Tool:
             orchestrates,
             result_chars,
             runs_alone,
+            "self" in signature,
         )
 
     def arguments(self, raw: str) -> dict[str, Any]:
@@ -230,6 +249,9 @@ def tool(
     parameters are the tool's arguments, validated by their annotations, with their defaults. To
     describe one, annotate it as ``Annotated[str, Field(description=...)]``. A parameter named
     ``deps`` is not an argument: it receives the dependencies the run was given.
+
+    A method becomes a tool of each object of its class, which holds what the tool needs, such
+    as a database and the signed-in user: ``tools=[Shop(database, user).order_status]``.
 
     It returns text for the model to read, text and files, or a ``Result``, which holds data for
     the application besides.
