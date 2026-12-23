@@ -1,4 +1,4 @@
-"""A Claude Code run in a workflow, and the worker that holds it, a process a test can kill."""
+"""A coding run in a workflow, and the worker that holds it, a process a test can kill."""
 
 import asyncio
 import os
@@ -14,10 +14,13 @@ from temporalio.worker import Worker
 
 with workflow.unsafe.imports_passed_through():
     from ostro import Agent, BasePlugin, Kernel, Run, RunTool, Text, ToolResult, tool
+    from ostro.plugins.durability import GitProject
     from ostro.plugins.durability.temporal import OstroPlugin, Temporal
     from ostro.plugins.tools import ApprovalMode, Approvals
-    from ostro.providers import ClaudeCode, ClaudeCodeAccount
+    from ostro.plugins.workspaces import LocalWorkspace
+    from ostro.providers import Anthropic, ClaudeCode, ClaudeCodeAccount
     from ostro.storage import FileStore, MemoryStore
+    from ostro_coding import Coding
 
 
 @tool
@@ -38,6 +41,8 @@ class Task:
         breaks_on: A command whose call breaks a plugin.
         token_budget: The agent's.
         hand_off: Whether to continue as new after the first reply.
+        project: The name the project's files are kept under, if they are.
+        api: Whether the agent asks the API itself, with the coding harness, and not Claude Code.
     """
 
     prompt: str | None
@@ -47,6 +52,8 @@ class Task:
     breaks_on: str | None = None
     token_budget: int | None = None
     hand_off: bool = False
+    project: str | None = None
+    api: bool = False
 
 
 class Watching(BasePlugin):
@@ -68,7 +75,7 @@ class Watching(BasePlugin):
 
 @workflow.defn
 class CodingFlow:
-    """Runs an agent powered by Claude Code, durably."""
+    """Runs a coding agent, durably."""
 
     def __init__(self) -> None:
         self.asked: list[str] = []
@@ -101,12 +108,16 @@ class CodingFlow:
                 workflow.continue_as_new(replace(task, prompt=None, hand_off=False))
 
         agent = Agent(
-            name="coder", provider=ClaudeCode(model="claude-opus-5-5"), tools=[look_up],
+            name="api" if task.api else "coder",
+            provider=(Anthropic if task.api else ClaudeCode)(model="claude-opus-5-5", api_key=""),
+            tools=[look_up],
             store=MemoryStore(), token_budget=task.token_budget,
         )
         async with Kernel() as kernel:
             handing_off = onward if task.hand_off else None
-            await kernel.load(Temporal(heartbeat_seconds=3, continue_as_new=handing_off))
+            await kernel.load(Temporal(
+                heartbeat_seconds=3, continue_as_new=handing_off, project=task.project,
+            ))
             await kernel.load(Watching(task=task))
             if task.review:
                 await kernel.load(Approvals(mode=ApprovalMode.ASK, review=self.review))
@@ -127,13 +138,29 @@ class CodingFlow:
 
 def on_worker(name: str, given: Any) -> Agent:
     """Return the agent as a worker has it, from what the test set for its process."""
+    store = FileStore(directory=Path(os.environ["SESSIONS"]))
+    if name == "api":
+        asking = Anthropic(
+            model="claude-opus-5-5", api_key="sk-mine", base_url=os.environ["ANTHROPIC_BASE_URL"],
+        )
+        return Agent(name=name, provider=asking, tools=[look_up], store=store)
     account = ClaudeCodeAccount(command=os.environ["PROGRAM"], api_key="sk-mine")
     provider = ClaudeCode(
         model="claude-opus-5-5", root=Path(os.environ["ROOT"]), account=account,
         adapter=os.environ["ADAPTER"],
     )
-    store = FileStore(directory=Path(os.environ["SESSIONS"]))
     return Agent(name=name, provider=provider, tools=[look_up], store=store)
+
+
+def harness(name: str, given: Any) -> list[BasePlugin]:
+    """Return what an agent that asks the API itself works with."""
+    root = Path(os.environ["ROOT"])
+    return [LocalWorkspace(root=root), Coding()] if name == "api" else []
+
+
+def project(given: Any) -> GitProject:
+    """Return the project, where this process's worker has it."""
+    return GitProject(root=Path(os.environ["ROOT"]), url=os.environ.get("REMOTE"))
 
 
 async def work(address: str, queue: str) -> None:
@@ -142,7 +169,8 @@ async def work(address: str, queue: str) -> None:
     It caches no workflow: Temporal's test server never takes one back from a worker that died.
     Each step of the workflow therefore replays all before it.
     """
-    client = await Client.connect(address, plugins=[OstroPlugin(agent=on_worker)])
+    plugin = OstroPlugin(agent=on_worker, plugins=harness, project=project)
+    client = await Client.connect(address, plugins=[plugin])
     async with Worker(
         client, task_queue=queue, workflows=[CodingFlow], max_cached_workflows=0,
     ):

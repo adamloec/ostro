@@ -36,7 +36,7 @@ from typing import Any, ClassVar, Self
 
 import jsonschema
 import referencing
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, PrivateAttr, TypeAdapter
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy
 from temporalio.contrib.pydantic import PydanticPayloadConverter
@@ -64,7 +64,8 @@ from ostro.core.prompt import Prompt, ToolSpec
 from ostro.core.run import Run
 from ostro.core.store import BaseStore
 from ostro.core.tools import Tool
-from ostro.lib.exceptions import ConflictError, LimitError, ProviderError
+from ostro.lib.exceptions import ConflictError, GitError, LimitError, ProviderError
+from ostro.plugins.durability.git import GitProject
 
 
 class Step(BaseModel):
@@ -161,6 +162,15 @@ class KeepStep(Step):
     at: int = Field(description="The place in the session the first of them goes.")
 
 
+class HostStep(Step):
+    """What a host activity is given: the queue to take steps from, and the project to hold."""
+
+    queue: str = Field(description="The task queue of the steps the worker is to take.")
+    project: str | None = Field(
+        default=None, description="The name the project's files are kept under, if it holds one.",
+    )
+
+
 class HostedProgram(BaseProgram):
     """Stands in a workflow for its run's program, which one worker holds for as long as it goes.
 
@@ -170,34 +180,22 @@ class HostedProgram(BaseProgram):
     were lost with it are tried again there, by a program that goes on from the conversation.
 
     A call the program makes outside its reply comes as a signal named after the queue.
-
-    Attributes:
-        lasting: How long the host, and a call it holds, may take: as long as the run goes. Its
-            heartbeat says when it is lost, and the program limits its own tools.
     """
 
-    lasting: ClassVar[timedelta] = timedelta(days=3650)
-
-    def __init__(self, run: Run[Any], own: BaseProgram, heartbeat: timedelta) -> None:
+    def __init__(self, run: Run[Any], own: BaseProgram, engine: Temporal) -> None:
         """Have a worker host the run's program.
 
         Args:
             run: The run it answers.
             own: The program as the workflow's own agent has it, never started, for its tools.
-            heartbeat: How long the host may go without word before it counts as lost.
+            engine: What makes the run durable.
         """
-        self.run, self.own = run, own
+        self.run, self.own, self.engine = run, own, engine
         self.queue = f"ostro-{workflow.uuid4()}"
         self.performing: set[asyncio.Task[None]] = set()
         self.failed: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         workflow.set_signal_handler(self.queue, self.called)
-        self.host = workflow.start_activity_method(
-            OstroPlugin.host,
-            self.queue,
-            start_to_close_timeout=self.lasting,
-            heartbeat_timeout=heartbeat,
-            retry_policy=RetryPolicy(backoff_coefficient=1),
-        )
+        self.host = engine.hosting(run, self.queue)
 
     async def step[S, R](
         self, method: Callable[[OstroPlugin, S], Awaitable[R]], given: S, **options: Any,
@@ -207,17 +205,9 @@ class HostedProgram(BaseProgram):
         Raises:
             Exception: What failed that call, as it fails the run.
         """
-        options["task_queue"] = self.queue
-        step = asyncio.create_task(workflow.execute_activity_method(method, given, **options))
-        try:
-            await workflow.wait([step, self.failed], return_when=asyncio.FIRST_COMPLETED)
-        except asyncio.CancelledError:
-            step.cancel()
-            return await step
-        if not step.done():
-            step.cancel()
-            return self.failed.result()
-        return step.result()
+        return await self.engine.step(
+            method, given, queue=self.queue, failing=[self.failed], **options,
+        )
 
     def called(self, call: ToolCall) -> None:
         """Have the run perform a call the program made outside its reply."""
@@ -272,9 +262,18 @@ class Temporal(BaseDurability):
 
     When the provider runs a program, such as Claude Code, one worker holds it until the run
     ends, and its replies and the calls to its own tools run there: see ``HostedProgram``.
+
+    With a ``project``, one worker takes every step of a run, so all of them, its helpers' too, work
+    on the same files. When it is lost, another sets the project up as it was last kept, and goes
+    on.
+
+    Attributes:
+        lasting: How long a host, and a call it holds, may take: as long as the run goes. Its
+            heartbeat says when it is lost, and a program limits its own tools.
     """
 
     provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
+    lasting: ClassVar[timedelta] = timedelta(days=3650)
 
     given: Any = Field(
         default=None,
@@ -282,6 +281,13 @@ class Temporal(BaseDurability):
         "the user or the repository: anything JSON can hold, pydantic models and dataclasses "
         "among it. Each step carries it to the functions ``OstroPlugin`` was given. It joins "
         "the workflow's history, so it holds no secret.",
+    )
+    project: str | None = Field(
+        default=None,
+        description="The name the files of a run's project are kept under, such as its session's: "
+        "a run given the name of an earlier one goes on with its files. The project itself is "
+        "what ``OstroPlugin(project=...)`` returns on the worker. One run at a time works in it, "
+        "with the agents among its tools. None keeps no files.",
     )
     reply_seconds: float = Field(default=600, description="How long one reply may take.")
     tool_seconds: float = Field(default=300, description="How long one tool call may take.")
@@ -303,6 +309,72 @@ class Temporal(BaseDurability):
         "run goes on from the run's session with no prompt, so a run needs a session to set it.",
     )
 
+    _host: workflow.ActivityHandle[None] | None = PrivateAttr(default=None)
+    _queue: str | None = PrivateAttr(default=None)
+
+    def hosting(
+        self, run: Run[Any], queue: str, project: str | None = None,
+    ) -> workflow.ActivityHandle[None]:
+        """Have a worker take the steps on ``queue``, until the activity returned is cancelled.
+
+        It is the worker that holds the run's project, when one does.
+        """
+        step = HostStep(
+            agents=[agent.name for agent in run.agents],
+            given=self.given,
+            queue=queue,
+            project=project,
+        )
+        return workflow.start_activity_method(
+            OstroPlugin.host,
+            step,
+            task_queue=self._queue,
+            start_to_close_timeout=self.lasting,
+            heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
+            retry_policy=RetryPolicy(backoff_coefficient=1),
+            cancellation_type=(
+                workflow.ActivityCancellationType.TRY_CANCEL if project is None
+                else workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED
+            ),
+        )
+
+    async def step[S, R](
+        self,
+        method: Callable[[OstroPlugin, S], Awaitable[R]],
+        given: S,
+        *,
+        queue: str | None = None,
+        failing: Sequence[asyncio.Future[Any]] = (),
+        **options: Any,
+    ) -> R:
+        """Run an activity on ``queue``, or where the run's project is, or on any worker.
+
+        Raises:
+            Exception: What the activity raised, or one of ``failing``, or what kept a worker from
+                setting the project up.
+        """
+        watched = [*failing, *([self._host] if self._host is not None else [])]
+        options.setdefault("retry_policy", RetryPolicy(maximum_attempts=self.attempts))
+        doing = asyncio.create_task(workflow.execute_activity_method(
+            method, given, task_queue=queue or self._queue, **options,
+        ))
+        try:
+            await workflow.wait([doing, *watched], return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:
+            doing.cancel()
+            return await doing
+        if not doing.done():
+            doing.cancel()
+            return next(one for one in watched if one.done()).result()
+        return doing.result()
+
+    async def release(self) -> None:
+        """End the host of the run's project."""
+        host, self._host, self._queue = self._host, None, None
+        if host is not None:
+            host.cancel()
+            await asyncio.gather(host, return_exceptions=True)
+
     async def reply(self, event: StreamReply) -> Message:
         """Ask for the reply in an ``ostro.reply`` activity.
 
@@ -316,12 +388,11 @@ class Temporal(BaseDurability):
         program = event.run.program
         hosted = isinstance(program, HostedProgram)
         with Temporal.cancelling():
-            reply = await (program.step if hosted else workflow.execute_activity_method)(
+            reply = await (program.step if hosted else self.step)(
                 OstroPlugin.reply,
                 ReplyStep.asking(event, self.given),
                 start_to_close_timeout=timedelta(seconds=self.reply_seconds),
                 heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
-                retry_policy=RetryPolicy(maximum_attempts=self.attempts),
                 cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
             )
         if reply.stop is StopReason.STOPPED and not event.run.stopped:
@@ -361,21 +432,19 @@ class Temporal(BaseDurability):
                 return await program.step(
                     OstroPlugin.use,
                     step,
-                    start_to_close_timeout=program.lasting,
+                    start_to_close_timeout=self.lasting,
                     heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
-                    retry_policy=RetryPolicy(maximum_attempts=self.attempts),
                 )
-            return await workflow.execute_activity_method(
+            return await self.step(
                 OstroPlugin.tool,
                 step,
                 start_to_close_timeout=timedelta(seconds=self.tool_seconds),
                 heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
-                retry_policy=RetryPolicy(maximum_attempts=self.attempts),
             )
 
     async def offer(self, run: Run[Any]) -> Offer:
         """List what a worker offers the run, with its session, in an ``ostro.offer`` activity."""
-        return await workflow.execute_activity_method(
+        return await self.step(
             OstroPlugin.offer,
             OfferStep(
                 agents=[agent.name for agent in run.agents],
@@ -383,7 +452,6 @@ class Temporal(BaseDurability):
                 session=run.session,
             ),
             start_to_close_timeout=timedelta(seconds=self.tool_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
 
     async def append(self, event: KeepMessages) -> None:
@@ -396,17 +464,29 @@ class Temporal(BaseDurability):
             messages=event.messages,
             at=event.at,
         )
-        await workflow.execute_activity_method(
+        await self.step(
             OstroPlugin.append,
             step,
             start_to_close_timeout=timedelta(seconds=self.tool_seconds),
-            retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
 
     def program(self, run: Run[Any]) -> BaseProgram | None:
-        """Return what stands for the run's program, which a worker holds, if it has one."""
+        """Return what stands for the run's program, which a worker holds, if it has one.
+
+        A worker is first had to hold the run's project, unless its caller's does.
+
+        Raises:
+            ValueError: Another run works in the project.
+        """
+        if self.project is not None and run.caller is None:
+            if self._host is not None:
+                raise ValueError(f"A run already works in the project {self.project}")
+            queue = f"ostro-{workflow.uuid4()}"
+            self._host = self.hosting(run, queue, self.project)
+            self._queue = queue
+            run.servers.push_async_callback(self.release)
         own = run.agent.provider.program(run.perform)
-        return own and HostedProgram(run, own, timedelta(seconds=self.heartbeat_seconds))
+        return own and HostedProgram(run, own, self)
 
     async def hand_off(self, run: Run[Any]) -> None:
         """Call ``continue_as_new`` with the run, when set.
@@ -446,8 +526,8 @@ class OstroPlugin(SimplePlugin):
     the step ends. A step can run on any worker, so such a plugin keeps nothing between steps,
     and what the workflow gave says where what it acts on lives.
 
-    A worker that hosts a run's program holds it until the run ends, which takes one of the
-    places the worker has for activities.
+    A worker that hosts a run's program or its project holds it until the run ends, which takes one
+    of the places the worker has for activities.
     """
 
     def __init__(
@@ -456,6 +536,7 @@ class OstroPlugin(SimplePlugin):
         agent: Callable[[str, Any], Agent[Any] | Awaitable[Agent[Any]]],
         plugins: Callable[[str, Any], Sequence[BasePlugin] | Awaitable[Sequence[BasePlugin]]]
         | None = None,
+        project: Callable[[Any], GitProject] | None = None,
         given_type: Any = None,
         publish: Callable[[Chunk | ToolCall | ToolResult | ContextRead, Any], Awaitable[None]]
         | None = None,
@@ -471,6 +552,9 @@ class OstroPlugin(SimplePlugin):
                 what the workflow gave: new ones each time, since a plugin loads into one
                 kernel. Their tools, skills and instructions join what the run offers. None
                 loads none.
+            project: Returns the project a run works in on this worker, from what the workflow
+                gave, for a workflow whose ``Temporal`` names a ``project``. The agent and the
+                plugins work in the same folder.
             given_type: The type what the workflow gave validates as on the worker. None leaves
                 it as it arrives, decoded from JSON.
             publish: Called with what a run shows live, and what the workflow gave: a
@@ -482,6 +566,8 @@ class OstroPlugin(SimplePlugin):
         self._plugins = plugins
         self._given = TypeAdapter(given_type) if given_type is not None else None
         self._publish = publish
+        self._project = project
+        self._projects: dict[str, GitProject] = {}
         self._programs: dict[str, BaseProgram] = {}
         super().__init__(
             "ostro",
@@ -525,6 +611,10 @@ class OstroPlugin(SimplePlugin):
             ),
         )
 
+    def typed(self, given: Any) -> Any:
+        """Return what the workflow gave as ``given_type``, when there is one."""
+        return self._given.validate_python(given) if self._given is not None else given
+
     async def found(self, step: Step) -> tuple[Agent[Any], Any]:
         """Return the agent ``step`` is for, and what the workflow gave, typed.
 
@@ -534,8 +624,7 @@ class OstroPlugin(SimplePlugin):
             ApplicationError: The other agent has none of that name on this worker. It is not
                 tried again.
         """
-        given = step.given
-        typed = self._given.validate_python(given) if self._given is not None else given
+        typed = self.typed(step.given)
         made = self._agent(step.agents[0], typed)
         agent = await made if inspect.isawaitable(made) else made
         for name in step.agents[1:]:
@@ -567,8 +656,8 @@ class OstroPlugin(SimplePlugin):
 
         Raises:
             ApplicationError: The provider refused a request as it stands, a ledger refused it,
-                or another run wrote to the session. Its type is the refusal's name, and Temporal
-                does not try the step again.
+                another run wrote to the session, or git failed. Its type is the refusal's name,
+                and Temporal does not try the step again.
         """
 
         async def beat() -> None:
@@ -579,7 +668,7 @@ class OstroPlugin(SimplePlugin):
         beats = asyncio.create_task(beat())
         try:
             yield
-        except (ConflictError, LimitError, ProviderError) as error:
+        except (ConflictError, GitError, LimitError, ProviderError) as error:
             if isinstance(error, ProviderError) and error.retryable:
                 raise
             raise ApplicationError(
@@ -713,7 +802,9 @@ class OstroPlugin(SimplePlugin):
                     f"{agent.name} has no tool named {step.call.name} on this worker",
                     non_retryable=True,
                 )
-            return await self.published(agent, tools[step.call.name], step, given)
+            tool = tools[step.call.name]
+            async with self.keeping(tool, again=True):
+                return await self.published(agent, tool, step, given)
 
     async def published(
         self, agent: Agent[Any], tool: Tool, step: ToolStep, given: Any,
@@ -728,15 +819,67 @@ class OstroPlugin(SimplePlugin):
         return result
 
     @activity.defn(name="ostro.host")
-    async def host(self, queue: str) -> None:
-        """Take the steps on ``queue`` until the run ends, and hold the program they are for."""
+    async def host(self, step: HostStep) -> None:
+        """Take the steps on the queue until the run ends, and hold what they are for.
+
+        That is a program, or the run's project, first set up as it was last kept, and kept once
+        more when the run ends.
+
+        Raises:
+            ApplicationError: The project could not be set up. It is not tried again.
+        """
+        queue = step.queue
         async with OstroPlugin.working():
+            project = self._projects.get(activity.info().task_queue)
+            if step.project is not None:
+                if self._project is None:
+                    raise ApplicationError(
+                        "The OstroPlugin on this worker has no project", non_retryable=True,
+                    )
+                project = self._project(self.typed(step.given))
+                await project.open(step.project)
+            if project is not None:
+                self._projects[queue] = project
             try:
                 async with Worker(activity.client(), task_queue=queue):
                     await asyncio.Event().wait()
             finally:
+                self._projects.pop(queue, None)
                 if (program := self._programs.pop(queue, None)) is not None:
                     await program.close()
+                why = activity.cancellation_details()
+                if step.project is not None and why is not None and why.cancel_requested:
+                    await self.keep(project, "")
+
+    async def keep(self, project: GitProject, step: str) -> None:
+        """Keep the project as ``step`` left it.
+
+        A checkpoint that cannot be pushed is logged, and the next one holds its changes too.
+        """
+        try:
+            await project.save(step)
+        except GitError as error:
+            activity.logger.warning("A run's project was not kept: %s", error)
+
+    @asynccontextmanager
+    async def keeping(self, tool: Tool, *, again: bool) -> AsyncGenerator[None]:
+        """Keep the run's project once a call to ``tool`` is done, unless it only reads.
+
+        Args:
+            tool: The tool.
+            again: Whether a call that is tried again is run again, so what it changed the first
+                time is taken back.
+        """
+        info = activity.info()
+        project = self._projects.get(info.task_queue)
+        if project is None or tool.reads_only:
+            yield
+            return
+        step = f"{info.workflow_run_id}/{info.activity_id}"
+        if again and info.attempt > 1:
+            await project.undo(step)
+        yield
+        await self.keep(project, step)
 
     async def program(self, agent: Agent[Any], *, afresh: bool = False) -> BaseProgram | None:
         """Return the program the step's queue is for, or None when an API answers ``agent``.
@@ -766,7 +909,8 @@ class OstroPlugin(SimplePlugin):
         async with OstroPlugin.working():
             program = await self.program(agent)
             assert program is not None and (tool := program.tool(step.call.name)) is not None
-            return await self.published(agent, tool, step, given)
+            async with self.keeping(tool, again=False):
+                return await self.published(agent, tool, step, given)
 
     @activity.defn(name="ostro.settle")
     async def settle(self, result: ToolResult) -> None:

@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import uuid
+from pathlib import Path
 
 import pytest
 from temporalio.client import WorkflowFailureError
@@ -16,6 +17,7 @@ from temporalio.worker import Replayer
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.testing import answering, calling
 from tests.plugins.durability.coding import CodingFlow, Task, on_worker
+from tests.plugins.durability.test_git import git, remote  # noqa: F401
 from tests.providers.claude_code.conftest import (  # noqa: F401
     adapter,
     anthropic,
@@ -61,13 +63,17 @@ class World:
         self.machines: list[Machine] = []
         self.flow = None
 
-    async def machine(self, home: str | None = None) -> Machine:
-        """Start a machine. It has none of another's Claude Code files unless it shares ``home``."""
+    async def machine(self, home: str | None = None, root: Path | None = None) -> Machine:
+        """Start a machine. It has none of another's Claude Code files unless it shares ``home``.
+
+        Its project is in ``root``, or in the folder every machine shares.
+        """
         config = self.folder / (home or f"home-{len(self.machines)}")
         process = await asyncio.create_subprocess_exec(
             sys.executable, "-m", "tests.plugins.durability.coding",
             self.client.service_client.config.target_host, self.queue,
-            env={**os.environ, "CLAUDE_CONFIG_DIR": str(config)}, stdout=subprocess.PIPE,
+            env={**os.environ, "CLAUDE_CONFIG_DIR": str(config), "ROOT": str(root or self.root)},
+            stdout=subprocess.PIPE,
         )
         self.machines.append(Machine(process))
         assert await asyncio.wait_for(process.stdout.readline(), 20) == b"ready\n"
@@ -331,3 +337,70 @@ async def test_a_reply_the_api_could_not_give_is_asked_for_again(
     assert done["output"] == "Done." and len(anthropic.requests) == 3
     assert (world.root / "count").read_text() == "x\n"
     assert "echo x >> count" in json.dumps(anthropic.requests[2]["messages"])
+
+
+@pytest.mark.parametrize("api", [True, False])
+async def test_a_machine_dies_and_another_goes_on_with_the_projects_files(
+    world, anthropic, calls, remote, monkeypatch, api,  # noqa: F811
+):
+    monkeypatch.setenv("REMOTE", str(remote))
+    one, two = world.folder / "one" / "project", world.folder / "two" / "project"
+    tool = "run" if api else "Bash"
+    anthropic.replies = [
+        calling(calls("a", tool, command="echo whole > done.txt")),
+        calling(calls("b", tool, command="echo half >> done.txt; touch half; sleep 5; touch b")),
+        calling(calls("c", tool, command="cat done.txt")),
+        answering("Done."),
+    ]
+    first = await world.machine(root=one)
+    await world.start(project="s", api=api)
+
+    async def halfway():
+        return (one / "half").exists()
+
+    await world.until(halfway)
+    await first.die()
+    await world.machine(root=two)
+    done = await world.result()
+
+    assert done["output"] == "Done."
+    read = done["results"]["c"][1]
+    assert (two / "half").exists() == (two / "b").exists() == api
+    assert read.removeprefix("Exit code 0\n").split() == (["whole", "half"] if api else ["whole"])
+    assert git(remote, "show", "refs/ostro/s:done.txt").split() == (
+        ["whole", "half"] if api else ["whole"]
+    )
+    if not api:
+        assert LOST in done["results"]["b"][1]
+
+
+async def test_a_run_continued_as_new_goes_on_with_its_files(
+    world, anthropic, calls, remote, monkeypatch,  # noqa: F811
+):
+    monkeypatch.setenv("REMOTE", str(remote))
+    root = world.folder / "one" / "project"
+    anthropic.replies = [
+        calling(calls("a", "run", command="echo one > a.txt")),
+        calling(calls("b", "run", command="cat a.txt; echo two > b.txt")),
+        answering("Done."),
+    ]
+    await world.machine(root=root)
+    await world.start(project="s", api=True, hand_off=True)
+
+    done = await asyncio.wait_for(world.flow.result(), 30)
+
+    assert done["results"]["b"][1] == "Exit code 0\none\n"
+    assert git(remote, "show", "refs/ostro/s:b.txt") == "two"
+
+
+async def test_a_project_that_cannot_be_set_up_fails_the_run_and_says_why(
+    world, monkeypatch,
+):
+    monkeypatch.setenv("REMOTE", str(world.folder / "gone"))
+    await world.machine(root=world.folder / "one" / "project")
+    await world.start(project="s", api=True)
+
+    with pytest.raises(WorkflowFailureError) as failed:
+        await asyncio.wait_for(world.flow.result(), 20)
+
+    assert "git clone failed" in str(failed.value.cause.cause)

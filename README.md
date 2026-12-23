@@ -1051,10 +1051,45 @@ plugins in the workflow decide on each call, its subagents' included. When that 
 shut down, another takes over and tells a new Claude Code the conversation:
 - Work that is done is not done again. A call that was running comes back as an error that says so,
   for the model to look at what it left behind.
-- `root` must hold the same files on every worker, as a shared volume does.
+- `root` must hold the same files on every worker: keep them with a project, described below, or
+  use a shared volume.
 - Each run under way takes one of its worker's places for activities, which are 100 unless you set
   `max_concurrent_activities`.
 - `tool_seconds` does not limit Claude Code's own tools, which have limits of their own.
+
+**Keeping a project's files.** A run that changes files needs them on whichever worker goes on with
+it. When the project is a git repository whose remote the workers can push to, name it in the
+workflow and say on the worker where it is:
+
+```python
+await kernel.load(Temporal(project=session))  # in the workflow
+
+root = Path("/work/shop")
+plugin = OstroPlugin(                          # on the worker
+    agent=found,
+    plugins=lambda name, given: [LocalWorkspace(root=root), Coding()],
+    project=lambda given: GitProject(root=root, url="git@github.com:me/shop.git", setup="npm ci"),
+)
+```
+
+`GitProject` is in `ostro.plugins.durability`. One worker takes every step of the run, and after each
+tool call that changed files it pushes a checkpoint to `refs/ostro/` and the name on `origin`. When
+that worker is lost, another clones the project if it is not there, sets it to the latest
+checkpoint, and goes on. What a command had half done is gone. A later run with the same name goes
+on with the same files.
+
+- Your branches on the remote are not touched, nor is what you have staged in `root`. A checkpoint
+  keeps the branch the folder is on and the commits made there.
+- Everything git does not ignore is pushed, committed or not, and whoever can read the remote can
+  read it. Ignore files that hold secrets.
+- What git ignores is not kept. `setup` makes it again, once in each folder.
+- Changes inside submodules and files in Git LFS are not kept.
+- Give each run a `root` of its own: opening a project sets the folder to its checkpoint. What was
+  there and differs is kept first, in that folder's repository, under `refs/ostro-replaced/`.
+- git signs in as it does for the worker's user, and never asks for a password. A run whose project
+  cannot be set up fails with a `GitError`. A checkpoint that cannot be pushed is logged, and the
+  next one holds its changes too.
+- Nothing deletes checkpoints. `git push origin --delete refs/ostro/NAME` does.
 
 **Waiting for a person.** `Approvals.review` runs in the workflow, around the tool step, so it can
 wait on a signal for as long as a person takes. The app learns that a call is waiting from the
@@ -1157,6 +1192,7 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 | `LimitError` | a run went past `token_budget` or `cost_budget_usd`, or its agent's ledger refused a request |
 | `MCPError` | an MCP server refused or failed |
 | `ACPError` | an agent program reached over ACP refused a request, broke off, or could not be started |
+| `GitError` | a durable run's project could not be cloned, set up or kept |
 | `SignInError` | an outside agent, such as Claude Code, could not be signed in, or its program is missing |
 
 ## Testing

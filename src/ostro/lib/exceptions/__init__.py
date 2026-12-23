@@ -4,6 +4,7 @@ from ostro.lib.exceptions.accounts import SignInError
 from ostro.lib.exceptions.acp import ACPError
 from ostro.lib.exceptions.agent import ConflictError, LimitError, OutputError
 from ostro.lib.exceptions.base import OstroException
+from ostro.lib.exceptions.git import GitError
 from ostro.lib.exceptions.kernel import (
     ContextDisposedError,
     DependencyCycleError,
@@ -21,6 +22,7 @@ __all__ = [
     "ConflictError",
     "ContextDisposedError",
     "DependencyCycleError",
+    "GitError",
     "LimitError",
     "MCPError",
     "OstroException",
