@@ -2,7 +2,7 @@
 
 import base64
 import json
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterable
 from typing import Any, ClassVar, Literal
 
 from pydantic import Field
@@ -171,31 +171,40 @@ class Anthropic(BaseProvider):
         if "context_management" in body:
             headers["anthropic-beta"] = self.compacting
         async with self.send("/v1/messages", body, headers) as response:
-            positions: dict[int, int] = {}
-            usage = Usage()
-            async for _, data in server_events(response.aiter_text()):
-                event = json.loads(data)
-                match event["type"]:
-                    case "message_start":
-                        usage = self.usage(event["message"].get("usage", {}), usage)
-                        yield Chunk(model=event["message"]["model"], usage=usage)
-                    case "content_block_start":
-                        part = self.part(event["content_block"])
-                        if part is not None:
-                            positions[event["index"]] = len(positions)
-                            yield Chunk(index=positions[event["index"]], part=part)
-                    case "content_block_delta" if event["index"] in positions:
-                        yield self.delta(positions[event["index"]], event["delta"])
-                    case "message_delta":
-                        usage = self.usage(event.get("usage") or {}, usage)
-                        reason = event["delta"].get("stop_reason")
-                        stop = reason and self.stop_reasons.get(reason, StopReason.END_TURN)
-                        yield Chunk(usage=usage, stop=stop or None)
-                    case "error":
-                        raise ProviderError(
-                            f"Anthropic broke off the reply: {event['error'].get('message')}",
-                            context={"provider": self.name, "error": event["error"].get("type")},
-                        )
+            events = (json.loads(data) async for _, data in server_events(response.aiter_text()))
+            async for chunk in self.chunks(events):
+                yield chunk
+
+    async def chunks(self, events: AsyncIterable[dict[str, Any]]) -> AsyncGenerator[Chunk]:
+        """Translate the events one reply streams as, in the Messages API's form, into chunks.
+
+        Raises:
+            ProviderError: One of them is an error.
+        """
+        positions: dict[int, int] = {}
+        usage = Usage()
+        async for event in events:
+            match event["type"]:
+                case "message_start":
+                    usage = self.usage(event["message"].get("usage", {}), usage)
+                    yield Chunk(model=event["message"]["model"], usage=usage)
+                case "content_block_start":
+                    part = self.part(event["content_block"])
+                    if part is not None:
+                        positions[event["index"]] = len(positions)
+                        yield Chunk(index=positions[event["index"]], part=part)
+                case "content_block_delta" if event["index"] in positions:
+                    yield self.delta(positions[event["index"]], event["delta"])
+                case "message_delta":
+                    usage = self.usage(event.get("usage") or {}, usage)
+                    reason = event["delta"].get("stop_reason")
+                    stop = reason and self.stop_reasons.get(reason, StopReason.END_TURN)
+                    yield Chunk(usage=usage, stop=stop or None)
+                case "error":
+                    raise ProviderError(
+                        f"Anthropic broke off the reply: {event['error'].get('message')}",
+                        context={"provider": self.name, "error": event["error"].get("type")},
+                    )
 
     @staticmethod
     def structured(node: Any) -> Any:

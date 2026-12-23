@@ -243,6 +243,18 @@ class Run[T]:
         core = self.durability.execute if self.durability else RunTool.execute
         return await self.unless_stopped(self.context.call(event, core), unfinished)
 
+    def ask(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
+        """Stream the model's reply to ``prompt``: the core of ``StreamReply``.
+
+        An agent whose model is asked another way, such as one with a program of its own,
+        overrides it, and ``use``.
+        """
+        return self.agent.ask(prompt)
+
+    async def use(self, tool: Tool, call: ToolCall) -> ToolResult:
+        """Run ``tool`` for ``call``: the core of ``RunTool``."""
+        return await self.agent.use(tool, call)
+
     @property
     def briefing(self) -> list[Message]:
         """The system message every prompt opens with: the instructions, then the skills' catalog.
@@ -445,7 +457,7 @@ class StreamReply(Call[AsyncGenerator[Chunk]]):
     @staticmethod
     async def open(event: StreamReply) -> AsyncGenerator[Chunk]:
         """The core of the call: stream the reply from the agent's provider, through its ledger."""
-        return event.run.agent.ask(event.prompt)
+        return event.run.ask(event.prompt)
 
 
 class Agent[T = str](BaseModel):
@@ -595,9 +607,15 @@ class Agent[T = str](BaseModel):
                 neither was given with no prompt, or the agent has a cost budget and no price
                 for its model.
         """
-        run: Run[T] = Run(self, prompt, list(history), session)
+        run = self.begin(prompt, history, session)
         run.parts = self.loop(run, kernel)
         return run
+
+    def begin(
+        self, prompt: Content | None, history: Sequence[Message], session: str | None,
+    ) -> Run[T]:
+        """Return a run on ``prompt`` that has yet to start. Override it for a run of your own."""
+        return Run(self, prompt, list(history), session)
 
     async def preview(
         self,
@@ -618,7 +636,7 @@ class Agent[T = str](BaseModel):
                 neither was given with no prompt, or the agent has a cost budget and no price
                 for its model.
         """
-        run: Run[T] = Run(self, prompt, list(history), session)
+        run = self.begin(prompt, history, session)
         async with (
             nullcontext(kernel) if kernel else Kernel() as host,
             host.root.scope() as ctx,
@@ -685,7 +703,11 @@ class Agent[T = str](BaseModel):
         ]
         return prompt.model_copy(update={"messages": messages})
 
-    async def ask(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
+    async def ask(
+        self,
+        prompt: Prompt,
+        stream: Callable[[Prompt], AsyncGenerator[Chunk]] | None = None,
+    ) -> AsyncGenerator[Chunk]:
         """Stream the provider's reply to ``prompt``, checked and charged in the agent's ledger.
 
         The ledger is checked before the request and charged with what the reply cost once it
@@ -694,6 +716,7 @@ class Agent[T = str](BaseModel):
 
         Args:
             prompt: What the model is sent.
+            stream: What streams the reply, in place of the provider.
 
         Raises:
             LimitError: The ledger refused the request.
@@ -709,7 +732,7 @@ class Agent[T = str](BaseModel):
         asked = await self.loaded(prompt)
         usage: Usage | None = None
         try:
-            async with aclosing(self.provider.stream(asked)) as chunks:
+            async with aclosing((stream or self.provider.stream)(asked)) as chunks:
                 async for chunk in chunks:
                     usage = chunk.usage or usage
                     yield chunk

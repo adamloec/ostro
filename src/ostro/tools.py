@@ -306,11 +306,11 @@ class RunTool(Call[ToolResult]):
 
     @staticmethod
     async def execute(event: RunTool) -> ToolResult:
-        """The core of the call: run the tool with its agent, or report an unknown one."""
+        """The core of the call: run the tool in its run, or report an unknown one."""
         if event.tool is None:
             missing = Text(text=f"No tool is named {event.call.name}")
             return ToolResult(call_id=event.call.id, content=[missing], is_error=True)
-        return await event.run.agent.use(event.tool, event.call)
+        return await event.run.use(event.tool, event.call)
 
 
 class KeptResult(BaseModel):
