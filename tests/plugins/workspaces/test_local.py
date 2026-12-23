@@ -2,6 +2,8 @@
 
 import asyncio
 import os
+import signal
+import sys
 import time
 
 import pytest
@@ -55,8 +57,10 @@ async def test_a_command_past_its_time_is_stopped_with_what_it_wrote_so_far(work
 
 
 async def test_nothing_a_command_starts_in_the_background_outlives_it(workspace):
+    started = time.perf_counter()
     ran = await workspace.execute("sleep 30 & echo $!", 10)
     left = int(ran.output)
+    assert time.perf_counter() - started < 5
 
     for _ in range(40):
         try:
@@ -67,3 +71,13 @@ async def test_nothing_a_command_starts_in_the_background_outlives_it(workspace)
     else:
         pytest.fail("The background process is still running")
     assert ran.exit_code == 0
+
+
+async def test_a_process_that_left_the_commands_session_does_not_hold_it_up(workspace):
+    detached = "import os, time; os.setsid(); print(os.getpid(), flush=True); time.sleep(30)"
+    started = time.perf_counter()
+
+    ran = await workspace.execute(f"{sys.executable} -c '{detached}' & sleep 1", 10)
+
+    os.kill(int(ran.output), signal.SIGKILL)
+    assert ran.exit_code == 0 and time.perf_counter() - started < 5
