@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from itertools import groupby
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from ostro.core.durability import BaseDurability, Offer
 from ostro.core.events import (
@@ -76,14 +76,16 @@ class Run[T]:
         sent: What ``send`` gave the run that has not joined the conversation yet.
         over: Whether the run takes no more messages: it has its answer, was stopped, or failed.
         scopes: What the run is waiting for now, for ``stop`` to end.
+        caller: The run this one does a task for, when its agent is among that run's tools.
+        helpers: The runs of the agents among its tools whose use no message counts yet.
         unfinished: What the model reads as the result of a tool call the run was stopped in.
         wrote: What opens each of the user's own messages where a summary puts it back.
         cut_short: What ends one that was too long to put back whole.
 
     Raises:
         ValueError: It has a session but its agent has no store, or both a session and a
-            history, or neither and no prompt, or its agent has a cost budget and no price for
-            its model.
+            history, or neither and no prompt, or its agent or a caller has a cost budget and
+            there is no price for its model.
     """
 
     unfinished: ClassVar[str] = "The run was stopped before this call finished."
@@ -111,6 +113,8 @@ class Run[T]:
     sent: list[Message] = field(default_factory=list, repr=False)
     over: bool = False
     scopes: set[asyncio.Timeout] = field(default_factory=set, repr=False)
+    caller: Run[Any] | None = field(default=None, repr=False)
+    helpers: list[Run[Any]] = field(default_factory=list, repr=False)
 
     def __post_init__(self) -> None:
         """Refuse a run its agent cannot keep or pay for."""
@@ -118,7 +122,8 @@ class Run[T]:
             raise ValueError("A session needs an agent with a store, and takes no history")
         if self.prompt is None and self.session is None and not self.history:
             raise ValueError("A run with no prompt goes on from a history or a session")
-        if self.agent.cost_budget_usd is not None and self.agent.provider.price is None:
+        budgets = [agent.cost_budget_usd for agent in self.agents]
+        if any(budget is not None for budget in budgets) and self.agent.provider.price is None:
             raise ValueError(f"A cost budget needs a price for {self.agent.provider.model}")
 
     def __aiter__(self) -> AsyncIterator[Part]:
@@ -181,8 +186,13 @@ class Run[T]:
     async def add(self, message: Message) -> None:
         """Add a message the run produced, and keep it in the session's store at once.
 
-        In a durable run, the step for the next reply keeps it.
+        In a durable run, the step for the next reply keeps it. What the agents among its tools
+        used in runs that are over counts in the first message from the user's side after.
         """
+        if message.role is Role.USER:
+            done = [run.usage for run in self.helpers if run.over]
+            self.helpers = [run for run in self.helpers if not run.over]
+            message.beside = sum(done, Usage()) if done else None
         self.added.append(message)
         if self.durability is None:
             await self.keep()
@@ -238,7 +248,7 @@ class Run[T]:
         They end early when the run is stopped, and a run stopped already asks for none. A
         durable reply comes once its step has ended, and is kept, so all of it is yielded.
         ``ContextRead`` is emitted first. In a durable run, the durability may hand the run off
-        before a reply that joins the conversation.
+        before a reply that joins the conversation, but not in the midst of a caller's.
 
         Args:
             prompt: What the model is sent.
@@ -247,7 +257,7 @@ class Run[T]:
         """
         if self.stopped:
             return
-        if self.durability and joins:
+        if self.durability and joins and self.caller is None:
             await self.durability.hand_off(self)
         window = self.agent.provider.context_window
         await self.context.emit(ContextRead(self, self.context_tokens, window))
@@ -399,12 +409,26 @@ class Run[T]:
         return reply.text if reply else ""
 
     @property
+    def agents(self) -> list[Agent[Any]]:
+        """The agents at work: its callers', the first to be asked first, then the run's own."""
+        return [*(self.caller.agents if self.caller else []), self.agent]
+
+    @property
+    def used(self) -> Usage:
+        """What the budgets count: what was used since the prompt, with its helpers' so far."""
+        helped = [run.used for run in self.helpers]
+        return sum([*(message.spent for message in self.since_prompt), *helped], Usage())
+
+    @property
     def usage(self) -> Usage:
         """The tokens the run's replies used, and what was used beside them, with the cost.
 
+        What the agents among its tools used counts, as they go.
+
         A run resumed with no prompt counts only its own: its budgets count ``since_prompt``.
         """
-        return sum((message.spent for message in self.added), Usage())
+        helped = [run.usage for run in self.helpers]
+        return sum([*(message.spent for message in self.added), *helped], Usage())
 
     @property
     def context_tokens(self) -> int:

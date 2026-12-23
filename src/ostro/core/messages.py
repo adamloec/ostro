@@ -242,8 +242,9 @@ class Message(BaseModel):
     usage: Usage | None = Field(default=None, description="Tokens the reply used.")
     beside: Usage | None = Field(
         default=None,
-        description="Tokens a program with a loop of its own used besides its replies since the "
-        "one before, such as for its subagents, and what they cost.",
+        description="Tokens used besides the run's own replies since the message before, and "
+        "what they cost: by the agents among its tools, or by a program with a loop of its own, "
+        "such as for its subagents.",
     )
     stop: StopReason | None = Field(default=None, description="Why the model stopped.")
     model: str | None = Field(default=None, description="The model that wrote the reply.")

@@ -256,6 +256,38 @@ class Lead:
         return run.text
 
 
+scout = Agent(
+    name="scout", description="Looks things up.", provider=Scripted(), tools=[city_id],
+)
+"""An agent the chief gives tasks to."""
+
+chief = Agent(name="chief", provider=Scripted(), tools=[scout], store=MemoryStore())
+"""An agent with another among its tools."""
+
+
+@workflow.defn
+class Delegate:
+    """Runs the chief agent on a prompt, durably, turning down what its scout asks when told to."""
+
+    @workflow.run
+    async def run(self, prompt: str, refuse: bool) -> tuple[str, int]:
+        """Return the chief's answer, and the tokens used in all."""
+
+        async def review(event: RunTool) -> str | None:
+            return f"Not for the {event.run.agent.name}." if refuse else None
+
+        async with Kernel() as kernel:
+            await kernel.load(Temporal(continue_as_new=Delegate.never))
+            await kernel.load(Approvals(review=review))
+            run = await chief.run(prompt, session="s", kernel=kernel)
+        return run.text, run.usage.total
+
+    @staticmethod
+    async def never(run: Run) -> None:
+        """Check that only the chief's own run would ever be handed off."""
+        assert run.agent.name == "chief"
+
+
 coder = Agent(name="coder", provider=Scripted(), instructions="Fix what is asked.")
 """An agent whose tools are all its worker's plugins'."""
 

@@ -55,7 +55,7 @@ class StartRun(Call[None]):
         if durable:
             tools = BaseDurability.toolbox(run)
         else:
-            tools = await agent.toolbox(run.servers, run.skills)
+            tools = await agent.toolbox(run.servers, run.skills, run)
         run.tools = {tool.name: tool for tool in await ListTools.listed(ctx, *tools)}
         if agent.store is not None and run.session is not None:
             run.history = run.offer.history if durable else await agent.store.load(run.session)

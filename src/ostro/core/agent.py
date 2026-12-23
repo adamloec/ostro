@@ -1,9 +1,11 @@
 """Agent — a model with its instructions and tools, and the runs that drive it to an answer."""
 
 import asyncio
+import re
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack, aclosing, nullcontext
 from copy import deepcopy
+from functools import partial
 from typing import Annotated, Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
@@ -33,6 +35,15 @@ from ostro.core.store import BaseStore
 from ostro.core.tools import KeptResult, Tool
 from ostro.lib.exceptions import LimitError, OutputError
 from ostro.lib.schema import AnswerSchema, PromptSchema
+
+
+class Task(BaseModel):
+    """What an agent gives another agent among its tools to do."""
+
+    task: str = Field(
+        description="What to do, and everything needed to do it: nothing of this conversation is "
+        "seen but this.",
+    )
 
 
 class Agent[T = str](BaseModel):
@@ -74,6 +85,11 @@ class Agent[T = str](BaseModel):
         default="agent",
         description="The agent's name, by which a durable run's workers find it again.",
     )
+    description: str = Field(
+        default="",
+        description="What the agent does and when to ask it, for the model of an agent that has "
+        "it among its tools.",
+    )
     provider: BaseProvider = Field(
         description="The provider and the model it asks for, such as "
         "Anthropic(model=\"claude-opus-5-5\", api_key=...).",
@@ -91,11 +107,12 @@ class Agent[T = str](BaseModel):
         description="The most replies one run asks for. Before the last, the model is told to "
         "answer, and may call no tools in it.",
     )
-    tools: list[Tool | BaseServer] = Field(
+    tools: list[Tool | BaseServer | Agent] = Field(
         default_factory=list,
         description="Tools for this agent's runs, offered alongside any a kernel's plugins offer: "
-        "a tool, or an MCP server, whose tools each run lists. A run opens a server that is not "
-        "open and closes it when the run ends.",
+        "a tool, an MCP server, whose tools each run lists, or another agent, which the model "
+        "gives a task by its name. A run opens a server that is not open and closes it when the "
+        "run ends.",
     )
     skills: list[Skill] = Field(
         default_factory=list,
@@ -253,8 +270,10 @@ class Agent[T = str](BaseModel):
             pass
         return run
 
-    async def toolbox(self, servers: AsyncExitStack, skills: Sequence[Skill]) -> list[Tool]:
-        """Return the agent's own tools: each tool, each MCP server's, and the built-in ones.
+    async def toolbox(
+        self, servers: AsyncExitStack, skills: Sequence[Skill], run: Run[Any] | None = None,
+    ) -> list[Tool]:
+        """Return the agent's own tools: each tool and agent, each MCP server's, and built-in ones.
 
         The skill reader comes with skills, ``read_result`` with a store and ``result_chars``,
         and ``step_done`` with ``step_tool``.
@@ -262,6 +281,7 @@ class Agent[T = str](BaseModel):
         Args:
             servers: Where each MCP server among the tools is opened, to close with it.
             skills: The skills the skill reader reads: none leaves it out.
+            run: The run they are for. None lists them only, where no agent among them is run.
         """
         offered: list[Tool] = []
         for entry in self.tools:
@@ -269,11 +289,59 @@ class Agent[T = str](BaseModel):
                 await servers.enter_async_context(entry)
                 offered.extend(await entry.tools())
             else:
-                offered.append(entry)
+                offered.append(entry.helper(run) if isinstance(entry, Agent) else entry)
         store, chars = self.store, self.result_chars
         reader = [KeptResult.tool(store, chars)] if store is not None and chars is not None else []
         steps = [Tool.of(Agent.step_done, None, reads_only=True)] if self.step_tool else []
         return [*offered, *([Skill.tool(skills)] if skills else []), *reader, *steps]
+
+    def orchestrating(self, run: Run[Any]) -> dict[str, Tool]:
+        """Return the agent's tools a durable ``run`` calls in its own code, by name.
+
+        They are those that orchestrate, and the agents among its tools, whose own replies and
+        tool calls are durable steps.
+        """
+        own = [
+            entry.helper(run) if isinstance(entry, Agent) else entry
+            for entry in self.tools
+            if not isinstance(entry, BaseServer)
+        ]
+        return {tool.name: tool for tool in own if tool.orchestrates}
+
+    def helper(self, caller: Run[Any] | None) -> Tool:
+        """Return the tool that gives this agent a task of ``caller``'s.
+
+        It is marked as only reading, since each call the agent makes is approved by itself.
+        """
+        work = partial(self.help, caller)
+        return Tool(
+            self.name, self.description, Task, work, reads_only=True, orchestrates=True,
+        )
+
+    async def help(self, caller: Run[Any], task: str) -> str:
+        """Run this agent on a task of ``caller``'s, in its kernel, and return the answer.
+
+        What it uses counts in the caller's run, and either's budget ends it.
+
+        Raises:
+            Exception: What failed the run: in a durable one, the cause its engine names.
+        """
+        agent = self.under(caller.agent)
+        run = Run(agent, task, caller=caller)
+        run.parts = agent.loop(run, caller.context.kernel)
+        caller.helpers.append(run)
+        try:
+            async for _ in run:
+                pass
+        except Exception as error:
+            raise getattr(error, "cause", None) or error from None
+        return run.text
+
+    def under(self, caller: Agent[Any]) -> Agent[T]:
+        """Return this agent as ``caller`` runs it: on its ledger, when it has none of its own."""
+        if self.ledger is not None or caller.ledger is None:
+            return self
+        return self.model_copy(update={"ledger": caller.ledger, "scopes": caller.scopes})
 
     @staticmethod
     async def step_done(
@@ -351,6 +419,20 @@ class Agent[T = str](BaseModel):
         keeping = self.store if self.result_chars is not None else None
         return await KeptResult.cut(result, limit, keeping)
 
+    @field_validator("tools")
+    @classmethod
+    def askable(cls, tools: list[Tool | BaseServer | Agent]) -> list[Tool | BaseServer | Agent]:
+        """Refuse an agent among the tools that a model could not call, or know when to."""
+        for entry in tools:
+            if isinstance(entry, Agent) and not (
+                entry.description and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", entry.name)
+            ):
+                raise ValueError(
+                    f"The agent {entry.name!r} is given as a tool: it needs a description, and a "
+                    "name of up to 64 letters, digits, _ and -",
+                )
+        return tools
+
     @field_validator("output")
     @classmethod
     def a_schema(cls, output: type[T] | dict[str, Any]) -> type[T] | dict[str, Any]:
@@ -418,13 +500,13 @@ class Agent[T = str](BaseModel):
         return noted
 
     def limit(self, run: Run[T]) -> None:
-        """Stop the run when its replies since its prompt are past either budget.
+        """Stop the run when what it used since its prompt is past either budget, or its caller's.
 
         Raises:
             LimitError: The run used more tokens than ``token_budget``, or cost more than
                 ``cost_budget_usd``.
         """
-        used = sum((message.spent for message in run.since_prompt), Usage())
+        used = run.used
         if self.token_budget is not None and used.total > self.token_budget:
             raise LimitError(
                 f"The run used {used.total} tokens, past its budget of {self.token_budget}",
@@ -436,6 +518,8 @@ class Agent[T = str](BaseModel):
                 f"The run cost ${spent:.4f}, past its budget of ${self.cost_budget_usd:g}",
                 context={"budget_usd": self.cost_budget_usd, "used_usd": spent},
             )
+        if run.caller is not None:
+            run.caller.agent.limit(run.caller)
 
     @staticmethod
     def asking(prompt: Content) -> Message:
@@ -514,6 +598,8 @@ class Agent[T = str](BaseModel):
                         yield call
                     for result in await run.execute(calls):
                         yield result
+                    if not run.stopped:
+                        self.limit(run)
                     continue
                 try:
                     answer = self.answer(run.text)

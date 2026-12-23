@@ -29,7 +29,7 @@ from ostro import (
 )
 from ostro.lib.exceptions import LimitError, ProviderError, SignInError
 from ostro.plugins.tools.approvals import ApprovalMode, Approvals
-from ostro.providers import Anthropic, ClaudeCode, ClaudeCodeAccount, Effort, Settings
+from ostro.providers import Anthropic, ClaudeCode, ClaudeCodeAccount, Effort, Price, Settings
 from ostro.providers.claude_code.builtin import BuiltIn
 from ostro.providers.claude_code.program import ClaudeCodeProgram
 from ostro.storage import MemoryLedger, MemoryStore
@@ -526,6 +526,21 @@ async def test_a_plan_pays_for_a_subagent_too(anthropic, make, program, delegati
     run = await make(account=ClaudeCodeAccount(command=program)).run("Go")
 
     assert run.usage.total == 60 and run.usage.cost_usd == 0
+
+
+async def test_an_agent_among_its_tools_does_a_task_and_counts(anthropic, make, calls):
+    ten = Usage(input_tokens=9, output_tokens=1)
+    scouting = Scripted(replies=[answering("Paris.", ten)], price=Price(input=1, output=1))
+    scout = Agent(name="scout", description="Looks things up.", provider=scouting)
+    anthropic.replies = [
+        calling(calls("t", "mcp__ostro__scout", task="Capital of France?")), answering("Done."),
+    ]
+
+    run = await make(tools=[scout]).run("Go")
+
+    assert results(run)["t"].content[0].text == "Paris."
+    assert scouting.prompts[0].messages[-1].text == "Capital of France?"
+    assert run.usage.total == 40
 
 
 async def test_a_plugin_that_fails_on_a_subagents_call_ends_the_run(

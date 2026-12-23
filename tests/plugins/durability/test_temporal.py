@@ -62,6 +62,7 @@ from ostro_coding import Coding
 from tests.core.test_program import Hosting, finding, result, running
 from tests.plugins.durability.workflows import (
     ApprovedForecast,
+    Delegate,
     Forecast,
     HandedOffForecast,
     HostedForecast,
@@ -73,10 +74,12 @@ from tests.plugins.durability.workflows import (
     ShapedForecast,
     StoppableForecast,
     SummedForecast,
+    chief,
     coder,
     hosted,
     lead,
     researcher,
+    scout,
     weather,
 )
 
@@ -314,6 +317,78 @@ async def test_a_tool_that_orchestrates_runs_another_agent_as_a_child_workflow()
     assert researching.prompts[0].messages[-1].text == "Is Paris sunny?"
     found = ToolResult(call_id="1", content=[Text(text="Sunny.")])
     assert leading.prompts[1].messages[-1].parts == [found]
+
+
+@pytest.mark.parametrize("refuse", [False, True])
+async def test_an_agent_among_a_durable_runs_tools_works_in_the_same_workflow(refuse):
+    ten = Usage(input_tokens=9, output_tokens=1)
+    asking = ToolCall(id="1", name="scout", arguments='{"task": "Find Paris."}')
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    leading = Scripted(price=Price(input=1, output=1), replies=[
+        calling(asking).model_copy(update={"usage": ten}), answering("paris_042", ten),
+    ])
+    scouting = Scripted(price=Price(input=1, output=1), replies=[
+        calling(looking).model_copy(update={"usage": ten}), answering("It is paris_042.", ten),
+    ])
+    store, ledger = MemoryStore(), MemoryLedger()
+    helper = scout.model_copy(update={"provider": scouting})
+    on_worker = chief.model_copy(update={
+        "provider": leading, "tools": [helper], "store": store, "ledger": ledger,
+        "scopes": ["ada"],
+    })
+    named: list[str] = []
+    shown: list[Any] = []
+
+    def found(name: str, given: Any) -> Agent:
+        named.append(name)
+        return on_worker
+
+    async def publish(event: Any, given: Any) -> None:
+        shown.append(event)
+
+    queue = f"ostro-{uuid.uuid4()}"
+    async with (
+        await WorkflowEnvironment.start_time_skipping(
+            plugins=[OstroPlugin(agent=found, publish=publish)],
+        ) as env,
+        Worker(env.client, task_queue=queue, workflows=[Delegate], max_cached_workflows=0),
+    ):
+        text, total = await env.client.execute_workflow(
+            Delegate.run, args=["Where is Paris?", refuse], id=queue, task_queue=queue,
+        )
+
+    assert (text, total) == ("paris_042", 40)
+    assert set(named) == {"chief"}
+    read = scouting.prompts[1].messages[-1].parts[0].content[0].text
+    assert read == ("Not for the scout." if refuse else "paris_042")
+    assert leading.prompts[1].messages[-1].parts[0].content == [Text(text="It is paris_042.")]
+    assert store.sessions["s"][2].beside.total == 20
+    assert ledger.spent_usd["ada"] == pytest.approx(40 / 1_000_000)
+    assert "It is" not in "".join(
+        event.text or getattr(event.part, "text", "") for event in shown if isinstance(event, Chunk)
+    )
+
+
+async def test_a_durable_run_reads_why_its_helper_failed():
+    asking = ToolCall(id="1", name="scout", arguments='{"task": "Find Paris."}')
+    leading = Scripted(replies=[calling(asking), answering("It failed.")])
+    on_worker = chief.model_copy(update={
+        "provider": leading, "store": MemoryStore(),
+        "tools": [scout.model_copy(update={"provider": Refusing()})],
+    })
+    queue = f"ostro-{uuid.uuid4()}"
+    async with (
+        await WorkflowEnvironment.start_time_skipping(
+            plugins=[OstroPlugin(agent=lambda name, given: on_worker)],
+        ) as env,
+        Worker(env.client, task_queue=queue, workflows=[Delegate]),
+    ):
+        await env.client.execute_workflow(
+            Delegate.run, args=["Go", False], id=queue, task_queue=queue,
+        )
+
+    [result] = leading.prompts[1].messages[-1].parts
+    assert result.is_error and "scripted answered 401: bad key" in result.content[0].text
 
 
 @dataclass

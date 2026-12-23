@@ -159,13 +159,9 @@ class BaseDurability(BasePlugin, ABC):
 
         Each holds only what the model sees: a call to it is a durable step, which finds the tool
         again on a worker, so it never runs here. A tool that orchestrates is the agent's own
-        instead, to run here.
+        instead, to run here, as is another agent.
         """
-        orchestrating = {
-            entry.name: entry
-            for entry in run.agent.tools
-            if isinstance(entry, Tool) and entry.orchestrates
-        }
+        orchestrating = run.agent.orchestrating(run)
         return [
             orchestrating.get(spec.name)
             or Tool(

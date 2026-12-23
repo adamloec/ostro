@@ -74,6 +74,11 @@ class Context:
         plugins = self._kernel.contexts() if self._generation is None else self._generation.contexts
         return [self._kernel.root, *plugins]
 
+    @property
+    def kernel(self) -> Kernel:
+        """The kernel this is a context of."""
+        return self._kernel
+
     def effect(self, undo: Callable[[], object]) -> Callable[[], Awaitable[None]]:
         """Record ``undo`` to run when this context is disposed.
 

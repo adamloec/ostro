@@ -252,9 +252,22 @@ run = await agent.run("Where is order 42?")
 - **Order:** the calls of one reply run together. `@tool(runs_alone=True)` marks a tool whose calls
   each wait for those before them and hold up those after, such as one that changes what others
   read.
-- **Agents as tools:** a tool can run another agent and return its answer, such as
-  `(await researcher.run(question)).text`. In a durable run, the other agent runs in a
-  child workflow instead: see [Durable runs](#durable-runs).
+- **Agents as tools:** an agent goes in the same `tools` list. The model calls it by its `name`,
+  knows it by its `description`, and gives it a task. It sees nothing else of the conversation:
+
+  ```python
+  researcher = Agent(
+      name="researcher",
+      description="Searches the web and says what it found, with its sources.",
+      provider=provider,
+      tools=[search, read_page],
+  )
+  lead = Agent(provider=provider, tools=[researcher])
+  ```
+
+  It runs in the lead's kernel, so the same approvals and tracing cover each call it makes. What it
+  uses counts in the lead's `run.usage` and budgets as it goes, and is charged to the lead's ledger
+  unless it has one of its own. Stopping the lead stops it. Several can work at once.
 
 The full version is in [`examples/03_tools.py`](examples/03_tools.py).
 
@@ -1038,10 +1051,15 @@ async def hand_off(run: Run) -> None:
 await kernel.load(Temporal(continue_as_new=hand_off))
 ```
 
+**Agents as tools.** An agent among the workflow's agent's tools runs in the same workflow, and each
+of its replies and tool calls is a durable step. The worker finds it among its own agent's tools.
+`publish` is given only what the lead writes.
+
 **Child workflows.** `@tool(orchestrates=True)` marks a tool whose function only starts durable
 work. A durable run calls it in the workflow, where it can start a child workflow, instead of as
-a step on a worker. That is how one agent runs another durably: the child workflow runs the other
-agent in a kernel of its own, and its answer is the tool's result.
+a step on a worker. It suits an agent whose work is long enough to need a history of its own: the
+child workflow runs it in a kernel of its own, and its answer is the tool's result. What it uses is
+not counted in the run.
 
 ```python
 @tool(orchestrates=True)

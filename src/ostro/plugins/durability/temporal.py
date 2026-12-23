@@ -70,7 +70,10 @@ from ostro.lib.exceptions import ConflictError, LimitError, ProviderError
 class Step(BaseModel):
     """What every activity is given: the agent to find on the worker, and what to make it from."""
 
-    agent: str = Field(description="The name of the agent the step is for.")
+    agents: list[str] = Field(
+        description="The name of the agent the step is for, after those of the agents that have "
+        "it among their tools, the first to be asked first.",
+    )
     given: Any = Field(default=None, description="What the workflow gave its workers.")
 
 
@@ -108,7 +111,7 @@ class ReplyStep(Step):
             places = {id(message): at for at, message in enumerate(run.messages, run.start)}
             offered = {spec.name: spec for spec in run.offer.tools}
         return cls(
-            agent=run.agent.name,
+            agents=[agent.name for agent in run.agents],
             given=given,
             prompt=prompt.model_copy(update={"messages": [], "tools": []}),
             messages=[places.get(id(message), message) for message in prompt.messages],
@@ -349,7 +352,9 @@ class Temporal(BaseDurability):
             return await RunTool.execute(event)
         if event.tool.orchestrates:
             return await event.tool.run(event.call)
-        step = ToolStep(agent=event.run.agent.name, given=self.given, call=event.call)
+        step = ToolStep(
+            agents=[agent.name for agent in event.run.agents], given=self.given, call=event.call,
+        )
         program = event.run.program
         with Temporal.cancelling():
             if isinstance(program, HostedProgram) and event.tool.name not in event.run.tools:
@@ -372,7 +377,11 @@ class Temporal(BaseDurability):
         """List what a worker offers the run, with its session, in an ``ostro.offer`` activity."""
         return await workflow.execute_activity_method(
             OstroPlugin.offer,
-            OfferStep(agent=run.agent.name, given=self.given, session=run.session),
+            OfferStep(
+                agents=[agent.name for agent in run.agents],
+                given=self.given,
+                session=run.session,
+            ),
             start_to_close_timeout=timedelta(seconds=self.tool_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
@@ -381,7 +390,7 @@ class Temporal(BaseDurability):
         """Keep the messages in an ``ostro.append`` activity."""
         run = event.run
         step = KeepStep(
-            agent=run.agent.name,
+            agents=[agent.name for agent in run.agents],
             given=self.given,
             session=run.session or "",
             messages=event.messages,
@@ -456,7 +465,8 @@ class OstroPlugin(SimplePlugin):
         Args:
             agent: Returns the agent a step names, from its name and the workflow's
                 ``Temporal(given=...)``: an agent defined once, or one made for the run, whose
-                tools hold its user and credentials.
+                tools hold its user and credentials. An agent among another's tools is found
+                there, and not asked for here.
             plugins: Returns the plugins a listing or tool step loads, from the agent's name and
                 what the workflow gave: new ones each time, since a plugin loads into one
                 kernel. Their tools, skills and instructions join what the run offers. None
@@ -515,11 +525,27 @@ class OstroPlugin(SimplePlugin):
             ),
         )
 
-    async def found(self, name: str, given: Any) -> tuple[Agent[Any], Any]:
-        """Return the agent named ``name``, and what the workflow gave, typed."""
+    async def found(self, step: Step) -> tuple[Agent[Any], Any]:
+        """Return the agent ``step`` is for, and what the workflow gave, typed.
+
+        An agent among another's tools is found there.
+
+        Raises:
+            ApplicationError: The other agent has none of that name on this worker. It is not
+                tried again.
+        """
+        given = step.given
         typed = self._given.validate_python(given) if self._given is not None else given
-        agent = self._agent(name, typed)
-        return (await agent if inspect.isawaitable(agent) else agent), typed
+        made = self._agent(step.agents[0], typed)
+        agent = await made if inspect.isawaitable(made) else made
+        for name in step.agents[1:]:
+            own = {entry.name: entry for entry in agent.tools if isinstance(entry, Agent)}
+            if name not in own:
+                raise ApplicationError(
+                    f"{agent.name} has no agent named {name} on this worker", non_retryable=True,
+                )
+            agent = own[name].under(agent)
+        return agent, typed
 
     @staticmethod
     def store(agent: Agent[Any]) -> BaseStore:
@@ -562,23 +588,34 @@ class OstroPlugin(SimplePlugin):
         finally:
             beats.cancel()
 
-    async def ask(self, agent: Agent[Any], prompt: Prompt, tokens: int, given: Any) -> Message:
+    def shown(self, step: Step, given: Any) -> Callable[[Any], Awaitable[None]] | None:
+        """Return what publishes ``step``'s parts, if any does.
+
+        None does for an agent among another's tools, whose parts the run does not yield either.
+        """
+        publish = self._publish
+        if publish is None or len(step.agents) > 1:
+            return None
+        return lambda part: publish(part, given)
+
+    async def ask(self, agent: Agent[Any], prompt: Prompt, step: ReplyStep, given: Any) -> Message:
         """Return the model's reply to ``prompt``, publishing each chunk, cut short when stopped.
 
-        A ``ContextRead`` of ``tokens`` is published first. The agent's ledger is checked before
-        the request and charged after it, as ``Agent.ask`` does. A program that failed to reply
-        gives way to a new one.
+        A ``ContextRead`` of the step's tokens is published first. The agent's ledger is checked
+        before the request and charged after it, as ``Agent.ask`` does. A program that failed to
+        reply gives way to a new one.
         """
         program = await self.program(agent, afresh=activity.info().attempt > 1)
         reply = Message(role=Role.ASSISTANT)
-        if self._publish is not None:
+        publish = self.shown(step, given)
+        if publish is not None:
             window = agent.provider.context_window
-            await self._publish(ContextRead(None, tokens, window), given)
+            await publish(ContextRead(None, step.context_tokens, window))
         try:
             async for chunk in agent.ask(prompt, program.stream if program else None):
                 reply.absorb(chunk)
-                if self._publish is not None:
-                    await self._publish(chunk, given)
+                if publish is not None:
+                    await publish(chunk)
         except asyncio.CancelledError:
             why = activity.cancellation_details()
             if why is None or not why.cancel_requested or not reply.text:
@@ -594,10 +631,10 @@ class OstroPlugin(SimplePlugin):
         A step tried again finds what it kept before. A reply it had kept is returned rather
         than asked for twice.
         """
-        agent, given = await self.found(step.agent, step.given)
+        agent, given = await self.found(step)
         async with OstroPlugin.working():
             if step.session is None:
-                return await self.ask(agent, step.whole([], {}), step.context_tokens, given)
+                return await self.ask(agent, step.whole([], {}), step, given)
             store = OstroPlugin.store(agent)
             held, tools = await asyncio.gather(
                 store.load(step.session), Offer.read_tools(store, step.tools_handle),
@@ -607,7 +644,7 @@ class OstroPlugin(SimplePlugin):
                 return held[place]
             await store.append(step.session, step.unkept, step.at)
             prompt = step.whole([*held[: step.at], *step.unkept], tools)
-            reply = await self.ask(agent, prompt, step.context_tokens, given)
+            reply = await self.ask(agent, prompt, step, given)
             if step.joins:
                 await store.append(step.session, [reply], place)
             return reply
@@ -635,8 +672,8 @@ class OstroPlugin(SimplePlugin):
     @activity.defn(name="ostro.offer")
     async def offer(self, step: OfferStep) -> Offer:
         """List what the step's plugins and the agent's tools offer, and load the session."""
-        agent, given = await self.found(step.agent, step.given)
-        async with self.scope(step.agent, given) as ctx, AsyncExitStack() as servers:
+        agent, given = await self.found(step)
+        async with self.scope(agent.name, given) as ctx, AsyncExitStack() as servers:
             instructions = await ListInstructions.listed(ctx)
             skills = await ListSkills.listed(ctx)
             tools = [tool.spec for tool in await OstroPlugin.tools(ctx, agent, servers)]
@@ -650,7 +687,7 @@ class OstroPlugin(SimplePlugin):
     @activity.defn(name="ostro.append")
     async def append(self, step: KeepStep) -> None:
         """Keep the messages in the agent's store for the session."""
-        agent, _ = await self.found(step.agent, step.given)
+        agent, _ = await self.found(step)
         async with OstroPlugin.working():
             await OstroPlugin.store(agent).append(step.session, step.messages, step.at)
 
@@ -664,10 +701,10 @@ class OstroPlugin(SimplePlugin):
         Raises:
             ApplicationError: The agent on the worker has no such tool. It is not tried again.
         """
-        agent, given = await self.found(step.agent, step.given)
+        agent, given = await self.found(step)
         async with (
             OstroPlugin.working(),
-            self.scope(step.agent, given) as ctx,
+            self.scope(agent.name, given) as ctx,
             AsyncExitStack() as servers,
         ):
             tools = {tool.name: tool for tool in await OstroPlugin.tools(ctx, agent, servers)}
@@ -676,17 +713,18 @@ class OstroPlugin(SimplePlugin):
                     f"{agent.name} has no tool named {step.call.name} on this worker",
                     non_retryable=True,
                 )
-            return await self.published(agent, tools[step.call.name], step.call, given)
+            return await self.published(agent, tools[step.call.name], step, given)
 
     async def published(
-        self, agent: Agent[Any], tool: Tool, call: ToolCall, given: Any,
+        self, agent: Agent[Any], tool: Tool, step: ToolStep, given: Any,
     ) -> ToolResult:
-        """Return what ``agent`` gets from ``tool`` for ``call``, publishing the call and result."""
-        if self._publish is not None:
-            await self._publish(call, given)
-        result = await agent.use(tool, call)
-        if self._publish is not None:
-            await self._publish(result, given)
+        """Return what ``agent`` gets from ``tool`` for the call, publishing it and the result."""
+        publish = self.shown(step, given)
+        if publish is not None:
+            await publish(step.call)
+        result = await agent.use(tool, step.call)
+        if publish is not None:
+            await publish(result)
         return result
 
     @activity.defn(name="ostro.host")
@@ -724,11 +762,11 @@ class OstroPlugin(SimplePlugin):
     @activity.defn(name="ostro.use")
     async def use(self, step: ToolStep) -> ToolResult:
         """Run the call with the program's own tool of that name, as ``tool`` does the agent's."""
-        agent, given = await self.found(step.agent, step.given)
+        agent, given = await self.found(step)
         async with OstroPlugin.working():
             program = await self.program(agent)
             assert program is not None and (tool := program.tool(step.call.name)) is not None
-            return await self.published(agent, tool, step.call, given)
+            return await self.published(agent, tool, step, given)
 
     @activity.defn(name="ostro.settle")
     async def settle(self, result: ToolResult) -> None:
