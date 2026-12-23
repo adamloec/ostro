@@ -326,14 +326,16 @@ class Agent[T = str](BaseModel):
             await ledger.check(self.scopes)
         asked = await self.loaded(prompt)
         usage: Usage | None = None
+        beside: Usage | None = None
         try:
             async with aclosing((stream or self.provider.stream)(asked)) as chunks:
                 async for chunk in chunks:
-                    usage = chunk.usage or usage
+                    usage, beside = chunk.usage or usage, chunk.beside or beside
                     yield chunk
         finally:
-            if ledger is not None and (cost := self.provider.charge(usage)) is not None:
-                await ledger.charge(self.scopes, cost)
+            used = [spent for spent in (self.provider.charge(usage), beside) if spent]
+            if ledger is not None and used:
+                await ledger.charge(self.scopes, sum(used, Usage()))
 
     async def use(self, tool: Tool, call: ToolCall) -> ToolResult:
         """Run ``tool`` for ``call``, and cut a result too long for the model.
@@ -422,7 +424,7 @@ class Agent[T = str](BaseModel):
             LimitError: The run used more tokens than ``token_budget``, or cost more than
                 ``cost_budget_usd``.
         """
-        used = sum((message.usage for message in run.since_prompt if message.usage), Usage())
+        used = sum((message.spent for message in run.since_prompt), Usage())
         if self.token_budget is not None and used.total > self.token_budget:
             raise LimitError(
                 f"The run used {used.total} tokens, past its budget of {self.token_budget}",

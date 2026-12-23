@@ -85,7 +85,8 @@ class FakeAnthropic:
         opening = {"model": "claude-opus-5-5", "content": [], "usage": usage}
         events: list[dict[str, Any]] = [
             {"type": "message_start", "message": {
-                "id": f"msg_{len(self.requests)}", "type": "message", "role": "assistant",
+                "id": f"msg_{len(self.requests)}_{len(self.asides)}",
+                "type": "message", "role": "assistant",
                 "stop_reason": None, **opening,
             }},
         ]

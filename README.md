@@ -723,8 +723,10 @@ The agent is like any other: tools, MCP servers, skills, `output`, sessions, `st
   reads it.
 - **Budgets, `max_turns` and the ledger are checked between replies:** Claude Code waits for the
   run before it asks its model again. On a plan, a reply costs nothing.
-- **What is not counted:** what its subagents use, and the requests Claude Code makes by itself,
-  such as to sum up a long conversation or read a web page for `WebFetch`.
+- **What its subagents use counts** in `run.usage`, the budgets and the ledger, as do the requests
+  Claude Code makes by itself, such as to sum up a long conversation. It is on the reply after,
+  as `beside`. Until the turn ends, only part of what a subagent wrote is known, so a budget can
+  end a run a little late, and a run that is stopped counts a little less than it used.
 - **A conversation goes on** from what Claude Code saved of it. When that is gone, as on another
   machine, it is told the conversation instead, with what each tool call returned, so work that is
   done is not done again. It can also move to another provider and back.

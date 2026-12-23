@@ -400,11 +400,11 @@ class Run[T]:
 
     @property
     def usage(self) -> Usage:
-        """The tokens the run's own replies used, and what they cost.
+        """The tokens the run's replies used, and what was used beside them, with the cost.
 
         A run resumed with no prompt counts only its own: its budgets count ``since_prompt``.
         """
-        return sum((message.usage for message in self.added if message.usage), Usage())
+        return sum((message.spent for message in self.added), Usage())
 
     @property
     def context_tokens(self) -> int:

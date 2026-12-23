@@ -170,6 +170,11 @@ class Usage(BaseModel):
             + self.cache_write_tokens
         )
 
+    @property
+    def prompt(self) -> int:
+        """Every token read, cached or not."""
+        return self.total - self.output_tokens
+
     def __add__(self, other: Usage) -> Usage:
         return Usage(
             input_tokens=self.input_tokens + other.input_tokens,
@@ -182,6 +187,14 @@ class Usage(BaseModel):
                 else (self.cost_usd or 0) + (other.cost_usd or 0)
             ),
         )
+
+    def beyond(self, other: Usage) -> Usage:
+        """Return what this has over ``other``, each count on its own and none below zero."""
+        counts = {
+            name: max(0, (getattr(self, name) or 0) - (getattr(other, name) or 0))
+            for name in Usage.model_fields
+        }
+        return Usage(**counts)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -198,6 +211,7 @@ class Chunk:
             arguments.
         provider_data: Merged into the provider data of the part at index.
         usage: Usage so far; replaces the earlier.
+        beside: What was used besides the reply so far; replaces the earlier.
         stop: Why the model stopped.
         model: The model that wrote the message.
     """
@@ -207,6 +221,7 @@ class Chunk:
     text: str = ""
     provider_data: dict[str, dict[str, Any]] = field(default_factory=dict)
     usage: Usage | None = None
+    beside: Usage | None = None
     stop: StopReason | None = None
     model: str | None = None
 
@@ -225,6 +240,11 @@ class Message(BaseModel):
         description="Cache the prompt up to and including this message, for providers that cache.",
     )
     usage: Usage | None = Field(default=None, description="Tokens the reply used.")
+    beside: Usage | None = Field(
+        default=None,
+        description="Tokens a program with a loop of its own used besides its replies since the "
+        "one before, such as for its subagents, and what they cost.",
+    )
     stop: StopReason | None = Field(default=None, description="Why the model stopped.")
     model: str | None = Field(default=None, description="The model that wrote the reply.")
     summary: bool = Field(
@@ -243,6 +263,11 @@ class Message(BaseModel):
         description="The run wrote this message, such as to say that an answer does not fit, and "
         "not the user, whose own messages a summary puts back.",
     )
+
+    @property
+    def spent(self) -> Usage:
+        """What the message took in all: the reply it is, and what was used beside it."""
+        return sum((used for used in (self.usage, self.beside) if used), Usage())
 
     @property
     def links(self) -> dict[str, File]:
@@ -290,7 +315,9 @@ class Message(BaseModel):
     def chunks(self) -> list[Chunk]:
         """Return chunks that ``absorb`` folds into a copy of this message: each part whole."""
         starts = [Chunk(index=index, part=part) for index, part in enumerate(self.parts)]
-        return [*starts, Chunk(usage=self.usage, stop=self.stop, model=self.model)]
+        return [*starts, Chunk(
+            usage=self.usage, beside=self.beside, stop=self.stop, model=self.model,
+        )]
 
     def added(self, chunk: Chunk) -> Text | Thinking | None:
         """Return the text or thinking an absorbed chunk added, as a part of its own.
@@ -329,6 +356,8 @@ class Message(BaseModel):
                 part.provider_data.setdefault(provider, {}).update(data)
         if chunk.usage is not None:
             self.usage = chunk.usage
+        if chunk.beside is not None:
+            self.beside = chunk.beside
         if chunk.stop is not None:
             self.stop = chunk.stop
         if chunk.model:

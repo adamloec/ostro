@@ -474,6 +474,60 @@ async def test_a_subagents_calls_go_through_the_kernel_too(anthropic, make, call
     assert list(results(run)) == ["t"]
 
 
+@pytest.fixture
+def delegating(anthropic, calls):
+    """Have a reply hand work to a subagent, which asks its model twice: 30 tokens in all."""
+    anthropic.replies = [
+        calling(calls("t", "Agent", description="d", prompt="SUBTASK",
+                      subagent_type="general-purpose")),
+        answering("Done."), answering("More."), answering("Other."),
+    ]
+    anthropic.aside = [calling(calls("n", "Bash", command="echo hi")), answering("Sub done.")]
+
+
+async def test_what_a_subagent_used_counts_in_the_run_its_budget_and_the_ledger(
+    anthropic, make, delegating,
+):
+    ledger = MemoryLedger()
+
+    run = await make(ledger=ledger, scopes=["ada"]).run("Go")
+
+    price = Anthropic(model="claude-opus-5-5", api_key="").price
+    assert (run.usage.input_tokens, run.usage.output_tokens) == (40, 20)
+    assert run.usage.cost_usd == pytest.approx(price.cost(run.usage))
+    assert ledger.spent_usd["ada"] == pytest.approx(run.usage.cost_usd)
+    assert run.added[-1].usage.total == run.context_tokens == 15
+
+
+async def test_a_budget_a_subagent_used_up_ends_the_run_at_the_next_reply(
+    anthropic, make, calls, delegating,
+):
+    anthropic.replies[1] = calling(calls("b", "Bash", command="true"))
+
+    with pytest.raises(LimitError, match="past its budget of 45"):
+        await make(token_budget=45).run("Go")
+
+    assert len(anthropic.requests) == 2
+
+
+async def test_each_run_of_a_conversation_counts_only_its_own(anthropic, make, delegating):
+    agent = make()
+
+    first = await agent.run("Go")
+    second = await agent.run("More", history=first.messages)
+    branch = await agent.run("Other", history=first.messages)
+
+    assert [run.usage.total for run in (first, second, branch)] == [60, 15, 15]
+
+
+async def test_a_plan_pays_for_a_subagent_too(anthropic, make, program, delegating, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "a-plan")
+
+    run = await make(account=ClaudeCodeAccount(command=program)).run("Go")
+
+    assert run.usage.total == 60 and run.usage.cost_usd == 0
+
+
 async def test_a_plugin_that_fails_on_a_subagents_call_ends_the_run(
     anthropic, make, calls, kernel, root,
 ):

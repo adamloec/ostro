@@ -35,11 +35,14 @@ from ostro.core.messages import (
     Text,
     ToolCall,
     ToolResult,
+    Usage,
 )
 from ostro.core.program import BaseProgram
 from ostro.core.prompt import Prompt, ToolSpec
+from ostro.core.provider import ModelInfo
 from ostro.lib.exceptions import ACPError, OstroException, ProviderError
 from ostro.protocols.acp import ACPConnection, Toolset
+from ostro.providers.anthropic import Anthropic
 from ostro.providers.claude_code.builtin import BuiltIn
 
 if TYPE_CHECKING:
@@ -158,6 +161,10 @@ class ClaudeCodeProgram(BaseProgram):
         self.nested: set[asyncio.Task[None]] = set()
         self.failure: Exception | None = None
         self.calling = False
+        self.spent: Usage | None = Usage()
+        self.fresh = True
+        self.result: dict[str, Any] | None = None
+        self.asides: dict[str, tuple[str, Usage]] = {}
 
     # What the run does.
 
@@ -193,13 +200,62 @@ class ClaudeCodeProgram(BaseProgram):
             await self.finish()
             self.messages = asyncio.Queue()
             self.turn = asyncio.create_task(self.ask(said or [Text(text=self.cut_off)]))
-        parts = 0
+        parts, usage = 0, Usage()
         async for chunk in self.provider.chunks(self.reply(prompt)):
             parts += chunk.part is not None
+            usage = chunk.usage or usage
             yield chunk
-            if chunk.stop is not None and parts:
-                saved = {"session": self.session, "message": self.place}
-                yield Chunk(index=parts - 1, provider_data={self.provider.name: saved})
+        beside = await self.beside(usage)
+        saved = {"session": self.session, "message": self.place}
+        if self.spent is not None:
+            saved["spent"] = self.spent.model_dump()
+        data = {self.provider.name: saved} if parts else {}
+        yield Chunk(index=max(parts - 1, 0), provider_data=data, beside=beside)
+
+    async def beside(self, reply: Usage) -> Usage | None:
+        """Return what Claude Code used besides ``reply`` since the one before, if anything.
+
+        A subagent's requests are counted as they come: what each read, and as much of what it
+        wrote as was known by then. Once its turn has ended, Claude Code says what the session has
+        spent in all, and the rest is counted from that. In a session that goes on, that may hold
+        more than this conversation's, such as another branch of it: there, it counts only when it
+        read just what was seen here.
+        """
+        plan = self.provider.account.api_key is None
+        seen = Usage()
+        for model, usage in self.asides.values():
+            price = self.provider.models.get(model, ModelInfo()).price
+            cost = 0 if plan or price is None else price.cost(usage)
+            seen += usage.model_copy(update={"cost_usd": cost})
+        self.asides.clear()
+        known = self.spent
+        if known is not None:
+            self.spent = known + (self.provider.charge(reply) or Usage()) + seen
+        if not self.calling and (total := await self.total()) is not None:
+            if known is not None:
+                rest = total.beyond(self.spent)
+                if self.fresh or not rest.prompt:
+                    seen += rest.model_copy(update={"cost_usd": 0}) if plan else rest
+            self.spent, self.fresh = total, True
+        return seen if seen.total or round(seen.cost_usd or 0, 9) else None
+
+    async def total(self) -> Usage | None:
+        """Return what the session has spent in all, once the turn has ended, if it soon does."""
+        while self.result is None:
+            try:
+                event = await asyncio.wait_for(self.messages.get(), self.grace)
+            except TimeoutError:
+                return None
+            if not isinstance(event, Exception) and event["type"] == "result":
+                self.result = event
+        used = (self.result.get("modelUsage") or {}).values()
+        return Usage(
+            input_tokens=sum(one["inputTokens"] for one in used),
+            output_tokens=sum(one["outputTokens"] for one in used),
+            cache_read_tokens=sum(one["cacheReadInputTokens"] for one in used),
+            cache_write_tokens=sum(one["cacheCreationInputTokens"] for one in used),
+            cost_usd=self.result.get("total_cost_usd") or 0,
+        )
 
     def tool(self, name: str) -> BuiltIn:
         """Return the tool of Claude Code's own that ``name`` is."""
@@ -283,6 +339,10 @@ class ClaudeCodeProgram(BaseProgram):
                     ))
                 except ACPError:
                     mark = {}
+            if mark:
+                self.fresh = False
+                before = mark.get("spent")
+                self.spent = Usage.model_validate(before) if before else None
             self.session = mark.get("session") or await self.connection.new(**self.meta(options))
             await self.connection.mode(self.session, self.asking)
         except ACPError as error:
@@ -314,6 +374,7 @@ class ClaudeCodeProgram(BaseProgram):
         options: dict[str, Any] = {
             "settings": {"hooks": {event: [{"hooks": [hook]}] for event in self.events}},
             "disallowedTools": [f"mcp__{self.hooks}__hook", *(spec.name for spec in own)],
+            "forwardSubagentText": True,
             "title": opening.strip().split("\n")[0][:80],
         }
         if not prompt.use_tools:
@@ -356,7 +417,8 @@ class ClaudeCodeProgram(BaseProgram):
         """Take in one message of Claude Code's: an event of a reply, a result, or a turn's end.
 
         The result of a call Claude Code turned down itself, such as one with arguments that do
-        not fit, comes only this way. A subagent's replies are left out.
+        not fit, comes only this way. Of a subagent's replies, only the tokens
+        are kept.
         """
         message = params.get("message") if method == "claude/sdkMessage" else None
         match message:
@@ -364,6 +426,8 @@ class ClaudeCodeProgram(BaseProgram):
                 self.messages.put_nowait(event)
             case {"type": "assistant", "parent_tool_use_id": None, "uuid": str(place)}:
                 self.place = place
+            case {"type": "assistant", "message": {"id": str(at), "model": str(model)} as said}:
+                self.asides[at] = model, Anthropic.usage(said.get("usage") or {}, Usage())
             case {"type": "result"}:
                 self.messages.put_nowait(message)
             case {"type": "user", "message": {"content": [*blocks]}}:
@@ -393,6 +457,7 @@ class ClaudeCodeProgram(BaseProgram):
         answers: set[int] = set()
         prose: set[int] = set()
         started = stopped = self.calling = False
+        self.result = None
         while True:
             event = await self.messages.get()
             if isinstance(event, Exception):
@@ -401,6 +466,7 @@ class ClaudeCodeProgram(BaseProgram):
                 case {"type": "result", "is_error": True}:
                     raise self.refusal(event)
                 case {"type": "result"}:
+                    self.result = event
                     answer = event.get("structured_output")
                     said = json.dumps(answer) if answer is not None else event.get("result")
                     if not said:
