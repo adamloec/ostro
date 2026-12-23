@@ -39,6 +39,9 @@ weather = Agent(
 """The workflow's agent. Its provider, MCP server and store are never used in the workflow: the
 activities use the worker's."""
 
+caller = {"user": "ada"}
+"""Who the weather workflows run for, which they give their workers."""
+
 
 @workflow.defn
 class Forecast:
@@ -48,8 +51,8 @@ class Forecast:
     async def run(self, prompt: str) -> str:
         """Return the agent's answer."""
         async with Kernel() as kernel:
-            await kernel.load(Temporal())
-            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+            await kernel.load(Temporal(given=caller))
+            run = await weather.run(prompt, session="ada", kernel=kernel)
         return run.text
 
 
@@ -62,8 +65,8 @@ class SummedForecast:
         """Return the agent's answer."""
         summing = weather.model_copy(update={"compact_at_tokens": 100})
         async with Kernel() as kernel:
-            await kernel.load(Temporal())
-            run = await summing.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+            await kernel.load(Temporal(given=caller))
+            run = await summing.run(prompt, session="ada", kernel=kernel)
         return run.text
 
 
@@ -97,9 +100,8 @@ class StoppableForecast:
     async def run(self, prompt: str) -> list[str]:
         """Return the text of each message the run added."""
         async with Kernel() as kernel:
-            await kernel.load(Temporal())
-            deps = {"user": "ada"}
-            self.going = weather.stream(prompt, deps=deps, session="ada", kernel=kernel)
+            await kernel.load(Temporal(given=caller))
+            self.going = weather.stream(prompt, session="ada", kernel=kernel)
             async for _ in self.going:
                 pass
         return [message.text for message in self.going.added]
@@ -113,9 +115,9 @@ class TracedForecast:
     async def run(self, prompt: str) -> str:
         """Return the agent's answer."""
         async with Kernel() as kernel:
-            await kernel.load(Temporal())
+            await kernel.load(Temporal(given=caller))
             await kernel.load(Tracing())
-            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+            run = await weather.run(prompt, session="ada", kernel=kernel)
         return run.text
 
 
@@ -127,9 +129,9 @@ class ScreenedForecast:
     async def run(self, prompt: str) -> str:
         """Return the agent's answer."""
         async with Kernel() as kernel:
-            await kernel.load(Temporal())
+            await kernel.load(Temporal(given=caller))
             await kernel.load(InjectionScreen(judge=Scripted()))
-            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+            run = await weather.run(prompt, session="ada", kernel=kernel)
         return run.text
 
 
@@ -160,9 +162,9 @@ class ApprovedForecast:
     async def run(self, prompt: str) -> str:
         """Return the agent's answer."""
         async with Kernel() as kernel:
-            await kernel.load(Temporal())
+            await kernel.load(Temporal(given=caller))
             await kernel.load(Approvals(review=self.review))
-            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+            run = await weather.run(prompt, session="ada", kernel=kernel)
         return run.text
 
 
@@ -174,8 +176,8 @@ class HandedOffForecast:
     async def run(self, prompt: str | None) -> str:
         """Return the agent's answer, from the workflow run that finishes the agent's run."""
         async with Kernel() as kernel:
-            await kernel.load(Temporal(continue_as_new=HandedOffForecast.hand_off))
-            run = await weather.run(prompt, deps={"user": "ada"}, session="ada", kernel=kernel)
+            await kernel.load(Temporal(given=caller, continue_as_new=HandedOffForecast.hand_off))
+            run = await weather.run(prompt, session="ada", kernel=kernel)
         return run.text
 
     @staticmethod
@@ -230,12 +232,12 @@ coder = Agent(name="coder", provider=Scripted(), instructions="Fix what is asked
 
 @workflow.defn
 class Repair:
-    """Runs the coder agent on a prompt, durably, in the repository its deps name."""
+    """Runs the coder agent on a prompt, durably, in the repository its workers are given."""
 
     @workflow.run
     async def run(self, prompt: str, repo: str) -> str:
         """Return the agent's answer."""
         async with Kernel() as kernel:
-            await kernel.load(Temporal())
-            run = await coder.run(prompt, deps={"repo": repo}, kernel=kernel)
+            await kernel.load(Temporal(given={"repo": repo}))
+            run = await coder.run(prompt, kernel=kernel)
         return run.text

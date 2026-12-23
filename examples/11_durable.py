@@ -33,7 +33,7 @@ async def ask(client: Client, prompt: str) -> str:
 async def main() -> None:
     """Connect to a local Temporal server with the worker's agent, and ask once."""
     agent = forecaster(os.environ["ANTHROPIC_API_KEY"])
-    plugin = OstroPlugin(agent=lambda name, deps: agent)
+    plugin = OstroPlugin(agent=lambda name, given: agent)
     client = await Client.connect("localhost:7233", plugins=[plugin])
     print(await ask(client, "Should I take an umbrella in Paris or in Oslo today?"))
 

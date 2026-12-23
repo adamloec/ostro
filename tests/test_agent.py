@@ -96,14 +96,8 @@ async def refuse(event: RunTool, proceed) -> ToolResult:
     return ToolResult(call_id=event.call.id, content=[Text(text="denied")], is_error=True)
 
 
-@tool
-async def balance(deps: dict[str, int], account: str) -> str:
-    """Look up an account's balance."""
-    return str(deps[account])
-
-
 async def admins_only(event: RunTool, proceed) -> ToolResult:
-    if event.run.deps.get("role") == "admin":
+    if "admin" in event.run.agent.scopes:
         return await proceed(event)
     return ToolResult(call_id=event.call.id, content=[Text(text="admins only")], is_error=True)
 
@@ -269,11 +263,11 @@ async def test_linked_files_are_loaded_for_each_request_and_kept_as_links(weathe
 
     loaded = []
 
-    async def load(file: File, deps: str) -> File | Text:
-        loaded.append((file.url, deps))
+    async def load(file: File) -> File | Text:
+        loaded.append(file.url)
         if file.url == "doc:gone":
             return Text(text="notes.txt is gone.")
-        return file.model_copy(update={"url": None, "data": f"{deps} {file.url}".encode()})
+        return file.model_copy(update={"url": None, "data": f"bytes of {file.url}".encode()})
 
     calls = calling(ToolCall(id="1", name="scan", arguments="{}"))
     agent, provider = weather(calls, answering("Done."), tools=[scan], load_file=load)
@@ -281,21 +275,21 @@ async def test_linked_files_are_loaded_for_each_request_and_kept_as_links(weathe
     gone = File(media_type="text/plain", url="doc:gone")
     asked = [Text(text="Pay this."), invoice, gone, invoice]
 
-    run = await agent.run(asked, deps="ada")
+    run = await agent.run(asked)
 
-    sent = invoice.model_copy(update={"url": None, "data": b"ada doc:invoice"})
+    sent = invoice.model_copy(update={"url": None, "data": b"bytes of doc:invoice"})
     missing = Text(text="notes.txt is gone.")
     assert provider.prompts[0].messages[0].parts == [Text(text="Pay this."), sent, missing, sent]
     (scanned,) = provider.prompts[1].messages[-1].parts
     assert isinstance(scanned, ToolResult) and scanned.content == [
-        Text(text="Scanned."), File(media_type="image/png", data=b"ada doc:page"),
+        Text(text="Scanned."), File(media_type="image/png", data=b"bytes of doc:page"),
     ]
     assert run.added[0].parts == asked
     assert [file.url for message in run.added for file in message.links.values()] == [
         "doc:invoice", "doc:gone", "doc:page",
     ]
-    first = [("doc:invoice", "ada"), ("doc:gone", "ada")]
-    assert loaded == [*first, *first, ("doc:page", "ada")]
+    first = ["doc:invoice", "doc:gone"]
+    assert loaded == [*first, *first, "doc:page"]
 
 
 async def test_a_stream_yields_each_piece_as_it_happens(weather):
@@ -429,23 +423,14 @@ async def test_a_run_goes_on_from_history_and_counts_only_its_own_usage(weather)
     assert second.usage == Usage(input_tokens=14, output_tokens=3)
 
 
-async def test_a_runs_deps_reach_the_tools_that_take_them(weather):
-    asking_balance = calling(ToolCall(id="1", name="balance", arguments='{"account": "ada"}'))
-    agent, _ = weather(asking_balance, answering("Ok."))
-    banker = agent.model_copy(update={"tools": [balance]})
-
-    run = await banker.run("What is Ada's balance?", deps={"ada": 120})
-
-    assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="120")])]
-
-
-async def test_a_wrapper_on_run_tool_sees_the_runs_deps(kernel, weather):
+async def test_a_wrapper_on_run_tool_sees_who_the_agent_runs_for(kernel, weather):
     looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
-    agent, _ = weather(looking, answering("Ok."), looking, answering("Ok."))
+    admins, _ = weather(looking, answering("Ok."), scopes=["ada", "admin"])
+    viewers, _ = weather(looking, answering("Ok."), scopes=["bob", "viewer"])
     kernel.root.on(RunTool, admins_only)
 
-    allowed = await agent.run("Find Paris.", deps={"role": "admin"}, kernel=kernel)
-    refused = await agent.run("Find Paris.", deps={"role": "viewer"}, kernel=kernel)
+    allowed = await admins.run("Find Paris.", kernel=kernel)
+    refused = await viewers.run("Find Paris.", kernel=kernel)
 
     assert allowed.added[2].parts == [ToolResult(call_id="1", content=[Text(text="city_042")])]
     assert refused.added[2].parts[0].is_error
@@ -668,8 +653,8 @@ async def test_a_run_past_its_cost_budget_stops():
 
 async def test_a_cost_budget_or_a_ledger_needs_a_price_for_the_model():
     agent = Agent(provider=Scripted(), cost_budget_usd=1)
-    ledger = MemoryLedger(scopes=lambda deps: ["all"])
-    keeping = Agent(provider=Scripted(replies=[answering("Hi.")]), ledger=ledger)
+    unpriced = Scripted(replies=[answering("Hi.")])
+    keeping = Agent(provider=unpriced, ledger=MemoryLedger(), scopes=["all"])
 
     with pytest.raises(ValueError, match="A cost budget needs a price for test"):
         agent.stream("Hi.")
@@ -677,19 +662,37 @@ async def test_a_cost_budget_or_a_ledger_needs_a_price_for_the_model():
         await keeping.run("Hi.")
 
 
+async def test_a_ledger_with_no_scope_to_charge_is_refused_before_the_model_is_asked():
+    provider = Scripted(replies=[answering("Hi.")], price=Price(input=1, output=1))
+    agent = Agent(name="weather", provider=provider, ledger=MemoryLedger())
+
+    with pytest.raises(ValueError, match="A ledger needs scopes to charge, and weather has none"):
+        await agent.run("Hi.")
+
+    assert provider.prompts == []
+
+
+async def test_agents_made_for_each_request_spend_from_one_ledger():
+    replies = [answering(text, Usage(input_tokens=1_000)) for text in ("One.", "Two.")]
+    provider = Scripted(replies=replies, price=Price(input=1, output=10))
+    ledger = MemoryLedger()
+
+    for user in ("ada", "bob"):
+        await Agent(provider=provider, ledger=ledger, scopes=[user, "ops"]).run("Hi.")
+
+    assert ledger.spent_usd == pytest.approx({"ada": 0.001, "bob": 0.001, "ops": 0.002})
+
+
 async def test_a_ledger_is_charged_for_each_reply_and_refuses_once_a_scope_is_spent():
     replies = [answering(text, Usage(input_tokens=1_000)) for text in ("One.", "Two.")]
     provider = Scripted(replies=replies, price=Price(input=1, output=10))
-    ledger = MemoryLedger(
-        scopes=lambda deps: [deps["user"], deps["team"]], limits_usd={"ada": 0.0015},
-    )
-    agent = Agent(provider=provider, ledger=ledger)
-    deps = {"user": "ada", "team": "ops"}
+    ledger = MemoryLedger(limits_usd={"ada": 0.0015})
+    agent = Agent(provider=provider, ledger=ledger, scopes=["ada", "ops"])
 
-    await agent.run("Hi.", deps=deps)
-    await agent.run("Hi again.", deps=deps)
+    await agent.run("Hi.")
+    await agent.run("Hi again.")
     with pytest.raises(LimitError, match=r"ada has spent \$0.0020, its limit of \$0.0015"):
-        await agent.run("Once more.", deps=deps)
+        await agent.run("Once more.")
 
     assert len(provider.prompts) == 2
     assert ledger.spent_usd == pytest.approx({"ada": 0.002, "ops": 0.002})

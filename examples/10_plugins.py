@@ -54,8 +54,8 @@ class Timing(BasePlugin):
 
 
 async def on_call_only(event: RunTool) -> str | None:
-    """Refuse a restart unless the run's caller is on call, with the reason the model reads."""
-    if event.call.name == "restart" and event.run.deps != "on-call":
+    """Refuse a restart unless the agent runs for someone on call: the model reads why."""
+    if event.call.name == "restart" and "on-call" not in event.run.agent.scopes:
         return "Only the engineer on call may restart a service. Ask them to."
     return None
 
@@ -65,6 +65,7 @@ async def main() -> None:
     agent = Agent(
         provider=Anthropic(model="claude-opus-5-5", api_key=os.environ["ANTHROPIC_API_KEY"]),
         tools=[read_log, restart],
+        scopes=["intern"],
         result_chars=2_000,
     )
     async with Kernel() as kernel:
@@ -72,9 +73,7 @@ async def main() -> None:
         await kernel.load(LoopGuard())
         await kernel.load(Timing())
 
-        run = await agent.run(
-            "Check the billing service's log, then restart it.", deps="intern", kernel=kernel,
-        )
+        run = await agent.run("Check the billing service's log, then restart it.", kernel=kernel)
 
     print(run.text)
 

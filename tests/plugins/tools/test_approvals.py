@@ -20,7 +20,7 @@ async def peek(path: str) -> str:
 
 
 async def admins_may_delete(event: RunTool) -> str | None:
-    if event.call.name != "delete" or event.run.deps == "admin":
+    if event.call.name != "delete" or "admin" in event.run.agent.scopes:
         return None
     return "Only an admin may delete files, and this user is not one."
 
@@ -29,10 +29,12 @@ async def test_a_call_runs_only_when_its_review_lets_it(kernel):
     await kernel.load(Approvals(review=admins_may_delete))
     deleting = ToolCall(id="1", name="delete", arguments='{"path": "a.txt"}')
     replies = [calling(deleting), answering("Done."), calling(deleting), answering("I can't.")]
-    agent = Agent(provider=Scripted(replies=replies), tools=[delete])
+    provider = Scripted(replies=replies)
+    admins = Agent(provider=provider, tools=[delete], scopes=["admin"])
+    viewers = Agent(provider=provider, tools=[delete], scopes=["viewer"])
 
-    allowed = await agent.run("Delete a.txt.", deps="admin", kernel=kernel)
-    refused = await agent.run("Delete a.txt.", deps="viewer", kernel=kernel)
+    allowed = await admins.run("Delete a.txt.", kernel=kernel)
+    refused = await viewers.run("Delete a.txt.", kernel=kernel)
 
     deleted = Text(text="Deleted a.txt.")
     refusal = Text(text="Only an admin may delete files, and this user is not one.")

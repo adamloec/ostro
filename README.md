@@ -94,7 +94,7 @@ async for piece in stream:
             print(f"[{piece.name}({piece.arguments})]")
 ```
 
-Both take `history=`, `session=`, `deps=` and `kernel=`, each described below. The loop runs
+Both take `history=`, `session=` and `kernel=`, each described below. The loop runs
 until the model answers without calling a tool. A reply's tool calls run concurrently, and their
 results go back as one message. Before the last turn `max_turns` allows, the model is told to
 finish, and it may call no tools.
@@ -147,8 +147,8 @@ Chat Completions takes a `url` for images alone. A tool returns files the same w
 and give the agent a `load_file` that finds the file by it:
 
 ```python
-async def load(file: File, deps: Deps) -> File | Text:
-    data = await deps.bucket.read(file.url)
+async def load(file: File) -> File | Text:
+    data = await bucket.read(file.url)
     if data is None:
         return Text(text=f"{file.name} was deleted.")
     return File(media_type=file.media_type, data=data, name=file.name)
@@ -160,7 +160,6 @@ await agent.run(
         File(media_type="application/pdf", url="invoices/7.pdf", name="7.pdf"),
     ],
     session="ada",
-    deps=deps,
 )
 ```
 
@@ -181,26 +180,31 @@ pass through Temporal.
 from typing import Annotated
 from pydantic import Field
 
-@tool(timeout_seconds=10)
-async def order_status(
-    order: Annotated[str, Field(description="The order's id, such as ORD-0042.")],
-    deps: Shop,
-) -> str:
-    """Get an order's status."""
-    if order not in deps.orders:
-        raise ValueError(f"No order {order!r}. An id is ORD- and four digits: 42 is ORD-0042.")
-    return deps.orders[order]
-
 @tool
 def shipping_days(country: str) -> str:
     """A plain function runs in a thread, so a blocking call holds up nothing."""
     ...
 
-run = await agent.run("Where is order 42?", deps=Shop(...))
+class Shop:
+    def __init__(self, database: Database, customer: str) -> None:
+        self.database, self.customer = database, customer
+
+    @tool(timeout_seconds=10)
+    async def order_status(
+        self, order: Annotated[str, Field(description="The order's id, such as ORD-0042.")],
+    ) -> str:
+        """Get an order's status."""
+        return await self.database.status(order, self.customer)
+
+shop = Shop(database, customer="ada")
+agent = Agent(provider=provider, tools=[shop.order_status, shipping_days])
+run = await agent.run("Where is order 42?")
 ```
 
-- **`deps`:** a parameter named `deps` receives what the run was given, such as a database or the
-  signed-in user. It is not shown to the model.
+- **What a tool needs:** a tool that needs a database or the signed-in user is a method, and its
+  object holds them. The model never sees the object, and the run is passed nothing. Make the
+  object and its agent for each request: ten tools and their agent take about a tenth of a
+  millisecond, since the schemas are made once, with the class.
 - **Errors:** an error a tool raises goes back to the model as `TypeName: message`, so it can fix
   its call. In measured runs on GPT-5.4 nano, this wording got far more calls fixed than a JSON
   error object.
@@ -225,7 +229,7 @@ run = await agent.run("Where is order 42?", deps=Shop(...))
   each wait for those before them and hold up those after, such as one that changes what others
   read.
 - **Agents as tools:** a tool can run another agent and return its answer, such as
-  `(await researcher.run(question, deps=deps)).text`. In a durable run, the other agent runs in a
+  `(await researcher.run(question)).text`. In a durable run, the other agent runs in a
   child workflow instead: see [Durable runs](#durable-runs).
 
 The full version is in [`examples/03_tools.py`](examples/03_tools.py).
@@ -429,18 +433,17 @@ agent = Agent(
   model reads on with the built-in `read_result` tool, `result_chars` at a time. Without one,
   the note only says how much was cut.
 - **Spend across runs:** a ledger keeps what runs spend against limits that outlast one run, such
-  as a user's or a team's. Each request is refused with `LimitError` once a scope the run spends
-  in is spent, and each reply's cost, a broken-off one's included, is charged to every scope.
+  as a user's or a team's. The agent's `scopes` name who it runs for. Each request is refused with
+  `LimitError` once one of them is spent, and each reply's cost, a broken-off one's included, is
+  charged to every one. Give every agent the same ledger.
   `MemoryLedger` keeps it in memory; a ledger of your own subclasses `BaseLedger` with `check` and
   `charge`, such as one on your database. It needs the provider's price.
 
 ```python
 from ostro import MemoryLedger
 
-ledger = MemoryLedger(
-    scopes=lambda deps: [deps.user, deps.team],
-    limits_usd={"team-ops": 50.0},
-)
+ledger = MemoryLedger(limits_usd={"team-ops": 50.0})
+agent = Agent(provider=provider, ledger=ledger, scopes=["ada", "team-ops"])
 ```
 
 ## Skills
@@ -488,14 +491,15 @@ from ostro.plugins.tools import Approvals
 from ostro.tools import RunTool
 
 async def on_call_only(event: RunTool) -> str | None:
-    if event.call.name == "restart" and event.run.deps != "on-call":
+    if event.call.name == "restart" and "on-call" not in event.run.agent.scopes:
         return "Only the engineer on call may restart a service."
     return None
 
+agent = Agent(provider=provider, tools=[restart], scopes=["ada", "intern"])
 async with Kernel() as kernel:
     await kernel.load(Approvals(review=on_call_only))
     await kernel.load(LoopGuard())
-    run = await agent.run("Restart billing.", deps="intern", kernel=kernel)
+    run = await agent.run("Restart billing.", kernel=kernel)
 ```
 
 The built-in plugins:
@@ -748,7 +752,7 @@ class Forecast:
             run = await forecaster().run(prompt, kernel=kernel)
         return run.text
 
-plugin = OstroPlugin(agent=lambda name, deps: worker_agent)
+plugin = OstroPlugin(agent=lambda name, given: worker_agent)
 client = await Client.connect("localhost:7233", plugins=[plugin])
 ```
 
@@ -756,9 +760,29 @@ The activities find the worker's copy of the agent by name, so the API key stays
 and never enters the workflow's history. So do its ledger and store: the reply step checks and
 charges the worker's ledger, and the tool step cuts a long result and keeps the rest in the
 worker's store, so it never enters the history whole. A ledger's refusal is not retried. To
-trace durable runs, see [Tracing](#tracing). `OstroPlugin(publish=...)` shows the run live from the worker, given each event and the run's
-deps: a `ContextRead` before each reply, the reply's chunks as they arrive, and each tool call
-before it runs and its result after. See [`examples/11_durable.py`](examples/11_durable.py).
+trace durable runs, see [Tracing](#tracing). `OstroPlugin(publish=...)` shows the run live from the
+worker, given each event and what the workflow gave: a `ContextRead` before each reply, the reply's
+chunks as they arrive, and each tool call before it runs and its result after. See
+[`examples/11_durable.py`](examples/11_durable.py).
+
+**Tell the worker who a run is for.** The worker is another process, so it makes the agent again for
+each step. What it needs to know goes in `Temporal(given=...)`, and reaches the function that makes
+the agent:
+
+```python
+await kernel.load(Temporal(given={"customer": customer}))  # in the workflow
+
+def found(name: str, given: dict[str, str]) -> Agent:      # on the worker
+    shop = Shop(database, given["customer"])
+    return Agent(name=name, provider=provider, tools=[shop.order_status])
+
+plugin = OstroPlugin(agent=found)
+```
+
+`given` is anything JSON can hold. Set `OstroPlugin(given_type=...)` to get a dataclass or a pydantic
+model back as one. It joins the workflow's history, so leave secrets out. The workflow's agent needs
+no tools but those that orchestrate, described below. Give both agents the `scopes`: approvals in
+the workflow read its agent's, and the ledger charges the worker's.
 
 **Give a durable run a session.** The reply activity then keeps the session itself, and is sent
 only what the store does not hold: the latest results whole, earlier messages by their place in
@@ -827,13 +851,13 @@ it does:
 
 ```python
 plugin = OstroPlugin(
-    agent=lambda name, deps: coder,
-    plugins=lambda name, deps: [LocalWorkspace(root=deps["repo"]), Coding()],
+    agent=lambda name, given: coder,
+    plugins=lambda name, given: [LocalWorkspace(root=given["repo"]), Coding()],
 )
 ```
 
 Return new plugins each time. A call can run on any worker, so a plugin keeps nothing from one to
-the next, and the run's deps say where what it acts on lives. A command `Coding` runs may take
+the next, and `given` says where what it acts on lives. A command `Coding` runs may take
 300 seconds, as long as a tool call may: for longer ones, set `Temporal(tool_seconds=...)` above
 `Coding(timeout_seconds=...)`, so the harness stops a command before Temporal stops the call.
 
@@ -896,7 +920,7 @@ factory is asked for the name `InjectionScreen.judging` and returns an agent wit
 provider:
 
 ```python
-def found(name: str, deps: Any) -> Agent:
+def found(name: str, given: Any) -> Agent:
     if name == InjectionScreen.judging:
         return Agent(name=name, provider=Anthropic(model="claude-haiku-5-5", api_key=key))
     return worker_agent
@@ -959,7 +983,7 @@ Each example runs on its own, with the API key it names in the environment:
 |---|---|
 | [`01_hello.py`](examples/01_hello.py) | An agent, a run, its usage and cost |
 | [`02_streaming.py`](examples/02_streaming.py) | Text, tool calls and results as they happen |
-| [`03_tools.py`](examples/03_tools.py) | Async and plain tools, `deps`, timeouts, an error the model fixes |
+| [`03_tools.py`](examples/03_tools.py) | Async and plain tools, a tool that holds its database, timeouts, an error the model fixes |
 | [`04_typed_output.py`](examples/04_typed_output.py) | A pydantic model as the answer |
 | [`05_conversations.py`](examples/05_conversations.py) | History, and sessions in a `FileStore` |
 | [`06_settings_and_limits.py`](examples/06_settings_and_limits.py) | Effort, thinking, caching, budgets, compaction |

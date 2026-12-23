@@ -72,8 +72,8 @@ class Profile:
         """Return Ostro's Temporal plugin, with the errand's agents and a worker's plugin."""
         return [
             OstroPlugin(
-                agent=lambda name, deps: agents[name],
-                plugins=lambda name, deps: [Places()] if name == "plugin" else [],
+                agent=lambda name, given: agents[name],
+                plugins=lambda name, given: [Places()] if name == "plugin" else [],
             ),
         ]
 

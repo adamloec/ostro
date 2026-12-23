@@ -12,7 +12,7 @@ import json
 import sys
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache, partial
 from typing import TYPE_CHECKING, Any, overload
 
@@ -61,7 +61,6 @@ class Tool:
             arguments passed on unchecked, for a tool another process checks, such as an MCP
             server's.
         function: Called with the validated arguments as keywords.
-        takes_deps: Whether ``function`` also takes the run's dependencies, as ``deps``.
         timeout_seconds: How long one call may run before it is stopped. None lets it run.
         reads_only: Whether it only reads, changing nothing, so ``Approvals`` runs it in any
             mode.
@@ -73,22 +72,39 @@ class Tool:
             place of its agent's ``result_chars``. None takes the agent's.
         runs_alone: Whether each of its calls waits for those before it in the reply to finish,
             and holds up those after it, as one that changes what others read must.
+        takes_self: Whether ``function`` is a method still without its object, as on the class.
+            Read from an object, as ``shop.order_status``, the tool holds that object.
+
+    Raises:
+        TypeError: Its ``spec`` was asked for while it is a method without its object.
     """
 
     name: str
     description: str
     parameters: type[BaseModel] | dict[str, Any]
     function: ToolFunction
-    takes_deps: bool = False
     timeout_seconds: float | None = None
     reads_only: bool = False
     orchestrates: bool = False
     result_chars: int | None = None
     runs_alone: bool = False
+    takes_self: bool = False
+
+    def __get__(self, instance: object | None, owner: type | None = None) -> Tool:
+        """Return the tool holding the object it is read from, when it is a method.
+
+        The tool of every object shares the parameters made once with the class, so a new
+        object for each run costs next to nothing.
+        """
+        if instance is None or not self.takes_self:
+            return self
+        return replace(self, function=partial(self.function, instance), takes_self=False)
 
     @cached_property
     def spec(self) -> ToolSpec:
         """The tool as a model sees it, with its marks, made once."""
+        if self.takes_self:
+            raise TypeError(f"{self.name} is a method: give the tool of an object, not its class's")
         parameters = self.parameters
         schema = parameters if isinstance(parameters, dict) else PromptSchema.of(parameters)
         return ToolSpec(
@@ -122,7 +138,7 @@ class Tool:
                 ... if parameter.default is parameter.empty else parameter.default,
             )
             for name, parameter in signature.items()
-            if name != "deps"
+            if name != "self"
         }
         parameters = create_model(
             function.__name__, __config__=ConfigDict(extra="forbid"), **fields,
@@ -138,12 +154,12 @@ class Tool:
             description,
             parameters,
             calls,
-            "deps" in signature,
             timeout_seconds,
             reads_only,
             orchestrates,
             result_chars,
             runs_alone,
+            "self" in signature,
         )
 
     def arguments(self, raw: str) -> dict[str, Any]:
@@ -159,7 +175,7 @@ class Tool:
             raise ValueError("The arguments are not a JSON object")
         return given
 
-    async def run(self, call: ToolCall, deps: Any = None) -> ToolResult:
+    async def run(self, call: ToolCall) -> ToolResult:
         """Run the tool for one call.
 
         Arguments that do not validate, a call that runs past ``timeout_seconds``, and an
@@ -168,17 +184,15 @@ class Tool:
 
         Args:
             call: The model's call.
-            deps: The run's dependencies, passed on when the function takes them.
         """
         try:
             arguments = self.arguments(call.arguments)
         except ValueError as error:
             failure = Text(text=f"The arguments are invalid: {error}")
             return ToolResult(call_id=call.id, content=[failure], is_error=True)
-        keywords = {**arguments, **({"deps": deps} if self.takes_deps else {})}
         try:
             async with asyncio.timeout(self.timeout_seconds):
-                returned = await self.function(**keywords)
+                returned = await self.function(**arguments)
             result = returned if isinstance(returned, Result) else Result(returned)
             data = to_jsonable_python(result.data)
         except TimeoutError:
@@ -228,8 +242,10 @@ def tool(
 
     The function's name names the tool and its docstring describes it to the model. Its
     parameters are the tool's arguments, validated by their annotations, with their defaults. To
-    describe one, annotate it as ``Annotated[str, Field(description=...)]``. A parameter named
-    ``deps`` is not an argument: it receives the dependencies the run was given.
+    describe one, annotate it as ``Annotated[str, Field(description=...)]``.
+
+    A method becomes a tool of each object of its class, which holds what the tool needs, such
+    as a database and the signed-in user: ``tools=[Shop(database, user).order_status]``.
 
     It returns text for the model to read, text and files, or a ``Result``, which holds data for
     the application besides.
@@ -280,8 +296,8 @@ class RunTool(Call[ToolResult]):
     Attributes:
         call: The model's call.
         tool: The offered tool it names, or None when no tool has that name.
-        run: The run the call belongs to: its dependencies, such as who it runs for, and what
-            it has added so far, the reply holding this call included.
+        run: The run the call belongs to: its agent, whose ``scopes`` say who it runs for, and
+            what it has added so far, the reply holding this call included.
     """
 
     call: ToolCall
@@ -294,7 +310,7 @@ class RunTool(Call[ToolResult]):
         if event.tool is None:
             missing = Text(text=f"No tool is named {event.call.name}")
             return ToolResult(call_id=event.call.id, content=[missing], is_error=True)
-        return await event.run.agent.use(event.tool, event.call, event.run.deps)
+        return await event.run.agent.use(event.tool, event.call)
 
 
 class KeptResult(BaseModel):
