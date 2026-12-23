@@ -13,8 +13,9 @@ import os
 import tempfile
 from pathlib import Path
 
-from ostro import Agent, FileStore
+from ostro import Agent
 from ostro.providers import Anthropic
+from ostro.storage import FileStore
 
 
 async def main() -> None:

@@ -8,7 +8,7 @@ from temporalio import activity, workflow
 with workflow.unsafe.imports_passed_through():
     from pydantic_ai.durable_exec.temporal import PydanticAIWorkflow
 
-    from ostro.kernel import Kernel
+    from ostro import Kernel
     from ostro.plugins.durability.temporal import Temporal
     from tests.performance.durable.agents import Errand, agents, rival
 

@@ -1,7 +1,6 @@
 """Loop guard: a call a run keeps repeating is refused."""
 
-from ostro import Agent, tool
-from ostro.messages import Text, ToolCall, ToolResult
+from ostro import Agent, Text, ToolCall, ToolResult, tool
 from ostro.plugins.guards import LoopGuard
 from ostro.testing import Scripted, answering, calling
 

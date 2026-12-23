@@ -5,8 +5,7 @@ import subprocess
 
 import pytest
 
-from ostro import Agent
-from ostro.messages import Text, ToolCall, ToolResult
+from ostro import Agent, Text, ToolCall, ToolResult
 from ostro.plugins.tools import ApprovalMode, Approvals
 from ostro.plugins.workspaces import LocalWorkspace
 from ostro.testing import Scripted, answering, calling

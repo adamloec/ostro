@@ -8,15 +8,14 @@ from typing import Any
 from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
-    from ostro import Agent, MemoryStore, Run, tool
-    from ostro.kernel import Kernel
-    from ostro.mcp import StdioServer
+    from ostro import Agent, Kernel, Run, RunTool, tool
     from ostro.plugins.durability.temporal import Temporal
     from ostro.plugins.guards import InjectionScreen
     from ostro.plugins.observability import Tracing
     from ostro.plugins.tools import Approvals
+    from ostro.protocols.mcp import StdioServer
+    from ostro.storage import MemoryStore
     from ostro.testing import Scripted
-    from ostro.tools import RunTool
 
 
 @tool
@@ -31,7 +30,11 @@ weather = Agent(
     tools=[
         city_id,
         StdioServer(
-            command=[sys.executable, str(Path(__file__).parents[2] / "mcp_server.py"), "--modern"],
+            command=[
+                sys.executable,
+                str(Path(__file__).parents[2] / "protocols" / "mcp" / "mcp_server.py"),
+                "--modern",
+            ],
         ),
     ],
     store=MemoryStore(),

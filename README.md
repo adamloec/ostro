@@ -85,7 +85,7 @@ run.usage      # tokens, and cost in dollars when the model's price is known
 arrive in pieces. A tool call arrives whole, followed by its result.
 
 ```python
-from ostro.messages import Text, ToolCall
+from ostro import Text, ToolCall
 
 stream = agent.stream("Do I need a jacket in Paris?")
 async for piece in stream:
@@ -133,7 +133,7 @@ tool runs in a thread, which cannot be cancelled: it runs on, and what it return
 A prompt can hold files beside its text:
 
 ```python
-from ostro.messages import File, Text
+from ostro import File, Text
 
 await agent.run([
     Text(text="What does this invoice come to?"),
@@ -242,7 +242,7 @@ An MCP server goes in the same `tools` list as your functions. A tool is a tool 
 from.
 
 ```python
-from ostro.mcp import HttpServer, StdioServer
+from ostro.protocols.mcp import HttpServer, StdioServer
 
 docs = HttpServer(url="https://example.com/mcp", headers={"authorization": "Bearer ..."})
 notes = StdioServer(command=["python", "notes_server.py"])
@@ -304,7 +304,7 @@ Or give the agent a store and each run a session. The run loads the session and 
 message the moment it completes:
 
 ```python
-from ostro import FileStore, MemoryStore
+from ostro.storage import FileStore, MemoryStore
 
 agent = Agent(provider=provider, store=FileStore(directory=Path("sessions")))
 await agent.run("Remember: my favorite color is green.", session="ada")
@@ -442,7 +442,7 @@ agent = Agent(
   `charge`, such as one on your database. It needs the provider's price.
 
 ```python
-from ostro import MemoryLedger
+from ostro.storage import MemoryLedger
 
 ledger = MemoryLedger(limits_usd={"team-ops": 50.0})
 agent = Agent(provider=provider, ledger=ledger, scopes=["ada", "team-ops"])
@@ -487,10 +487,9 @@ signals:
 | `RunEnded` | a run ends | watch it; it carries what ended it |
 
 ```python
-from ostro.kernel import Kernel
+from ostro import Kernel, RunTool
 from ostro.plugins.guards import LoopGuard
 from ostro.plugins.tools import Approvals
-from ostro.tools import RunTool
 
 async def on_call_only(event: RunTool) -> str | None:
     if event.call.name == "restart" and "on-call" not in event.run.agent.scopes:
@@ -536,7 +535,7 @@ async with Kernel() as kernel:
 A plugin of your own is a class with an `apply` method:
 
 ```python
-from ostro.kernel import BasePlugin, Context
+from ostro import BasePlugin, Context
 
 class Timing(BasePlugin):
     async def apply(self, ctx: Context) -> None:
@@ -661,7 +660,7 @@ Code's, on your Claude plan or an API key. It needs
 [Claude Code](https://code.claude.com/docs/en/setup) installed.
 
 ```python
-from ostro.agents import ClaudeCode
+from ostro.providers import ClaudeCode
 
 agent = ClaudeCode(root="my-project", tools=[look_up_order])
 async with Kernel() as kernel:
@@ -692,7 +691,7 @@ plugins. `instructions` add to Claude Code's own system prompt.
 ### Its account
 
 ```python
-from ostro.agents import ClaudeCodeAccount
+from ostro.providers import ClaudeCodeAccount
 
 account = ClaudeCodeAccount()              # the Claude plan signed in to on this machine
 account = ClaudeCodeAccount(api_key=...)   # or each request billed to a key
@@ -1076,6 +1075,21 @@ uv sync --group dev
 uv run pytest            # offline: model calls replay from recorded cassettes
 uv run ruff check
 ```
+
+Where the code is, in `src/ostro/`:
+
+| Folder | What it holds |
+|---|---|
+| `core/` | what an agent is and how it runs, and the base of everything that plugs into it |
+| `providers/` | what powers an agent: model APIs, and Claude Code |
+| `plugins/` | what changes how an agent behaves, such as approvals, guards and tracing |
+| `storage/` | where conversations and spending are kept |
+| `protocols/` | how Ostro talks to other programs, such as MCP servers |
+| `lib/` | small helpers, and the errors |
+
+`core/` imports no other folder but `lib/`, and an application imports from `ostro` rather than
+`ostro.core`, so the core can change inside without breaking it. `tests/` has the same folders, and
+`tests/test_layout.py` checks both rules.
 
 Tests that call a model replay exchanges recorded in `cassettes/` folders. A replay fails when a
 request differs from the recorded one. To record again against the real APIs:

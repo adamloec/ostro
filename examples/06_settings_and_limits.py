@@ -12,9 +12,8 @@ its replies, ``token_budget`` and ``cost_budget_usd`` stop it with ``LimitError`
 import asyncio
 import os
 
-from ostro import Agent
+from ostro import Agent, Text, Thinking
 from ostro.lib.exceptions import LimitError
-from ostro.messages import Text, Thinking
 from ostro.providers import Anthropic, Capability, Effort, Settings
 
 

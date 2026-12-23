@@ -17,10 +17,10 @@ from temporalio.contrib.opentelemetry import OpenTelemetryPlugin, create_tracer_
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from ostro import Agent, MemoryStore, tool
-from ostro.messages import Message, ToolCall, Usage
+from ostro import Agent, Message, ToolCall, Usage, tool
 from ostro.plugins.durability.temporal import OstroPlugin
 from ostro.plugins.observability import Tracing
+from ostro.storage import MemoryStore
 from ostro.testing import Scripted, answering, calling
 from tests.plugins.durability.workflows import TracedForecast, weather
 

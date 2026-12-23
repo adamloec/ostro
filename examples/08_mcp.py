@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from ostro import Agent, tool
-from ostro.mcp import StdioServer
+from ostro.protocols.mcp import StdioServer
 from ostro.providers import Anthropic
 
 

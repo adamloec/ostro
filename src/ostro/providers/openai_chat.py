@@ -7,9 +7,7 @@ from typing import Any, ClassVar
 
 from pydantic import Field
 
-from ostro.lib.exceptions import ProviderError
-from ostro.lib.sse import server_events
-from ostro.messages import (
+from ostro.core.messages import (
     Chunk,
     File,
     Message,
@@ -21,9 +19,12 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
+from ostro.core.prompt import Prompt
+from ostro.core.provider import BaseProvider, Capability, ModelInfo
+from ostro.lib.exceptions import ProviderError
+from ostro.lib.sse import server_events
+from ostro.providers.models import ModelTable
 from ostro.providers.openai import OpenAIModel
-from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, Capability, ModelInfo
 
 
 class OpenAIChat(BaseProvider):
@@ -55,7 +56,7 @@ class OpenAIChat(BaseProvider):
             Capability.EMBEDDING,
         },
     )
-    models: ClassVar[dict[str, ModelInfo]] = ModelInfo.table("openai")
+    models: ClassVar[dict[str, ModelInfo]] = ModelTable.of("openai")
     exhausted: ClassVar[frozenset[str]] = frozenset({"insufficient_quota"})
     stop_reasons: ClassVar[dict[str, StopReason]] = {
         "stop": StopReason.END_TURN,

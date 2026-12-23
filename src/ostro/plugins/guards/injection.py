@@ -6,12 +6,12 @@ from typing import ClassVar
 
 from pydantic import BaseModel, Field
 
-from ostro.agent import Agent
-from ostro.kernel import BasePlugin, Context, Kernel
-from ostro.messages import Text, ToolResult
-from ostro.plugins.durability.base import BaseDurability
-from ostro.providers import BaseProvider
-from ostro.tools import RunTool
+from ostro.core.agent import Agent
+from ostro.core.durability import BaseDurability
+from ostro.core.events import RunTool
+from ostro.core.kernel import BasePlugin, Context, Kernel
+from ostro.core.messages import Text, ToolResult
+from ostro.core.provider import BaseProvider
 
 
 class Risk(StrEnum):

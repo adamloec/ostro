@@ -46,15 +46,24 @@ from temporalio.plugin import SimplePlugin
 from temporalio.worker import WorkerConfig, WorkflowRunner
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
-from ostro.agent import Agent, ContextRead, KeepMessages, ListInstructions, Run, StreamReply
-from ostro.kernel import BasePlugin, Context, Kernel
+from ostro.core.agent import Agent
+from ostro.core.durability import BaseDurability, Offer
+from ostro.core.events import (
+    ContextRead,
+    KeepMessages,
+    ListInstructions,
+    ListSkills,
+    ListTools,
+    RunTool,
+    StreamReply,
+)
+from ostro.core.kernel import BasePlugin, Context, Kernel
+from ostro.core.messages import Chunk, Message, Role, StopReason, ToolCall, ToolResult
+from ostro.core.prompt import Prompt, ToolSpec
+from ostro.core.run import Run
+from ostro.core.store import BaseStore
+from ostro.core.tools import Tool
 from ostro.lib.exceptions import ConflictError, LimitError, ProviderError
-from ostro.messages import Chunk, Message, Role, StopReason, ToolCall, ToolResult
-from ostro.plugins.durability.base import BaseDurability, Offer
-from ostro.providers import Prompt, ToolSpec
-from ostro.skills import ListSkills
-from ostro.stores import BaseStore
-from ostro.tools import ListTools, RunTool, Tool
 
 
 class Step(BaseModel):

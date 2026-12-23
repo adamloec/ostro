@@ -1,7 +1,6 @@
 """Tool search: a run's tools stay out of the requests until the model finds them."""
 
-from ostro import Agent, tool
-from ostro.messages import Text, ToolCall, ToolResult
+from ostro import Agent, Text, ToolCall, ToolResult, tool
 from ostro.plugins.tools import ToolSearch
 from ostro.testing import Scripted, answering, calling
 

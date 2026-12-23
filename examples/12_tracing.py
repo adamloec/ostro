@@ -22,8 +22,7 @@ from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
 
-from ostro import Agent, tool
-from ostro.kernel import Kernel
+from ostro import Agent, Kernel, tool
 from ostro.plugins.observability import Tracing
 from ostro.providers import Anthropic
 

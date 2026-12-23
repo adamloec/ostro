@@ -7,9 +7,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import Field
 
-from ostro.lib.exceptions import ProviderError
-from ostro.lib.sse import server_events
-from ostro.messages import (
+from ostro.core.messages import (
     Chunk,
     Compaction,
     File,
@@ -22,8 +20,11 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, Capability, ModelInfo
+from ostro.core.prompt import Prompt
+from ostro.core.provider import BaseProvider, Capability, ModelInfo
+from ostro.lib.exceptions import ProviderError
+from ostro.lib.sse import server_events
+from ostro.providers.models import ModelTable
 
 type OpenAIModel = Literal[
     "chat-latest",
@@ -112,7 +113,7 @@ class OpenAI(BaseProvider):
         },
     )
     compaction_floor: ClassVar[int] = 1_000
-    models: ClassVar[dict[str, ModelInfo]] = ModelInfo.table("openai")
+    models: ClassVar[dict[str, ModelInfo]] = ModelTable.of("openai")
     exhausted: ClassVar[frozenset[str]] = frozenset({"insufficient_quota"})
 
     name: str = Field(default="openai", description="The provider's name, as its errors report it.")

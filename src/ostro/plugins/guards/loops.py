@@ -4,9 +4,9 @@ from collections.abc import Awaitable, Callable
 
 from pydantic import Field
 
-from ostro.kernel import BasePlugin, Context
-from ostro.messages import Text, ToolCall, ToolResult
-from ostro.tools import RunTool
+from ostro.core.events import RunTool
+from ostro.core.kernel import BasePlugin, Context
+from ostro.core.messages import Text, ToolCall, ToolResult
 
 
 class LoopGuard(BasePlugin):

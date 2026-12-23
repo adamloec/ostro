@@ -15,13 +15,10 @@ import os
 import time
 from collections.abc import Awaitable, Callable
 
-from ostro import Agent, tool
-from ostro.kernel import BasePlugin, Context, Kernel
-from ostro.messages import ToolResult
+from ostro import Agent, BasePlugin, Context, Kernel, RunTool, ToolResult, tool
 from ostro.plugins.guards import LoopGuard
 from ostro.plugins.tools import Approvals
 from ostro.providers import Anthropic
-from ostro.tools import RunTool
 
 
 @tool

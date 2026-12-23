@@ -15,12 +15,9 @@ import asyncio
 import tempfile
 from pathlib import Path
 
-from ostro import tool
-from ostro.agents import ClaudeCode, ClaudeCodeAccount
-from ostro.kernel import Kernel
-from ostro.messages import Text
+from ostro import Kernel, RunTool, Text, tool
 from ostro.plugins.tools import ApprovalMode, Approvals
-from ostro.tools import RunTool
+from ostro.providers import ClaudeCode, ClaudeCodeAccount
 
 
 @tool(reads_only=True)

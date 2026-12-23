@@ -1,10 +1,8 @@
 """Approvals: a tool call runs only as the mode allows, and the mode can change at any time."""
 
-from ostro import Agent, tool
-from ostro.messages import Text, ToolCall, ToolResult
+from ostro import Agent, RunTool, Text, ToolCall, ToolResult, tool
 from ostro.plugins.tools import ApprovalMode, Approvals
 from ostro.testing import Scripted, answering, calling
-from ostro.tools import RunTool
 
 
 @tool

@@ -1,7 +1,6 @@
 """Adaptive effort: each request's effort comes from where the run stands."""
 
-from ostro import Agent, tool
-from ostro.messages import ToolCall
+from ostro import Agent, ToolCall, tool
 from ostro.plugins.tuning import AdaptiveEffort
 from ostro.providers import Effort, Settings
 from ostro.testing import Scripted, answering, calling

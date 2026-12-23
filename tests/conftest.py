@@ -17,8 +17,7 @@ from pathlib import Path
 import httpx2
 import pytest
 
-from ostro.kernel import Kernel
-from ostro.messages import Message, Role
+from ostro import Kernel, Message, Role
 from ostro.providers import BaseProvider, Prompt
 
 

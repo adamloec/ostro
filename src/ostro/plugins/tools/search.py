@@ -8,11 +8,12 @@ from typing import ClassVar
 
 from pydantic import Field
 
-from ostro.agent import Run, StreamReply
-from ostro.kernel import BasePlugin, Context
-from ostro.messages import Text, ToolCall, ToolResult
-from ostro.providers import ToolSpec
-from ostro.tools import RunTool, Tool
+from ostro.core.events import RunTool, StreamReply
+from ostro.core.kernel import BasePlugin, Context
+from ostro.core.messages import Text, ToolCall, ToolResult
+from ostro.core.prompt import ToolSpec
+from ostro.core.run import Run
+from ostro.core.tools import Tool
 
 
 class ToolSearch(BasePlugin):

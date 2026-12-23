@@ -6,8 +6,8 @@ from collections.abc import Callable, Iterator
 import httpx2
 import pytest
 
+from ostro import Usage
 from ostro.lib.exceptions import ProviderError
-from ostro.messages import Usage
 from ostro.providers import Anthropic, OpenAI, OpenAIChat, Price
 
 

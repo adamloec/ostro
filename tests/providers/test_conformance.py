@@ -18,17 +18,7 @@ from typing import Any, ClassVar
 import pytest
 from pydantic import BaseModel
 
-from ostro import Agent, tool
-from ostro.messages import (
-    File,
-    Message,
-    Role,
-    StopReason,
-    Text,
-    Thinking,
-    ToolCall,
-    ToolResult,
-)
+from ostro import Agent, File, Message, Role, StopReason, Text, Thinking, ToolCall, ToolResult, tool
 from ostro.providers import (
     Anthropic,
     BaseProvider,

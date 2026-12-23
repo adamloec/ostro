@@ -4,18 +4,8 @@ import os
 import httpx2
 import pytest
 
+from ostro import File, Message, Role, StopReason, Text, Thinking, ToolCall, ToolResult, Usage
 from ostro.lib.exceptions import ProviderError
-from ostro.messages import (
-    File,
-    Message,
-    Role,
-    StopReason,
-    Text,
-    Thinking,
-    ToolCall,
-    ToolResult,
-    Usage,
-)
 from ostro.providers import Effort, OpenAIChat, Prompt, ToolSpec
 
 

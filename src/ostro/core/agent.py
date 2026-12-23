@@ -1,0 +1,503 @@
+"""Agent — a model with its instructions and tools, and the runs that drive it to an answer."""
+
+import asyncio
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from contextlib import AsyncExitStack, aclosing, nullcontext
+from copy import deepcopy
+from typing import Any, ClassVar, cast
+
+from pydantic import BaseModel, Field, TypeAdapter, field_validator
+
+from ostro.core.kernel import Kernel
+from ostro.core.ledger import BaseLedger
+from ostro.core.messages import (
+    Chunk,
+    Compaction,
+    Content,
+    File,
+    Message,
+    Part,
+    Role,
+    StopReason,
+    Text,
+    ToolCall,
+    ToolResult,
+    Usage,
+)
+from ostro.core.prompt import Prompt, Settings
+from ostro.core.provider import BaseProvider, Capability
+from ostro.core.run import Run
+from ostro.core.server import BaseServer
+from ostro.core.skills import Skill
+from ostro.core.store import BaseStore
+from ostro.core.tools import KeptResult, Tool
+from ostro.lib.exceptions import LimitError, OutputError
+from ostro.lib.schema import AnswerSchema, PromptSchema
+
+
+class Agent[T = str](BaseModel):
+    """An agent: a provider and the model it asks for, instructions, tools, and the run loop.
+
+    Attributes:
+        summarizing: What the model is asked when the conversation is compacted.
+        summarized: What the summary opens with, so the model reads it as its own notes.
+        wrapping_up: What the model is told before the last reply a run allows.
+
+    ``T`` is the type of its final answer: ``str`` unless ``output`` names another. It keeps no
+    state between runs, and costs next to nothing to make, so make one for each request when its
+    tools hold what only that request has, such as the signed-in user. To go on with a
+    conversation, pass one run's ``messages`` as the next one's ``history``, or give the agent a
+    ``store`` and each run the same ``session``. Each run happens in its own scope of a kernel.
+    Given none, a run makes a private kernel, so an agent needs nothing but its provider. Given a
+    host's kernel, it also reaches the tools and wrappers the plugins offer. For a different
+    loop, subclass it and override ``loop``, which builds on ``Run.opened``, ``Run.reply``,
+    ``Run.execute`` and the agent's ``prompt``, ``compact``, ``limit`` and ``answer``.
+    """
+
+    summarizing: ClassVar[str] = (
+        "Summarize the conversation so far for yourself, to go on from in place of it. Keep the "
+        "user's requests, every fact and result you will need, what is done, and what you were "
+        "about to do next."
+    )
+    summarized: ClassVar[str] = "The conversation so far, as you summed it up:\n\n"
+    wrapping_up: ClassVar[str] = (
+        "This is your last reply in this run, and you can call no more tools. Answer now, "
+        "with what you have found, and say what is left undone."
+    )
+
+    name: str = Field(
+        default="agent",
+        description="The agent's name, by which a durable run's workers find it again.",
+    )
+    provider: BaseProvider = Field(
+        description="The provider and the model it asks for, such as "
+        "Anthropic(model=\"claude-opus-5-5\", api_key=...).",
+    )
+    instructions: str = Field(
+        default="", description="The system prompt, sent ahead of the conversation when set.",
+    )
+    settings: Settings = Field(
+        default_factory=Settings,
+        description="How the model is asked for each reply: its effort, token limit, sampling, "
+        "thinking display, stop sequences and caching.",
+    )
+    max_turns: int = Field(
+        default=50,
+        description="The most replies one run asks for. Before the last, the model is told to "
+        "answer, and may call no tools in it.",
+    )
+    tools: list[Tool | BaseServer] = Field(
+        default_factory=list,
+        description="Tools for this agent's runs, offered alongside any a kernel's plugins offer: "
+        "a tool, or an MCP server, whose tools each run lists. A run opens a server that is not "
+        "open and closes it when the run ends.",
+    )
+    skills: list[Skill] = Field(
+        default_factory=list,
+        description="Skills the model may read when a task calls for them. Their names and "
+        "descriptions join the instructions, and the skill tool reads them.",
+    )
+    output: type[T] | dict[str, Any] = Field(
+        default=cast("type[T]", str),
+        description="What the final answer is: str for free text, or a type pydantic validates, "
+        "such as a model, which the answer must match as JSON. A JSON schema gives the answer as "
+        "plain JSON values, for a shape known only as the program runs. A provider that can "
+        "constrain output to a schema is asked to; an answer that does not fit goes back to the "
+        "model with what is wrong, within max_turns.",
+    )
+    token_budget: int | None = Field(
+        default=None,
+        description="The most tokens one run's replies may use, summed. A run past it stops "
+        "with LimitError. None sets no limit.",
+    )
+    compact_at_tokens: int | None = Field(
+        default=None,
+        description="The size, in tokens, at which the conversation is compacted, and later "
+        "prompts start from the summary. A provider that compacts natively does it itself when "
+        "this is at least its compaction_floor; otherwise the model is asked to sum the "
+        "conversation up first. None never compacts.",
+    )
+    cost_budget_usd: float | None = Field(
+        default=None,
+        description="The most one run's replies may cost, in US dollars, summed. A run past it "
+        "stops with LimitError. It needs the provider's price. None sets no limit.",
+    )
+    store: BaseStore | None = Field(
+        default=None,
+        description="Where sessions are kept. A run given a session goes on from what the store "
+        "holds for it, and adds each message to it as the message completes.",
+    )
+    ledger: BaseLedger | None = Field(
+        default=None,
+        description="Where spending is kept across runs, against limits such as a user's or a "
+        "team's. Each request to the model is refused once one of the agent's scopes has spent "
+        "its limit, and each reply's cost is charged to every one. It needs scopes, and the "
+        "provider's price.",
+    )
+    scopes: list[str] = Field(
+        default_factory=list,
+        description="Who the agent runs for, by name, such as a user and their team. The ledger "
+        "charges each, and a plugin reads them from a run's agent, such as to approve a call.",
+    )
+    load_file: Callable[[File], Awaitable[File | Text]] | None = Field(
+        default=None,
+        description="Finds the file each File given by its url stands for, such as in private "
+        "storage. It is called before every request, for each url in the conversation, and what "
+        "it returns is sent in place of the file: the file with its bytes, or with a link that "
+        "works now, or text, such as that it is gone. The "
+        "conversation keeps the file as it was given. In a durable run it is called on the "
+        "worker. None sends the url to the provider.",
+    )
+    result_chars: int | None = Field(
+        default=None,
+        description="The most text, in characters, a tool result gives the model, unless its "
+        "tool sets its own. A longer one is cut to its start. With a store, the whole text is "
+        "kept there under a handle, and the read_result tool reads on from it, this many "
+        "characters at a time. None cuts only the results of tools that set a limit.",
+    )
+
+    def stream(
+        self,
+        prompt: Content | None,
+        *,
+        history: Sequence[Message] = (),
+        session: str | None = None,
+        kernel: Kernel | None = None,
+    ) -> Run[T]:
+        """Start a run on ``prompt`` that goes as you iterate it.
+
+        Args:
+            prompt: What the user asks: text, or text and files such as images and PDFs. None
+                goes on from the history or session as it stands, asking for the next reply: one
+                that ends with a prompt or tool results.
+                Such a run counts its turns and spending from the history's latest prompt, so a
+                run handed off mid-way keeps its limits.
+            history: The conversation to go on from, such as an earlier run's ``messages``.
+            session: The session to go on with, kept in the agent's ``store``, in place of a
+                history.
+            kernel: The kernel to run in, for what its plugins offer. None runs in a private one.
+
+        Raises:
+            ValueError: A session was given to an agent with no store, or with a history, or
+                neither was given with no prompt, or the agent has a cost budget and no price
+                for its model.
+        """
+        run = self.begin(prompt, history, session)
+        run.parts = self.loop(run, kernel)
+        return run
+
+    def begin(
+        self, prompt: Content | None, history: Sequence[Message], session: str | None,
+    ) -> Run[T]:
+        """Return a run on ``prompt`` that has yet to start. Override it for a run of your own."""
+        return Run(self, prompt, list(history), session)
+
+    async def preview(
+        self,
+        prompt: Content | None,
+        *,
+        history: Sequence[Message] = (),
+        session: str | None = None,
+        kernel: Kernel | None = None,
+    ) -> Prompt:
+        """Return the next request a run on ``prompt`` would send the model, without sending it.
+
+        The run starts as a real one does: the kernel's plugins add their instructions, skills
+        and tools, and a session's history loads. Nothing is kept in the store, the model is not
+        called, and the conversation is not compacted. It takes the same arguments as ``stream``.
+
+        Raises:
+            ValueError: A session was given to an agent with no store, or with a history, or
+                neither was given with no prompt, or the agent has a cost budget and no price
+                for its model.
+        """
+        run = self.begin(prompt, history, session)
+        async with (
+            nullcontext(kernel) if kernel else Kernel() as host,
+            host.root.scope() as ctx,
+            run.opened(ctx),
+        ):
+            run.session = None
+            if prompt is not None:
+                await run.add(Agent.asking(prompt))
+            return self.prompt(run, last=run.turns == self.max_turns - 1)
+
+    async def run(
+        self,
+        prompt: Content | None,
+        *,
+        history: Sequence[Message] = (),
+        session: str | None = None,
+        kernel: Kernel | None = None,
+    ) -> Run[T]:
+        """Run the agent on ``prompt`` until the model answers, and return the finished run.
+
+        It takes the same arguments as ``stream``.
+
+        Raises:
+            ValueError: A session was given to an agent with no store, or with a history, or
+                neither was given with no prompt, or the agent has a cost budget and no price
+                for its model.
+            ProviderError: The provider refused the request or broke off a reply.
+            OutputError: No answer fit the output type within ``max_turns``.
+        """
+        run = self.stream(prompt, history=history, session=session, kernel=kernel)
+        async for _ in run:
+            pass
+        return run
+
+    async def toolbox(self, servers: AsyncExitStack, skills: Sequence[Skill]) -> list[Tool]:
+        """Return the agent's own tools: each tool, each MCP server's, and the readers.
+
+        The skill reader comes with skills, and ``read_result`` with a store and ``result_chars``.
+
+        Args:
+            servers: Where each MCP server among the tools is opened, to close with it.
+            skills: The skills the skill reader reads: none leaves it out.
+        """
+        offered: list[Tool] = []
+        for entry in self.tools:
+            if isinstance(entry, BaseServer):
+                await servers.enter_async_context(entry)
+                offered.extend(await entry.tools())
+            else:
+                offered.append(entry)
+        store, chars = self.store, self.result_chars
+        reader = [KeptResult.tool(store, chars)] if store is not None and chars is not None else []
+        return [*offered, *([Skill.tool(skills)] if skills else []), *reader]
+
+    async def loaded(self, prompt: Prompt) -> Prompt:
+        """Return ``prompt`` with the files it holds by URL loaded, each URL once, all together."""
+        if self.load_file is None:
+            return prompt
+        links = {url: file for message in prompt.messages for url, file in message.links.items()}
+        found = await asyncio.gather(*(self.load_file(file) for file in links.values()))
+        files = dict(zip(links, found, strict=True))
+        messages = [
+            message.loaded(files) if message.links else message for message in prompt.messages
+        ]
+        return prompt.model_copy(update={"messages": messages})
+
+    async def ask(
+        self,
+        prompt: Prompt,
+        stream: Callable[[Prompt], AsyncGenerator[Chunk]] | None = None,
+    ) -> AsyncGenerator[Chunk]:
+        """Stream the provider's reply to ``prompt``, checked and charged in the agent's ledger.
+
+        The ledger is checked before the request and charged with what the reply cost once it
+        ends, even when it breaks off. Files given by URL are loaded in between. In a durable
+        run, this is the reply step on a worker.
+
+        Args:
+            prompt: What the model is sent.
+            stream: What streams the reply, in place of the provider.
+
+        Raises:
+            LimitError: The ledger refused the request.
+            ValueError: The agent has a ledger and no price for its model, or no scopes to charge.
+        """
+        ledger = self.ledger
+        if ledger is not None:
+            if self.provider.price is None:
+                raise ValueError(f"A ledger needs a price for {self.provider.model}")
+            if not self.scopes:
+                raise ValueError(f"A ledger needs scopes to charge, and {self.name} has none")
+            await ledger.check(self.scopes)
+        asked = await self.loaded(prompt)
+        usage: Usage | None = None
+        try:
+            async with aclosing((stream or self.provider.stream)(asked)) as chunks:
+                async for chunk in chunks:
+                    usage = chunk.usage or usage
+                    yield chunk
+        finally:
+            if ledger is not None and (cost := self.provider.charge(usage)) is not None:
+                await ledger.charge(self.scopes, cost)
+
+    async def use(self, tool: Tool, call: ToolCall) -> ToolResult:
+        """Run ``tool`` for ``call``, and cut a result too long for the model.
+
+        The limit is the tool's own ``result_chars``, else the agent's. With a store and the
+        agent's ``result_chars``, a cut result is kept whole for ``read_result``. In a durable
+        run, this is the tool step on a worker.
+        """
+        result = await tool.run(call)
+        limit = tool.result_chars if tool.result_chars is not None else self.result_chars
+        if limit is None:
+            return result
+        keeping = self.store if self.result_chars is not None else None
+        return await KeptResult.cut(result, limit, keeping)
+
+    @field_validator("output")
+    @classmethod
+    def a_schema(cls, output: type[T] | dict[str, Any]) -> type[T] | dict[str, Any]:
+        """Refuse an output given as a JSON schema that is not one."""
+        if isinstance(output, dict):
+            AnswerSchema.check(output)
+        return output
+
+    @property
+    def shape(self) -> dict[str, Any] | None:
+        """The JSON schema the answer must match, the caller's to change: None for free text."""
+        if isinstance(self.output, dict):
+            return deepcopy(self.output)
+        return PromptSchema.of(self.output) if self.output is not str else None
+
+    @property
+    def compacts_natively(self) -> bool:
+        """Whether the provider compacts the conversation itself, at ``compact_at_tokens``."""
+        return (
+            self.compact_at_tokens is not None
+            and Capability.COMPACTION in self.provider.capabilities
+            and self.compact_at_tokens >= self.provider.compaction_floor
+        )
+
+    def prompt(self, run: Run[T], *, last: bool) -> Prompt:
+        """Return the prompt for the run's next reply.
+
+        It holds the briefing, the conversation from its latest summary on, the run's tools, the
+        output's schema and the settings. In the last reply a run allows, the prompt ends with
+        ``wrapping_up``, which the run does not keep, and the model may call no tools.
+        """
+        closing = [Message(role=Role.USER, parts=[Text(text=self.wrapping_up)])] if last else []
+        return Prompt(
+            messages=[*run.briefing, *run.window, *closing],
+            tools=[tool.spec for tool in run.tools.values()],
+            use_tools=not last,
+            output=self.shape,
+            compact_at_tokens=self.compact_at_tokens if self.compacts_natively else None,
+            **dict(self.settings),
+        )
+
+    async def compact(self, run: Run[T]) -> None:
+        """Sum the conversation up when it is past ``compact_at_tokens``, unless compacted natively.
+
+        The model is asked with ``summarizing``, and its summary is added as a user message,
+        opening with ``summarized``, that later prompts start from.
+        """
+        threshold = self.compact_at_tokens
+        if threshold is None or self.compacts_natively or run.context_tokens < threshold:
+            return
+        asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
+        summing = Prompt(messages=[*run.briefing, *run.window, asking], **dict(self.settings))
+        recap = Message(role=Role.ASSISTANT)
+        async for chunk in run.reply(summing, joins=False):
+            recap.absorb(chunk)
+        if run.stopped:
+            return
+        notes: list[Part] = [Text(text=self.summarized + recap.text)]
+        usage = self.provider.charge(recap.usage)
+        await run.add(Message(role=Role.USER, parts=notes, usage=usage, summary=True))
+
+    def limit(self, run: Run[T]) -> None:
+        """Stop the run when its replies since its prompt are past either budget.
+
+        Raises:
+            LimitError: The run used more tokens than ``token_budget``, or cost more than
+                ``cost_budget_usd``.
+        """
+        used = sum((message.usage for message in run.since_prompt if message.usage), Usage())
+        if self.token_budget is not None and used.total > self.token_budget:
+            raise LimitError(
+                f"The run used {used.total} tokens, past its budget of {self.token_budget}",
+                context={"budget": self.token_budget, "used": used.total},
+            )
+        spent = used.cost_usd or 0
+        if self.cost_budget_usd is not None and spent > self.cost_budget_usd:
+            raise LimitError(
+                f"The run cost ${spent:.4f}, past its budget of ${self.cost_budget_usd:g}",
+                context={"budget_usd": self.cost_budget_usd, "used_usd": spent},
+            )
+
+    @staticmethod
+    def asking(prompt: Content) -> Message:
+        """Return the message a run on ``prompt`` starts from."""
+        return Message(role=Role.USER, parts=[*Message.parted(prompt)], starts_run=True)
+
+    def answer(self, text: str) -> T:
+        """Return ``text`` as the output: as it is for ``str``, else read as JSON that fits it.
+
+        Raises:
+            ValueError: The text does not fit the output.
+        """
+        if self.output is str:
+            return cast("T", text)
+        if isinstance(self.output, dict):
+            return AnswerSchema.read(text, self.output)
+        return TypeAdapter(self.output).validate_json(text)
+
+    async def loop(self, run: Run[T], kernel: Kernel | None) -> AsyncGenerator[Part]:
+        """Run the model until it answers, yielding what happens as it happens.
+
+        A run with no prompt goes on from its history, with the turns it has used since its
+        prompt counted. Each turn, the conversation is compacted first when it has grown too
+        long, and the model is asked for a reply, which streams as text and thinking parts
+        holding just what each chunk added. A compaction the provider wrote is yielded once the
+        reply is whole. A run past its budget stops. A reply's tool calls are yielded, then run,
+        and their results yielded in the order of the calls. A reply without calls is the
+        answer, validated as ``output``; one that does not fit goes back with the error. Before
+        the last reply ``max_turns`` allows, the model is told to answer.
+
+        Args:
+            run: The run to drive. Its prompt, each reply and each message of tool results are
+                added as they complete, and its ``output`` is set at the end.
+            kernel: The kernel to run in. None runs in a private one, closed when the run ends.
+
+        Raises:
+            ProviderError: The provider refused the request or broke off a reply.
+            OutputError: No answer fit the output type within ``max_turns``.
+            LimitError: The run used more tokens than ``token_budget``, or cost more than
+                ``cost_budget_usd``.
+        """
+        async with (
+            nullcontext(kernel) if kernel else Kernel() as host,
+            host.root.scope() as ctx,
+            run.opened(ctx),
+        ):
+            if run.prompt is not None:
+                await run.add(Agent.asking(run.prompt))
+            for turn in range(run.turns, self.max_turns):
+                last = turn == self.max_turns - 1
+                await self.compact(run)
+                reply = Message(role=Role.ASSISTANT)
+                async for chunk in run.reply(self.prompt(run, last=last)):
+                    reply.absorb(chunk)
+                    if (piece := reply.added(chunk)) is not None:
+                        yield piece
+                if run.stopped and reply.stop is None:
+                    if not reply.text:
+                        return
+                    reply.cut_short()
+                reply.usage = self.provider.charge(reply.usage)
+                await run.add(reply)
+                if reply.stop is StopReason.STOPPED:
+                    return
+                for part in reply.parts:
+                    if reply.summary and isinstance(part, Compaction):
+                        yield part
+                self.limit(run)
+                calls = [part for part in reply.parts if isinstance(part, ToolCall)]
+                if reply.stop is StopReason.TOOL_CALLS and calls:
+                    for call in calls:
+                        yield call
+                    for result in await run.execute(calls):
+                        yield result
+                    continue
+                try:
+                    run.output = self.answer(run.text)
+                    return
+                except ValueError as error:
+                    retry = Text(text=f"The answer does not fit the output schema. {error}")
+                    await run.add(Message(role=Role.USER, parts=[retry]))
+            if self.output is not str:
+                name = (
+                    self.output.get("title", "the schema")
+                    if isinstance(self.output, dict)
+                    else self.output.__name__
+                )
+                raise OutputError(
+                    f"No answer fit {name} within {self.max_turns} turns",
+                    context={"output": name, "turns": self.max_turns},
+                )
+            run.output = self.answer(run.text)

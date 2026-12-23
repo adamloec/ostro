@@ -5,10 +5,10 @@ from dataclasses import replace
 
 from pydantic import Field
 
-from ostro.agent import StreamReply
-from ostro.kernel import BasePlugin, Context
-from ostro.messages import Role, ToolResult
-from ostro.providers import Effort
+from ostro.core.events import StreamReply
+from ostro.core.kernel import BasePlugin, Context
+from ostro.core.messages import Role, ToolResult
+from ostro.core.prompt import Effort
 
 
 class AdaptiveEffort(BasePlugin):

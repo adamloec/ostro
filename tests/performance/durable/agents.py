@@ -17,11 +17,10 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 import ostro
-from ostro.kernel import BasePlugin, Context
-from ostro.messages import Chunk, Message, Role, ToolCall, ToolResult
+from ostro import BasePlugin, Chunk, Context, ListTools, Message, Role, Tool, ToolCall, ToolResult
 from ostro.providers import Prompt
+from ostro.storage import MemoryStore
 from ostro.testing import Scripted, answering, calling
-from ostro.tools import ListTools, Tool
 
 
 class Errand:
@@ -93,10 +92,10 @@ agents = {
         name="session",
         provider=Forgetful(reply=Errand.ostro),
         tools=[*tools],
-        store=ostro.MemoryStore(),
+        store=MemoryStore(),
     ),
     "plugin": ostro.Agent(
-        name="plugin", provider=Forgetful(reply=Errand.ostro), store=ostro.MemoryStore(),
+        name="plugin", provider=Forgetful(reply=Errand.ostro), store=MemoryStore(),
     ),
     "plain": ostro.Agent(name="plain", provider=Forgetful(reply=Errand.ostro), tools=[*tools]),
 }

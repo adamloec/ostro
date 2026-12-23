@@ -1,7 +1,6 @@
 """Inherited history: the model is told when other models wrote earlier replies."""
 
-from ostro import Agent
-from ostro.messages import Message, Role, Text
+from ostro import Agent, Message, Role, Text
 from ostro.plugins.context import InheritedHistory
 from ostro.testing import Scripted, answering
 

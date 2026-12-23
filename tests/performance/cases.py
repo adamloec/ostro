@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from ostro.messages import Message, Role, Text
+from ostro import Message, Role, Text
 
 
 @dataclass(frozen=True)

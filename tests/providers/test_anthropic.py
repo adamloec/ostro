@@ -5,18 +5,8 @@ import httpx2
 import pytest
 from pydantic import ValidationError
 
+from ostro import Compaction, File, Message, Role, StopReason, Text, Thinking, ToolCall, ToolResult
 from ostro.lib.exceptions import ProviderError
-from ostro.messages import (
-    Compaction,
-    File,
-    Message,
-    Role,
-    StopReason,
-    Text,
-    Thinking,
-    ToolCall,
-    ToolResult,
-)
 from ostro.providers import Anthropic, Effort, Prompt, ToolSpec
 
 

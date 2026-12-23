@@ -4,7 +4,7 @@ from abc import ABC, abstractmethod
 
 from pydantic import BaseModel, Field
 
-from ostro.kernel import BasePlugin, Context
+from ostro.core.kernel import BasePlugin, Context
 
 
 class Execution(BaseModel):

@@ -8,11 +8,8 @@ from typing import Annotated, ClassVar
 
 from pydantic import Field, PrivateAttr
 
-from ostro.agent import ListInstructions
-from ostro.kernel import BasePlugin, Context
+from ostro import BasePlugin, Context, ListInstructions, ListSkills, ListTools, Skill, Tool
 from ostro.plugins.workspaces import BaseWorkspace
-from ostro.skills import ListSkills, Skill
-from ostro.tools import ListTools, Tool
 
 
 class Coding(BasePlugin):

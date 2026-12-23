@@ -1,16 +1,25 @@
-"""Providers: adapters that stream a prompt to a model API and its reply back as chunks."""
+"""Providers: what powers an agent, each behind the same base.
 
+A model API's provider streams a prompt to it, and its reply back as chunks. Claude Code is a
+program with a loop, tools and sign-in of its own, and has its own package.
+"""
+
+from ostro.core.prompt import Effort, Prompt, Settings, ToolSpec
+from ostro.core.provider import BaseProvider, Capability, Embeddings, ModelInfo, Price
+from ostro.providers.account import BaseAccount, SignIn
 from ostro.providers.anthropic import Anthropic, AnthropicModel
+from ostro.providers.claude_code import ClaudeCode, ClaudeCodeAccount
 from ostro.providers.openai import OpenAI, OpenAIModel
 from ostro.providers.openai_chat import OpenAIChat
-from ostro.providers.prompt import Effort, Prompt, Settings, ToolSpec
-from ostro.providers.provider import BaseProvider, Capability, Embeddings, ModelInfo, Price
 
 __all__ = [
     "Anthropic",
     "AnthropicModel",
+    "BaseAccount",
     "BaseProvider",
     "Capability",
+    "ClaudeCode",
+    "ClaudeCodeAccount",
     "Effort",
     "Embeddings",
     "ModelInfo",
@@ -20,5 +29,6 @@ __all__ = [
     "Price",
     "Prompt",
     "Settings",
+    "SignIn",
     "ToolSpec",
 ]

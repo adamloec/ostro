@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from ostro.messages import (
+from ostro import (
     Compaction,
     File,
     Message,

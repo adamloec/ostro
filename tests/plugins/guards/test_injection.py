@@ -1,7 +1,6 @@
 """Injection screen: a judge reads tool results, and a risky one is withheld."""
 
-from ostro import Agent, tool
-from ostro.messages import ToolCall, ToolResult
+from ostro import Agent, ToolCall, ToolResult, tool
 from ostro.plugins.guards import InjectionScreen, Risk
 from ostro.testing import Scripted, answering, calling
 

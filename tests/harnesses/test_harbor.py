@@ -9,7 +9,7 @@ import pytest
 from harbor.environments.base import BaseEnvironment, ExecResult
 from harbor.models.agent.context import AgentContext
 
-from ostro.messages import Usage
+from ostro import Usage
 from ostro_coding.harbor import HarborWorkspace, OstroCoding
 
 

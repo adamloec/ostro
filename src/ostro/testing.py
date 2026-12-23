@@ -11,8 +11,19 @@ from collections.abc import AsyncGenerator, Callable
 
 from pydantic import Field
 
-from ostro.messages import Chunk, Message, Part, Role, StopReason, Text, Thinking, ToolCall, Usage
-from ostro.providers import BaseProvider, Prompt
+from ostro.core.messages import (
+    Chunk,
+    Message,
+    Part,
+    Role,
+    StopReason,
+    Text,
+    Thinking,
+    ToolCall,
+    Usage,
+)
+from ostro.core.prompt import Prompt
+from ostro.core.provider import BaseProvider
 
 
 class Scripted(BaseProvider):

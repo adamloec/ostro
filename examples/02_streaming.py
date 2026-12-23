@@ -10,8 +10,7 @@ its result once the tool has run. ``Agent.run`` is the same loop, iterated for y
 import asyncio
 import os
 
-from ostro import Agent, tool
-from ostro.messages import Text, ToolCall, ToolResult
+from ostro import Agent, Text, ToolCall, ToolResult, tool
 from ostro.providers import Anthropic
 
 

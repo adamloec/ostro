@@ -20,9 +20,9 @@ from opentelemetry.metrics import Counter, Histogram, MeterProvider
 from opentelemetry.trace import Span, SpanKind, StatusCode, Tracer, TracerProvider
 from pydantic import Field, PrivateAttr
 
-from ostro.agent import KeepMessages, Run, RunEnded, StartRun, StreamReply
-from ostro.kernel import BasePlugin, Context
-from ostro.messages import (
+from ostro.core.events import KeepMessages, RunEnded, RunTool, StartRun, StreamReply
+from ostro.core.kernel import BasePlugin, Context
+from ostro.core.messages import (
     Chunk,
     Compaction,
     File,
@@ -34,8 +34,8 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers import Prompt
-from ostro.tools import RunTool
+from ostro.core.prompt import Prompt
+from ostro.core.run import Run
 
 
 class Tracing(BasePlugin):

@@ -7,9 +7,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import Field
 
-from ostro.lib.exceptions import ProviderError
-from ostro.lib.sse import server_events
-from ostro.messages import (
+from ostro.core.messages import (
     BasePart,
     Chunk,
     Compaction,
@@ -22,8 +20,11 @@ from ostro.messages import (
     ToolResult,
     Usage,
 )
-from ostro.providers.prompt import Prompt
-from ostro.providers.provider import BaseProvider, Capability, ModelInfo
+from ostro.core.prompt import Prompt
+from ostro.core.provider import BaseProvider, Capability, ModelInfo
+from ostro.lib.exceptions import ProviderError
+from ostro.lib.sse import server_events
+from ostro.providers.models import ModelTable
 
 type AnthropicModel = Literal[
     "claude-fable-5",
@@ -129,7 +130,7 @@ class Anthropic(BaseProvider):
             "uuid",
         },
     )
-    models: ClassVar[dict[str, ModelInfo]] = ModelInfo.table("anthropic")
+    models: ClassVar[dict[str, ModelInfo]] = ModelTable.of("anthropic")
     stop_reasons: ClassVar[dict[str, StopReason]] = {
         "end_turn": StopReason.END_TURN,
         "pause_turn": StopReason.END_TURN,

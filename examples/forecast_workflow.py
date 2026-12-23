@@ -8,8 +8,7 @@ its own copy with the API key, which never enters the workflow's history.
 from temporalio import workflow
 
 with workflow.unsafe.imports_passed_through():
-    from ostro import Agent, tool
-    from ostro.kernel import Kernel
+    from ostro import Agent, Kernel, tool
     from ostro.plugins.durability.temporal import Temporal
     from ostro.providers import Anthropic
 

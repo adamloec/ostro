@@ -4,9 +4,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import ClassVar
 
-from ostro.agent import StreamReply
-from ostro.kernel import BasePlugin, Context
-from ostro.messages import Message, Role, Text
+from ostro.core.events import StreamReply
+from ostro.core.kernel import BasePlugin, Context
+from ostro.core.messages import Message, Role, Text
 
 
 class InheritedHistory(BasePlugin):

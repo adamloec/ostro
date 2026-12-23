@@ -6,9 +6,9 @@ from typing import ClassVar
 
 from pydantic import Field
 
-from ostro.kernel import BasePlugin, Context
-from ostro.messages import Text, ToolResult
-from ostro.tools import RunTool
+from ostro.core.events import RunTool
+from ostro.core.kernel import BasePlugin, Context
+from ostro.core.messages import Text, ToolResult
 
 
 class ApprovalMode(StrEnum):
