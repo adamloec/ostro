@@ -36,7 +36,7 @@ class Capability(StrEnum):
     PROMPT_CACHE = "prompt_cache"
     """A prompt's repeated start is read from a cache, at a lower price, once caching is on."""
     COMPACTION = "compaction"
-    """It compacts a long conversation itself, past a threshold, and the reply carries it."""
+    """It sums a conversation up itself when asked. Without it, Ostro asks the model to."""
     EMBEDDING = "embedding"
     """It turns text into vectors, with an embedding model, through ``embed``."""
 
@@ -96,14 +96,14 @@ class BaseProvider(BaseModel, ABC):
 
     Attributes:
         capabilities: What it does natively. None here; each provider names its own.
-        compaction_floor: The smallest threshold, in tokens, its native compaction takes. Below
-            it, the agent compacts the conversation itself.
+        long_tokens: The size, in tokens, at which a conversation is worth summing up on any
+            model.
         models: What is known of each model it can ask for, by id: none here.
     """
 
     models: ClassVar[dict[str, ModelInfo]] = {}
     capabilities: ClassVar[frozenset[Capability]] = frozenset()
-    compaction_floor: ClassVar[int] = 0
+    long_tokens: ClassVar[int] = 150_000
 
     name: str = Field(description="The provider's name, as its errors report it.")
     model: str = Field(description="The model it asks for, by the provider's own id.")
@@ -126,6 +126,22 @@ class BaseProvider(BaseModel, ABC):
         self.price = self.price or info.price
         self.context_window = self.context_window or info.context_window
         return self
+
+    @property
+    def compacts(self) -> bool:
+        """Whether the model sums a conversation up when the prompt asks it to ``summarize``."""
+        return Capability.COMPACTION in self.capabilities
+
+    @property
+    def compact_at_tokens(self) -> int:
+        """The size, in tokens, at which an agent sums a conversation up unless it says otherwise.
+
+        That is ``long_tokens``, or four fifths of the prompt size at which the model starts to
+        cost more or of its context window, when either is less. The fifth left over is room for
+        the next reply and what its tools return.
+        """
+        ends = [self.context_window, self.price and self.price.long_from_tokens]
+        return min([self.long_tokens, *(end * 4 // 5 for end in ends if end)])
 
     def charge(self, usage: Usage | None) -> Usage | None:
         """Return ``usage`` with what it cost, when the model's price is known."""

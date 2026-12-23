@@ -90,13 +90,12 @@ class OpenAI(BaseAPI):
     output schema is held to strictly when every object in it is closed and requires all its
     fields; otherwise it guides the answer, and the agent validates it. Sampling goes only
     with a request that names no effort, since a reasoning model refuses the two together.
-    Given ``compact_at_tokens``, the API compacts the conversation itself once the prompt
-    passes it: the reply carries an opaque compaction item, kept and sent back like the rest.
+    OpenAI's own compaction is not used: its summary is sealed, so neither a person nor another
+    provider could read it.
 
     Attributes:
         capabilities: What it supports, with its reference model, gpt-5.4-nano. Stop sequences
             are not among them: the Responses API takes none.
-        compaction_floor: The smallest compaction threshold the API takes.
         models: Each OpenAI model's price and window, as ``scripts/model_lists.py`` last wrote
             them.
         exhausted: The code of a 429 that means the account's quota is spent, not a rate limit.
@@ -109,11 +108,9 @@ class OpenAI(BaseAPI):
             Capability.READABLE_THINKING,
             Capability.SAMPLING,
             Capability.PROMPT_CACHE,
-            Capability.COMPACTION,
             Capability.EMBEDDING,
         },
     )
-    compaction_floor: ClassVar[int] = 1_000
     models: ClassVar[dict[str, ModelInfo]] = ModelTable.of("openai")
     exhausted: ClassVar[frozenset[str]] = frozenset({"insufficient_quota"})
 
@@ -156,11 +153,10 @@ class OpenAI(BaseAPI):
             return [Chunk(model=event["response"]["model"])]
         if kind == "response.output_item.added":
             item = event["item"]
-            starts: dict[str, Text | Thinking | ToolCall | Compaction] = {
+            starts: dict[str, Text | Thinking | ToolCall] = {
                 "message": Text(),
                 "reasoning": Thinking(),
                 "function_call": ToolCall(id=item.get("call_id", ""), name=item.get("name", "")),
-                "compaction": Compaction(),
             }
             if item["type"] not in starts:
                 return []
@@ -231,9 +227,6 @@ class OpenAI(BaseAPI):
             body["temperature"] = prompt.temperature
         if prompt.effort is None and prompt.top_p is not None:
             body["top_p"] = prompt.top_p
-        if prompt.compact_at_tokens is not None:
-            threshold = prompt.compact_at_tokens
-            body["context_management"] = [{"type": "compaction", "compact_threshold": threshold}]
         return body
 
     def items(self, message: Message) -> list[dict[str, Any]]:
@@ -277,7 +270,9 @@ class OpenAI(BaseAPI):
             if isinstance(part, ToolResult)
         ]
         content = [
-            OpenAI.content(part) for part in message.parts if isinstance(part, Text | File)
+            OpenAI.content(part)
+            for part in message.parts
+            if isinstance(part, Text | Compaction | File)
         ]
         if content:
             role = "developer" if message.role is Role.SYSTEM else "user"
@@ -285,9 +280,9 @@ class OpenAI(BaseAPI):
         return items
 
     @staticmethod
-    def content(part: Text | File) -> dict[str, Any]:
-        """Return the input content for a text or file part."""
-        if isinstance(part, Text):
+    def content(part: Text | Compaction | File) -> dict[str, Any]:
+        """Return the input content for a text, summary or file part."""
+        if isinstance(part, Text | Compaction):
             return {"type": "input_text", "text": part.text}
         if part.written is not None:
             return {"type": "input_text", "text": part.written}

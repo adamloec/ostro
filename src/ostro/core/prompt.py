@@ -92,10 +92,10 @@ class Prompt(Settings):
         description="The JSON schema a final answer must match, for providers that constrain "
         "it. None leaves the answer free text.",
     )
-    compact_at_tokens: int | None = Field(
-        default=None,
-        description="The prompt size, in tokens, past which a provider that compacts natively "
-        "sums up the conversation itself before it replies. None never asks it to.",
+    summarize: bool = Field(
+        default=False,
+        description="Ask the provider to sum up the conversation instead of replying to it: "
+        "the reply is one Compaction part. Only a provider that compacts takes it.",
     )
     headers: dict[str, str] = Field(
         default_factory=dict,

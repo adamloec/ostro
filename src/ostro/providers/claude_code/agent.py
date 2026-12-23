@@ -175,6 +175,10 @@ class ClaudeCode[T = str](Agent[T]):
         description="The model as other agents describe theirs. It is made from ``model`` and "
         "``account``, and cannot be given.",
     )
+    compact_at_tokens: int | None = Field(
+        default=None,
+        description="Always None: Claude Code sums up long conversations itself.",
+    )
 
     @field_validator("builtin_tools")
     @classmethod

@@ -82,7 +82,8 @@ run.usage      # tokens, and cost in dollars when the model's price is known
 ```
 
 `agent.stream(...)` starts the same run and yields what happens as it happens. Text and thinking
-arrive in pieces. A tool call arrives whole, followed by its result.
+arrive in pieces. A tool call arrives whole, followed by its result. When a long conversation is
+summed up, the summary arrives as a `Compaction`.
 
 ```python
 from ostro import Text, ToolCall
@@ -385,7 +386,7 @@ Each provider is listed for its reference model:
 | `sampling` | | yes | yes |
 | `stop_sequences` | yes | | yes |
 | `prompt_cache` | yes | yes | yes |
-| `compaction` | yes | yes | |
+| `compaction` | yes | | |
 | `embedding` | | yes | yes |
 
 A provider that lists `embedding` turns text into vectors with an embedding model, through the
@@ -437,7 +438,7 @@ agent = Agent(
     max_turns=50,              # the most replies a run asks for
     token_budget=200_000,      # a run past it raises LimitError
     cost_budget_usd=1.00,      # likewise, in dollars
-    compact_at_tokens=150_000, # compact a long conversation past this size
+    compact_at_tokens=150_000, # sum a long conversation up at this size, the default
     result_chars=20_000,       # the most of a tool result the model reads at once
     ledger=ledger,             # spending across runs, against per-scope limits
 )
@@ -448,14 +449,22 @@ agent = Agent(
   Pass `price=` to a provider for a model the table lacks.
 - **Context window:** `provider.context_window` comes from the same table, or pass
   `context_window=`. Before each request the run emits `ContextRead`, for a context meter.
-- **Native compaction:** `compact_at_tokens` uses the provider's own compaction when it lists
-  `compaction` and the threshold is at least its `compaction_floor`: 50,000 tokens on Anthropic,
-  1,000 on OpenAI. The reply then opens with a `Compaction` part, Anthropic's readable summary or
-  OpenAI's opaque item, and later requests start from it.
-- **Ostro's own compaction:** anywhere else, Ostro asks the model to sum the conversation up and
-  continues from that summary.
-- **History:** either way, the whole history stays in `run.messages`, and requests send only what
-  follows the latest summary.
+- **Compaction:** every agent sums a long conversation up at `compact_at_tokens`, and later
+  requests start from the summary. Left unset, that is 150,000 tokens, or four fifths of the
+  size at which the model starts to cost more or its context window ends, when that is less.
+  `None` never compacts.
+- **When a step ends:** from just over half of the limit (80,000 of 150,000), a new prompt has the
+  conversation before it summed up first, since nothing is half done then. With
+  `step_tool=True` the model gets a `step_done` tool too, to say when a piece of a long run is
+  finished. Models differ in how well they judge that, so try it on yours.
+- **What a summary keeps:** the user's own messages go back word for word after it, so a rule the
+  user gave early on is not lost. A very long one, such as a pasted log, is cut to its start.
+  Files are not sent again.
+- **Who writes it:** Claude sums a conversation up itself, on every model since 4.6. Any other
+  model is asked to. Either way the request repeats the conversation, so it is read from the
+  cache, and the summary is text any other provider can go on from.
+- **History:** the whole history stays in `run.messages`, and requests send only what follows the
+  latest summary.
 - **Long results:** a tool result past `result_chars` is cut to its start, or past the tool's own
   `@tool(result_chars=...)`. With a store, the whole text is kept there under a handle, and the
   model reads on with the built-in `read_result` tool, `result_chars` at a time. Without one,
@@ -646,8 +655,8 @@ Three tasks need an H100. Without one, leave them out by their full names:
 `-x terminal-bench/fp8-rmsnorm-gemm -x terminal-bench/jax-speedrun-gpu
 -x terminal-bench/math-eval-grader`.
 
-A task gives the agent up to eight hours, so a run takes up to 1,000 turns and compacts its
-conversation at 150,000 tokens. `--ak` sets either, such as `--ak max_turns=200`.
+A task gives the agent up to eight hours, so a run takes up to 1,000 turns. `--ak` changes that,
+such as `--ak max_turns=200`, and sets the agent's `compact_at_tokens` and `step_tool` too.
 
 Each trial reports its tokens and cost to Harbor as it goes, and keeps its conversation in the
 trial's logs as `ostro-messages.json`. In a container a path may be absolute, and a command past
@@ -1042,7 +1051,7 @@ to and from this one format:
 | `ToolCall` | a call the model made: id, name, arguments as JSON text |
 | `ToolResult` | what a tool returned, and whether it failed |
 | `Thinking` | the model's reasoning, or an opaque form of it |
-| `Compaction` | a provider's own summary of the conversation before it |
+| `Compaction` | a summary of the conversation before it |
 
 A part keeps what a provider needs back on a later request, such as a thinking signature, in
 `provider_data`. A streamed reply arrives as `Chunk`s that `Message.absorb` folds into the same

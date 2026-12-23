@@ -6,7 +6,7 @@
 sequences and prompt caching. A setting goes only to a provider that lists the capability it
 needs, so one agent definition works on any of them. Limits shape the run: ``max_turns`` caps
 its replies, ``token_budget`` and ``cost_budget_usd`` stop it with ``LimitError``, and
-``compact_at_tokens`` compacts a long conversation, natively where the provider can.
+``compact_at_tokens`` is where a long conversation is summed up, on every agent by default.
 """
 
 import asyncio
@@ -14,21 +14,20 @@ import os
 
 from ostro import Agent, Text, Thinking
 from ostro.lib.exceptions import LimitError
-from ostro.providers import Anthropic, Capability, Effort, Settings
+from ostro.providers import Anthropic, Effort, Settings
 
 
 async def main() -> None:
     """Run with high effort and readable thinking, then once more past a tiny budget."""
     provider = Anthropic(model="claude-opus-5-5", api_key=os.environ["ANTHROPIC_API_KEY"])
     print(f"Anthropic does natively: {', '.join(sorted(provider.capabilities))}")
-    print(f"Compacts natively: {Capability.COMPACTION in provider.capabilities}")
     agent = Agent(
         provider=provider,
         settings=Settings(effort=Effort.HIGH, show_thinking=True, cache=True),
         max_turns=10,
         cost_budget_usd=0.50,
-        compact_at_tokens=150_000,
     )
+    print(f"Sums a conversation up at {agent.compact_at_tokens:,} tokens")
 
     async for piece in agent.stream("Is 1,001 prime? Answer yes or no, then why, briefly."):
         match piece:

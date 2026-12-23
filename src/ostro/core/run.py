@@ -43,8 +43,9 @@ class Run[T]:
     """One run of an agent: what it was asked and given, what it added, and its answer.
 
     A run from ``Agent.stream`` goes as you iterate it. It yields each piece of text and
-    reasoning as the model writes it, each tool call as the model makes it, and each tool result
-    as the tool returns. ``added`` grows as it goes, and the run is done when the iteration ends.
+    reasoning as the model writes it, each tool call as the model makes it, each tool result as
+    the tool returns, and each summary of the conversation once it is written. ``added`` grows as
+    it goes, and the run is done when the iteration ends.
     ``Agent.run`` returns a run that is done.
 
     Attributes:
@@ -56,7 +57,8 @@ class Run[T]:
             leaves out what the session's latest summary covers.
         start: The place in the session the first of its messages has.
         session: The session the run belongs to, which the agent's store keeps.
-        added: The prompt, each reply, and after a reply that called tools, their results.
+        added: The prompt, each reply, and after a reply that called tools, their results. A
+            summary stands where the conversation was summed up, which may be before the prompt.
         instructions: What the run's model is told to work by, each a part of its system prompt,
             once the run has listed them.
         skills: The skills the run's model may read, once the run has listed them.
@@ -75,6 +77,8 @@ class Run[T]:
         over: Whether the run takes no more messages: it has its answer, was stopped, or failed.
         scopes: What the run is waiting for now, for ``stop`` to end.
         unfinished: What the model reads as the result of a tool call the run was stopped in.
+        wrote: What opens each of the user's own messages where a summary puts it back.
+        cut_short: What ends one that was too long to put back whole.
 
     Raises:
         ValueError: It has a session but its agent has no store, or both a session and a
@@ -83,6 +87,8 @@ class Run[T]:
     """
 
     unfinished: ClassVar[str] = "The run was stopped before this call finished."
+    wrote: ClassVar[str] = "\n\nEarlier, the user wrote:\n\n"
+    cut_short: ClassVar[str] = "\n\n[Cut here. The summary covers the rest.]"
 
     agent: Agent[T] = field(repr=False)
     prompt: Content | None
@@ -229,7 +235,7 @@ class Run[T]:
         They end early when the run is stopped, and a run stopped already asks for none. A
         durable reply comes once its step has ended, and is kept, so all of it is yielded.
         ``ContextRead`` is emitted first. In a durable run, the durability may hand the run off
-        before it.
+        before a reply that joins the conversation.
 
         Args:
             prompt: What the model is sent.
@@ -238,7 +244,7 @@ class Run[T]:
         """
         if self.stopped:
             return
-        if self.durability:
+        if self.durability and joins:
             await self.durability.hand_off(self)
         window = self.agent.provider.context_window
         await self.context.emit(ContextRead(self, self.context_tokens, window))
@@ -331,11 +337,45 @@ class Run[T]:
         """The conversation from its latest prompt on, which ``max_turns`` and the budgets count.
 
         It is what the run added, and for a run resumed with no prompt, what its history holds
-        after its latest prompt too. A history that marks no prompt adds nothing to it.
+        after its latest prompt too. A summary written just before the prompt, to make room for
+        it, counts with it. A history that marks no prompt adds nothing to it.
         """
         conversation = self.messages
         starts = [index for index, message in enumerate(conversation) if message.starts_run]
-        return conversation[starts[-1] :] if starts else self.added
+        if not starts:
+            return self.added
+        start = starts[-1]
+        return conversation[start - 1 if start and conversation[start - 1].summary else start :]
+
+    @property
+    def step_ended(self) -> bool:
+        """Whether the model's latest reply said, with ``step_done``, that a step is done."""
+        return any(
+            isinstance(part, ToolCall) and part.name == self.agent.step_done.__name__
+            for message in self.messages[-2:]
+            for part in message.parts
+        )
+
+    def said(self, room: int) -> list[Text]:
+        """Return the user's own messages in ``window``, for a summary of it to put back.
+
+        They are word for word, oldest first, those an earlier summary put back included. When
+        they hold more than ``room`` characters in all, the longest are cut to their start until
+        they fit, so a long paste goes before a short rule does. Files are left to the summary.
+        """
+        said: list[Text] = []
+        for message in self.window:
+            if message.summary:
+                said.extend(part for part in message.parts if isinstance(part, Text))
+            elif message.starts_run and message.text:
+                said.append(Text(text=self.wrote + message.text))
+        most = room
+        while sum(min(len(part.text), most) for part in said) > room:
+            most //= 2
+        return [
+            part if len(part.text) <= most else Text(text=part.text[:most] + self.cut_short)
+            for part in said
+        ]
 
     @property
     def turns(self) -> int:
@@ -361,9 +401,8 @@ class Run[T]:
     def context_tokens(self) -> int:
         """About how many tokens the next request starts from.
 
-        It is the latest reply's prompt and answer, or after Ostro's own compaction with no reply
-        since, the summary's length. A reply in which the provider compacted counts the
-        compaction's tokens too. Tool results added after the latest reply are not counted yet.
+        It is the latest reply's prompt and answer, or with no reply since a summary, the
+        summary's length. Tool results added after the latest reply are not counted yet.
         """
         for message in reversed(self.window):
             if message.role is Role.ASSISTANT and message.usage:

@@ -47,7 +47,7 @@ class Tracing(BasePlugin):
     chunk, and each tool call an ``execute_tool`` span, current while the tool runs, so spans the
     tool makes nest under it: another agent's run included. Spans carry the provider, the
     models, the settings, finish reasons and token usage, cache reads and writes included, and
-    Ostro's cost as ``ostro.usage.cost_usd``; a reply that compacted the conversation has
+    Ostro's cost as ``ostro.usage.cost_usd``; a reply that summed the conversation up has
     ``ostro.compacted``, and a streamed one ``gen_ai.response.time_to_first_chunk``. A run or
     reply that fails records its error, and a tool call that fails sets its span's status to
     error. A run ended by anything but an ``Exception``, such as its stream closing, its task's
@@ -195,6 +195,8 @@ class Tracing(BasePlugin):
             kind=SpanKind.CLIENT,
             attributes=self.asked(event.prompt, event.run),
         )
+        if not event.joins:
+            span.set_attribute("ostro.compacted", True)
         if self.propagate:
             carrier: dict[str, str] = {}
             propagate.inject(carrier, context=trace.set_span_in_context(span))
@@ -227,8 +229,6 @@ class Tracing(BasePlugin):
                     waited = Tracing.clock(run) - began
                     span.set_attribute("gen_ai.response.time_to_first_chunk", waited)
                     self._first_chunks.record(waited, self.measured(run))
-                if isinstance(part, Compaction):
-                    span.set_attribute("ostro.compacted", True)
                 if self.content:
                     folded.absorb(chunk)
                 elif chunk.usage is not None or chunk.stop is not None or chunk.model:

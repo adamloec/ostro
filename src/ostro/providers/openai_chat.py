@@ -9,6 +9,7 @@ from pydantic import Field
 
 from ostro.core.messages import (
     Chunk,
+    Compaction,
     File,
     Message,
     Role,
@@ -181,9 +182,10 @@ class OpenAIChat(BaseAPI):
             for part in results
         ]
         returned = [item for part in results for item in part.content if isinstance(item, File)]
-        content = [*returned, *(p for p in message.parts if isinstance(p, Text | File))]
-        if all(isinstance(part, Text) for part in content):
-            text = "".join(part.text for part in content if isinstance(part, Text))
+        own = [part for part in message.parts if isinstance(part, Text | Compaction | File)]
+        content = [*returned, *own]
+        if not any(isinstance(part, File) for part in content):
+            text = "".join(part.text for part in content if not isinstance(part, File))
             if text:
                 entries.append({"role": message.role.value, "content": text})
         else:
@@ -191,9 +193,9 @@ class OpenAIChat(BaseAPI):
             entries.append({"role": message.role.value, "content": items})
         return entries
 
-    def content(self, part: Text | File) -> dict[str, Any]:
-        """Return the content item for a text or file part of a user or system message."""
-        if isinstance(part, Text):
+    def content(self, part: Text | Compaction | File) -> dict[str, Any]:
+        """Return the content item for a part of a user or system message."""
+        if isinstance(part, Text | Compaction):
             return {"type": "text", "text": part.text}
         if part.written is not None:
             return {"type": "text", "text": part.written}

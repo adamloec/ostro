@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack, aclosing, nullcontext
 from copy import deepcopy
-from typing import Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
@@ -25,7 +25,7 @@ from ostro.core.messages import (
     Usage,
 )
 from ostro.core.prompt import Prompt, Settings
-from ostro.core.provider import BaseProvider, Capability
+from ostro.core.provider import BaseProvider
 from ostro.core.run import Run
 from ostro.core.server import BaseServer
 from ostro.core.skills import Skill
@@ -39,8 +39,11 @@ class Agent[T = str](BaseModel):
     """An agent: a provider and the model it asks for, instructions, tools, and the run loop.
 
     Attributes:
-        summarizing: What the model is asked when the conversation is compacted.
-        summarized: What the summary opens with, so the model reads it as its own notes.
+        summarizing: What the model is asked when the conversation is compacted and its provider
+            does not do it itself.
+        summarized: What that summary opens with, so the model reads it as its own notes.
+        step_share: The share of ``compact_at_tokens`` from which the conversation is compacted
+            when a step ends: from 80,000 tokens where the limit is 150,000.
         wrapping_up: What the model is told before the last reply a run allows.
 
     ``T`` is the type of its final answer: ``str`` unless ``output`` names another. It keeps no
@@ -61,6 +64,7 @@ class Agent[T = str](BaseModel):
         "about to do next."
     )
     summarized: ClassVar[str] = "The conversation so far, as you summed it up:\n\n"
+    step_share: ClassVar[float] = 8 / 15
     wrapping_up: ClassVar[str] = (
         "This is your last reply in this run, and you can call no more tools. Answer now, "
         "with what you have found, and say what is left undone."
@@ -112,11 +116,19 @@ class Agent[T = str](BaseModel):
         "with LimitError. None sets no limit.",
     )
     compact_at_tokens: int | None = Field(
-        default=None,
-        description="The size, in tokens, at which the conversation is compacted, and later "
-        "prompts start from the summary. A provider that compacts natively does it itself when "
-        "this is at least its compaction_floor; otherwise the model is asked to sum the "
-        "conversation up first. None never compacts.",
+        default_factory=lambda fields: fields["provider"].compact_at_tokens,
+        description="The most tokens the conversation holds before it is compacted: summed up, "
+        "so later prompts start from the summary and the user's own messages, word for word. "
+        "From just over half of it, the conversation is compacted when a step ends, since "
+        "nothing is half done then: when a new prompt comes, or the model calls step_done. Left "
+        "unset, it is 150,000, or less for a model that charges more for a long prompt or reads "
+        "less. None never compacts.",
+    )
+    step_tool: bool = Field(
+        default=False,
+        description="Give the model the step_done tool, to say when a piece of its work is "
+        "done, so a long run is compacted there instead of in the middle of one. Models differ "
+        "in how well they judge it, so try it on yours before you rely on it.",
     )
     cost_budget_usd: float | None = Field(
         default=None,
@@ -248,9 +260,10 @@ class Agent[T = str](BaseModel):
         return run
 
     async def toolbox(self, servers: AsyncExitStack, skills: Sequence[Skill]) -> list[Tool]:
-        """Return the agent's own tools: each tool, each MCP server's, and the readers.
+        """Return the agent's own tools: each tool, each MCP server's, and the built-in ones.
 
-        The skill reader comes with skills, and ``read_result`` with a store and ``result_chars``.
+        The skill reader comes with skills, ``read_result`` with a store and ``result_chars``,
+        and ``step_done`` with ``step_tool``.
 
         Args:
             servers: Where each MCP server among the tools is opened, to close with it.
@@ -265,7 +278,19 @@ class Agent[T = str](BaseModel):
                 offered.append(entry)
         store, chars = self.store, self.result_chars
         reader = [KeptResult.tool(store, chars)] if store is not None and chars is not None else []
-        return [*offered, *([Skill.tool(skills)] if skills else []), *reader]
+        steps = [Tool.of(Agent.step_done, None, reads_only=True)] if self.step_tool else []
+        return [*offered, *([Skill.tool(skills)] if skills else []), *reader, *steps]
+
+    @staticmethod
+    async def step_done(
+        finished: Annotated[str, Field(description="What you finished, in a few words.")],
+    ) -> str:
+        """Say that a piece of your work is finished and checked, before you start on the next.
+
+        A long conversation is summed up at that point, so call it only when nothing is half
+        done, such as after a fix whose tests pass.
+        """
+        return f"Noted: {finished}"
 
     async def loaded(self, prompt: Prompt) -> Prompt:
         """Return ``prompt`` with the files it holds by URL loaded, each URL once, all together."""
@@ -345,15 +370,6 @@ class Agent[T = str](BaseModel):
             return deepcopy(self.output)
         return PromptSchema.of(self.output) if self.output is not str else None
 
-    @property
-    def compacts_natively(self) -> bool:
-        """Whether the provider compacts the conversation itself, at ``compact_at_tokens``."""
-        return (
-            self.compact_at_tokens is not None
-            and Capability.COMPACTION in self.provider.capabilities
-            and self.compact_at_tokens >= self.provider.compaction_floor
-        )
-
     def prompt(self, run: Run[T], *, last: bool) -> Prompt:
         """Return the prompt for the run's next reply.
 
@@ -367,29 +383,43 @@ class Agent[T = str](BaseModel):
             tools=[tool.spec for tool in run.tools.values()],
             use_tools=not last,
             output=self.shape,
-            compact_at_tokens=self.compact_at_tokens if self.compacts_natively else None,
             **dict(self.settings),
         )
 
-    async def compact(self, run: Run[T]) -> None:
-        """Sum the conversation up when it is past ``compact_at_tokens``, unless compacted natively.
+    async def compact(self, run: Run[T], *, step_ended: bool) -> Compaction | None:
+        """Sum the conversation up when it is long enough, and return the summary if so.
 
-        The model is asked with ``summarizing``, and its summary is added as a user message,
-        opening with ``summarized``, that later prompts start from.
+        It is at ``compact_at_tokens``, or at ``step_share`` of it when a step has just ended.
+        The request repeats the last one's prompt, so it is read from the cache. A provider that
+        ``compacts`` writes the summary itself; any other model is asked with ``summarizing``.
+        The summary is added as a user message, with the user's own messages after it in at most
+        an eighth of ``compact_at_tokens``, at four characters a token. When none comes back,
+        such as when the model refuses, the run goes on with the conversation whole.
         """
-        threshold = self.compact_at_tokens
-        if threshold is None or self.compacts_natively or run.context_tokens < threshold:
-            return
+        limit = self.compact_at_tokens
+        if limit is None or run.context_tokens < limit * (self.step_share if step_ended else 1):
+            return None
+        native = self.provider.compacts
         asking = Message(role=Role.USER, parts=[Text(text=self.summarizing)])
-        summing = Prompt(messages=[*run.briefing, *run.window, asking], **dict(self.settings))
+        prompt = Prompt(
+            messages=[*run.briefing, *run.window, *([] if native else [asking])],
+            tools=[tool.spec for tool in run.tools.values()],
+            use_tools=native,
+            summarize=native,
+            **{**dict(self.settings), "max_tokens": None, "stop_sequences": []},
+        )
         recap = Message(role=Role.ASSISTANT)
-        async for chunk in run.reply(summing, joins=False):
+        async for chunk in run.reply(prompt, joins=False):
             recap.absorb(chunk)
-        if run.stopped:
-            return
-        notes: list[Part] = [Text(text=self.summarized + recap.text)]
+        noted = next((part for part in recap.parts if isinstance(part, Compaction)), None)
+        if noted is None and recap.text:
+            noted = Compaction(text=self.summarized + recap.text)
+        if noted is None or run.stopped:
+            return None
+        parts: list[Part] = [noted, *run.said(limit // 2)]
         usage = self.provider.charge(recap.usage)
-        await run.add(Message(role=Role.USER, parts=notes, usage=usage, summary=True))
+        await run.add(Message(role=Role.USER, parts=parts, usage=usage, summary=True))
+        return noted
 
     def limit(self, run: Run[T]) -> None:
         """Stop the run when its replies since its prompt are past either budget.
@@ -433,13 +463,14 @@ class Agent[T = str](BaseModel):
 
         A run with no prompt goes on from its history, with the turns it has used since its
         prompt counted. Each turn, the conversation is compacted first when it has grown too
-        long, what was sent to the run joins it, and the model is asked for a reply, which
-        streams as text and thinking parts holding just what each chunk added. A compaction the
-        provider wrote is yielded once the reply is whole. A run past its budget stops. A reply's
-        tool calls are yielded, then run, and their results yielded in the order of the calls. A
-        reply without calls is the answer, validated as ``output``; one that does not fit goes
-        back with the error. When something was sent to the run meanwhile, it goes on to another.
-        Before the last reply ``max_turns`` allows, the model is told to answer.
+        long, ahead of a new prompt so the model reads that whole, and the summary is yielded.
+        What was sent to the run joins the conversation, and the model is asked for a reply, which
+        streams as text and thinking parts holding just what each chunk added. A run past its
+        budget stops. A reply's tool calls are yielded, then run, and their results yielded in the
+        order of the calls. A reply without calls is the answer, validated as ``output``; one that
+        does not fit goes back with the error. When something was sent to the run meanwhile, it
+        goes on to another. Before the last reply ``max_turns`` allows, the model is told to
+        answer.
 
         Args:
             run: The run to drive. Its prompt, each reply and each message of tool results are
@@ -457,11 +488,15 @@ class Agent[T = str](BaseModel):
             host.root.scope() as ctx,
             run.opened(ctx),
         ):
-            if run.prompt is not None:
-                await run.add(Agent.asking(run.prompt))
-            for turn in range(run.turns, self.max_turns):
+            asked = run.prompt
+            for turn in range(run.turns if asked is None else 0, self.max_turns):
                 last = turn == self.max_turns - 1
-                await self.compact(run)
+                step_ended = asked is not None or run.step_ended
+                if (noted := await self.compact(run, step_ended=step_ended)) is not None:
+                    yield noted
+                if asked is not None:
+                    await run.add(Agent.asking(asked))
+                    asked = None
                 await run.receive()
                 reply = Message(role=Role.ASSISTANT)
                 async for chunk in run.reply(self.prompt(run, last=last)):
@@ -476,9 +511,6 @@ class Agent[T = str](BaseModel):
                 await run.add(reply)
                 if reply.stop is StopReason.STOPPED:
                     return
-                for part in reply.parts:
-                    if reply.summary and isinstance(part, Compaction):
-                        yield part
                 self.limit(run)
                 calls = [part for part in reply.parts if isinstance(part, ToolCall)]
                 if reply.stop is StopReason.TOOL_CALLS and calls:

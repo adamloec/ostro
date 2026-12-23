@@ -18,7 +18,19 @@ from typing import Any, ClassVar
 import pytest
 from pydantic import BaseModel
 
-from ostro import Agent, File, Message, Role, StopReason, Text, Thinking, ToolCall, ToolResult, tool
+from ostro import (
+    Agent,
+    File,
+    Message,
+    Role,
+    Run,
+    StopReason,
+    Text,
+    Thinking,
+    ToolCall,
+    ToolResult,
+    tool,
+)
 from ostro.providers import (
     Anthropic,
     BaseProvider,
@@ -116,7 +128,7 @@ def make(request, recorded) -> Callable[..., BaseProvider]:
         (Capability.SAMPLING, {"temperature": 0.5, "top_p": 0.9}),
         (Capability.STOP_SEQUENCES, {"stop_sequences": ["END"]}),
         (Capability.STRUCTURED_OUTPUT, {"output": Report.model_json_schema()}),
-        (Capability.COMPACTION, {"compact_at_tokens": 60_000}),
+        (Capability.COMPACTION, {"summarize": True}),
     ],
 )
 @pytest.mark.parametrize("name", list(Reference.models))
@@ -311,26 +323,27 @@ async def test_a_stop_sequence_ends_the_reply(make):
 
 
 async def test_a_compacted_conversation_still_knows_what_came_before(make):
-    provider = make("compaction", Capability.COMPACTION)
-    floor = provider.compaction_floor
+    provider = make("compaction")
     log = "\n".join(
         f"Line {number}: the archive notes that shelf {number % 97} holds box {number * 7 % 1013}."
-        for number in range(floor // 20 + 100)
+        for number in range(400)
     )
-    agent = Agent(provider=provider, compact_at_tokens=floor)
+    agent = Agent(provider=provider, compact_at_tokens=8_000)
 
     first = await agent.run(
-        "Remember this for later: the reset code for the X200 router is 4417.\n\n"
-        f"Here is the archive log.\n\n{log}\n\nReply with the single word: noted",
+        f"Here is the archive log.\n\n{log}\n\nRemember this for later: the reset code for the "
+        "X200 router is 4417. Reply with the single word: noted",
     )
     second = await agent.run(
         "What is the reset code for the X200 router? Reply with the code only.",
         history=first.messages,
     )
 
-    assert any(message.summary for message in first.added)
-    assert not any(log in message.text for message in second.window)
-    assert "4417" in second.text
+    summary, prompt, answer = second.added
+    assert summary.summary and "4417" in answer.text
+    assert summary.usage is not None and summary.usage.cache_read_tokens > 5_000
+    assert second.window == [summary, prompt, answer]
+    assert summary.text.endswith(Run.cut_short) and "4417" not in summary.text
 
 
 async def test_texts_turn_into_vectors_that_put_alike_texts_close(make):

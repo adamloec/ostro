@@ -57,10 +57,9 @@ from ostro.testing import Scripted, answering, calling
 
 
 class Compacting(Scripted):
-    """A scripted provider that compacts natively from 1,000 tokens up."""
+    """A scripted provider that sums a conversation up itself."""
 
     capabilities: ClassVar[frozenset[Capability]] = frozenset({Capability.COMPACTION})
-    compaction_floor: ClassVar[int] = 1_000
 
 
 @tool
@@ -923,6 +922,11 @@ async def test_a_tools_own_limit_wins_and_without_a_store_the_note_only_says_wha
     assert result.content == [Text(text="01234\n\n[Cut to the first 5 of 30 characters.]")]
 
 
+def wrote(text: str) -> Text:
+    """Return what a summary puts a message of the user's back as."""
+    return Text(text=Run.wrote + text)
+
+
 async def test_a_long_conversation_is_summed_up_and_goes_on_from_the_summary(weather):
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
     long = Message(
@@ -937,19 +941,142 @@ async def test_a_long_conversation_is_summed_up_and_goes_on_from_the_summary(wea
         stop=StopReason.END_TURN,
         usage=Usage(input_tokens=170, output_tokens=12),
     )
-    agent, provider = weather(long, recap, answering("Sunny."), compact_at_tokens=150)
+    settings = Settings(effort=Effort.LOW, max_tokens=10, stop_sequences=["END"])
+    agent, provider = weather(
+        long, recap, answering("Sunny."), compact_at_tokens=150, settings=settings,
+    )
 
-    run = await agent.run("Find Paris, then its forecast.")
+    stream = agent.stream("Find Paris, then its forecast.")
+    pieces = [piece async for piece in stream]
 
-    summary = run.added[3]
-    assert provider.prompts[1].messages[-1].text == Agent.summarizing
+    asked, summing, going_on = provider.prompts
+    assert summing.messages[:-1] == [*asked.messages, *stream.added[1:3]]
+    assert summing.messages[-1].text == Agent.summarizing
+    assert summing.tools == asked.tools and not summing.use_tools
+    assert (summing.effort, summing.max_tokens, summing.stop_sequences) == (Effort.LOW, None, [])
+    summary = stream.added[3]
+    noted = Compaction(text=Agent.summarized + "Paris is city_042. Next: its forecast.")
     assert summary.summary and summary.role is Role.USER
+    assert summary.parts == [noted, wrote("Find Paris, then its forecast.")]
+    assert going_on.messages == [summary]
+    assert noted in pieces
+    assert stream.text == "Sunny."
+    assert stream.usage == Usage(input_tokens=310, output_tokens=32)
+
+
+async def test_a_new_prompt_sums_up_what_came_before_it_from_just_over_half_the_limit(weather):
+    recap = answering("Oslo has 3C.", Usage(input_tokens=90, output_tokens=5))
+    agent, provider = weather(recap, answering("18C."), answering("18C."), compact_at_tokens=150)
+    earlier = [Agent.asking("Oslo? Be brief."), answering("3C.", Usage(input_tokens=79))]
+    longer = [earlier[0], answering("3C.", Usage(input_tokens=80))]
+
+    summed = await agent.run("And Paris?", history=longer)
+    whole = await agent.run("And Paris?", history=earlier)
+
+    summary, prompt, _ = summed.added
+    assert provider.prompts[0].messages[:-1] == longer
     assert summary.parts == [
-        Text(text=Agent.summarized + "Paris is city_042. Next: its forecast."),
+        Compaction(text=Agent.summarized + "Oslo has 3C."), wrote("Oslo? Be brief."),
     ]
-    assert provider.prompts[2].messages == [summary]
-    assert run.text == "Sunny."
-    assert run.usage == Usage(input_tokens=310, output_tokens=32)
+    assert provider.prompts[1].messages == [summary, prompt] and prompt.text == "And Paris?"
+    assert not any(message.summary for message in whole.added)
+
+
+async def test_a_finished_step_sums_up_once_the_model_can_say_so(weather):
+    done = ToolCall(id="1", name="step_done", arguments='{"finished": "Looked Paris up"}')
+    said = calling(done).model_copy(update={"usage": Usage(input_tokens=100)})
+    looked = calling(ToolCall(id="2", name="city_id", arguments='{"name": "Paris"}'))
+    midway = looked.model_copy(update={"usage": Usage(input_tokens=100)})
+    agent, provider = weather(
+        midway, said, answering("Found it."), answering("Bye."),
+        compact_at_tokens=150, step_tool=True,
+    )
+    without, _ = weather(answering("Hi."))
+
+    run = await agent.run("Find Paris.")
+    await without.run("Hi.")
+
+    assert [message.summary for message in run.added] == [False] * 5 + [True, False]
+    assert run.added[4].parts == [
+        ToolResult(call_id="1", content=[Text(text="Noted: Looked Paris up")]),
+    ]
+    assert "step_done" in {spec.name for spec in provider.prompts[0].tools}
+    assert "step_done" not in {spec.name for spec in without.provider.prompts[0].tools}
+
+
+async def test_the_users_own_words_outlive_every_summary(weather):
+    full = Usage(input_tokens=2_000)
+    agent, provider = weather(
+        answering("First recap."), answering("One.", full),
+        answering("Second recap."), answering("Two.", full),
+        compact_at_tokens=1_000,
+    )
+    first = [Agent.asking("Never touch setup.py."), answering("Noted.", full)]
+
+    one = await agent.run("Fix the parser.", history=first)
+    two = await agent.run("Now the docs.", history=one.messages)
+
+    assert two.added[0].parts == [
+        Compaction(text=Agent.summarized + "Second recap."),
+        wrote("Never touch setup.py."),
+        wrote("Fix the parser."),
+    ]
+    assert provider.prompts[-1].messages == two.added[:2]
+
+
+async def test_a_long_paste_is_cut_so_the_users_other_words_stay_whole(weather):
+    agent, _ = weather(answering("A recap."), answering("Done."), compact_at_tokens=1_000)
+    history = [
+        Agent.asking("Never touch setup.py."),
+        Agent.asking("Read this log. " + "word " * 2_000),
+        answering("Read.", Usage(input_tokens=2_000)),
+    ]
+
+    run = await agent.run("Now the docs.", history=history)
+
+    _, rule, paste = run.added[0].parts
+    assert rule == wrote("Never touch setup.py.")
+    assert isinstance(paste, Text) and paste.text.startswith(Run.wrote + "Read this log. word")
+    assert paste.text.endswith(Run.cut_short) and len(paste.text) < 600
+
+
+async def test_a_summary_for_a_new_prompt_counts_toward_its_budget(weather):
+    recap = answering("A recap.", Usage(input_tokens=90, output_tokens=5))
+    reply = answering("Hi.", Usage(input_tokens=10))
+    agent, _ = weather(recap, reply, compact_at_tokens=100, token_budget=100)
+
+    with pytest.raises(LimitError, match="105 tokens"):
+        await agent.run("Hi.", history=[Agent.asking("Before."), answering("Yes.", recap.usage)])
+
+
+async def test_a_run_goes_on_whole_when_no_summary_comes_back(weather):
+    nothing = Message(role=Role.ASSISTANT, stop=StopReason.REFUSAL)
+    agent, provider = weather(nothing, answering("Hi."), compact_at_tokens=100)
+    history = [Agent.asking("Before."), answering("Yes.", Usage(input_tokens=200))]
+
+    run = await agent.run("Hi.", history=history)
+
+    assert provider.prompts[1].messages == [*history, run.added[0]]
+    assert run.text == "Hi."
+
+
+@pytest.mark.parametrize(
+    ("fields", "limit"),
+    [
+        ({}, 150_000),
+        ({"price": Price(input=1, output=5, long_from_tokens=100_000)}, 80_000),
+        ({"context_window": 32_000}, 25_600),
+        ({"context_window": 1_000_000}, 150_000),
+    ],
+)
+def test_a_conversation_is_summed_up_by_default_before_its_model_costs_more_or_is_full(
+    fields, limit,
+):
+    provider = Scripted(**fields)
+
+    assert Agent(provider=provider).compact_at_tokens == limit
+    assert Agent(provider=provider, compact_at_tokens=500_000).compact_at_tokens == 500_000
+    assert Agent(provider=provider, compact_at_tokens=None).compact_at_tokens is None
 
 
 async def test_context_tokens_count_from_the_latest_reply_or_summary(weather):
@@ -1176,12 +1303,10 @@ async def test_an_agent_with_tools_gives_a_typed_answer(recorded, name):
 
 
 @pytest.mark.parametrize("name", ["anthropic", "openai"])
-async def test_below_the_native_floor_ostro_compacts_once_and_still_finishes_the_task(
-    recorded, name,
-):
+async def test_a_conversation_summed_up_live_still_finishes_the_task(recorded, name):
     if name == "anthropic":
         key = os.environ.get("ANTHROPIC_API_KEY", "replayed")
-        provider: BaseProvider = Anthropic(model="claude-opus-5-5", api_key=key)
+        provider: BaseProvider = Anthropic(model="claude-haiku-5-5", api_key=key)
     else:
         key = os.environ.get("OPENAI_API_KEY", "replayed")
         provider = OpenAI(model="gpt-5.4-nano", api_key=key)
@@ -1190,45 +1315,34 @@ async def test_below_the_native_floor_ostro_compacts_once_and_still_finishes_the
         provider=provider,
         instructions="Answer with the tools. Look up a city's id before its forecast.",
         tools=[city_id, forecast],
-        compact_at_tokens=min(5_000, provider.compaction_floor - 1),
+        compact_at_tokens=9_000,
     )
-    oslo = Message(
-        role=Role.ASSISTANT,
-        parts=[Text(text="Oslo has 3C and rain.")],
-        stop=StopReason.END_TURN,
-        usage=Usage(input_tokens=9_000, output_tokens=1_000),
-    )
-    earlier = [Agent.asking("What is the forecast in Oslo?"), oslo]
+    oslo = answering("Oslo has 3C and rain.", Usage(input_tokens=9_000, output_tokens=1_000))
+    earlier = [Agent.asking("What is the forecast in Oslo? Always answer in capitals."), oslo]
 
     run = await forecaster.run("What is the forecast in Paris?", history=earlier)
 
-    summaries = [message for message in run.added if message.summary]
-    assert len(summaries) == 1 and run.added[1] is summaries[0]
-    assert "18" in run.text
+    assert [message.summary for message in run.added].index(True) == 0
+    assert sum(message.summary for message in run.added) == 1
+    assert "18" in run.text and run.text == run.text.upper()
 
 
-async def test_a_provider_that_compacts_natively_does_it_and_later_prompts_start_there():
-    summing = Compaction(text="Oslo has 3C and rain.")
-    compacted = Message(
-        role=Role.ASSISTANT, parts=[summing, Text(text="Paris has 18C.")], stop=StopReason.END_TURN,
-    )
-    provider = Compacting(replies=[compacted, answering("3C.")])
-    agent = Agent(provider=provider, compact_at_tokens=2_000)
+async def test_a_provider_that_sums_up_itself_is_asked_to_and_its_summary_goes_back():
+    summing = Compaction(text="Oslo has 3C and rain.", provider_data={"scripted": {"seal": "x"}})
+    summed = Message(role=Role.ASSISTANT, parts=[summing], usage=Usage(output_tokens=9))
+    provider = Compacting(replies=[summed, answering("18C."), answering("3C.")])
+    agent = Agent(provider=provider, tools=[city_id], compact_at_tokens=2_000)
+    full = answering("3C and rain.", Usage(input_tokens=3_000))
+    history = [Agent.asking("Oslo?"), full]
 
-    stream = agent.stream("And Paris?", history=[Agent.asking("Oslo?"), answering("3C and rain.")])
+    stream = agent.stream("And Paris?", history=history)
     pieces = [piece async for piece in stream]
     later = await agent.run("Oslo again?", history=stream.messages)
 
-    assert provider.prompts[0].compact_at_tokens == 2_000
-    assert summing in pieces and stream.added[-1].summary
-    assert provider.prompts[1].messages[0] == stream.added[-1]
+    asked, going_on, _ = provider.prompts
+    assert asked.summarize and asked.messages == history and asked.tools == going_on.tools
+    assert asked.use_tools and not going_on.summarize
+    assert summing in pieces
+    assert stream.added[0].parts == [summing, wrote("Oslo?")]
+    assert provider.prompts[2].messages[0] == stream.added[0]
     assert later.text == "3C."
-
-
-async def test_below_the_floor_the_provider_is_not_asked_to_compact():
-    provider = Compacting(replies=[answering("Hi.")])
-    agent = Agent(provider=provider, compact_at_tokens=500)
-
-    await agent.run("Hi.")
-
-    assert provider.prompts[0].compact_at_tokens is None

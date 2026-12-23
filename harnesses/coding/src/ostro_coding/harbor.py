@@ -106,15 +106,19 @@ class HarborWorkspace(BaseWorkspace):
 class OstroOptions(AgentOptions):
     """What a run of the coding harness on Harbor takes with ``--ak``.
 
-    A Terminal-Bench 4 task gives the agent eight hours, so neither default ends a run before the
-    task's own timeout does: turns are many, and a long conversation is compacted.
+    A Terminal-Bench 4 task gives the agent eight hours, so turns are many: the task's own
+    timeout ends a run before they do.
     """
 
     max_turns: int = Field(default=1_000, description="The most replies one task's run asks for.")
     compact_at_tokens: int | None = Field(
-        default=150_000,
-        description="The size, in tokens, at which the conversation is compacted. None never "
-        "compacts.",
+        default=None,
+        description="The size, in tokens, at which the conversation is compacted, or None never "
+        "to. Left unset, it is the agent's own limit for the model.",
+    )
+    step_tool: bool = Field(
+        default=False,
+        description="Give the model the step_done tool, to say when a piece of work is done.",
     )
 
 
@@ -156,11 +160,9 @@ class OstroCoding(BaseAgent):
         provider = kind(model=model, api_key=self._get_env(variable) or "")
         options = self.options if isinstance(self.options, OstroOptions) else OstroOptions()
         root = ((await environment.exec("pwd", timeout_sec=10)).stdout or "/").strip()
+        limits = {"max_turns", *options.model_fields_set} & Agent.model_fields.keys()
         agent = Agent(
-            name="ostro-coding",
-            provider=provider,
-            max_turns=options.max_turns,
-            compact_at_tokens=options.compact_at_tokens,
+            name="ostro-coding", provider=provider, **options.model_dump(include=limits),
         )
         async with Kernel() as kernel:
             await kernel.load(HarborWorkspace(environment=environment, root=root))

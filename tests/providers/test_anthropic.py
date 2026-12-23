@@ -5,7 +5,18 @@ import httpx2
 import pytest
 from pydantic import ValidationError
 
-from ostro import Compaction, File, Message, Role, StopReason, Text, Thinking, ToolCall, ToolResult
+from ostro import (
+    Compaction,
+    File,
+    Message,
+    Role,
+    StopReason,
+    Text,
+    Thinking,
+    ToolCall,
+    ToolResult,
+    Usage,
+)
 from ostro.lib.exceptions import ProviderError
 from ostro.providers import Anthropic, Effort, Prompt, ToolSpec
 
@@ -223,60 +234,46 @@ def test_tools_off_keeps_them_and_asks_for_no_call():
     assert body["tool_choice"] == {"type": "none"}
 
 
-def test_compaction_asks_for_the_edit_and_its_block_goes_back_unchanged():
-    provider = Anthropic(model="claude-haiku-5-5", api_key="unused")
-    hello = Message(role=Role.USER, parts=[Text(text="hi")])
-    compacted = Message(
-        role=Role.ASSISTANT,
-        parts=[
-            Compaction(text="The code is 4417.", provider_data={"anthropic": {"sealed": "x"}}),
-            Text(text="Noted."),
-        ],
+def test_a_summary_goes_back_as_it_came_and_as_text_to_a_model_that_takes_none():
+    seal = {"anthropic": {"signature": "x", "encrypted_content": None}}
+    summary = Message(
+        role=Role.USER,
+        parts=[Compaction(text="The code is 4417.", provider_data=seal), Text(text="Hi.")],
+        summary=True,
     )
+    elsewhere = summary.model_copy(update={"parts": [Compaction(text="The code is 4417.")]})
+    haiku = Anthropic(model="claude-haiku-5-5", api_key="unused")
+    older = Anthropic(model="claude-haiku-4-5-20251001", api_key="unused")
 
-    asked = provider.body(Prompt(messages=[hello], compact_at_tokens=60_000))
-    going_on = provider.body(Prompt(messages=[compacted, hello]))
+    sealed = haiku.body(Prompt(messages=[summary]))["messages"][0]["content"]
+    plain = haiku.body(Prompt(messages=[elsewhere]))["messages"][0]["content"]
+    read = older.body(Prompt(messages=[summary]))["messages"][0]["content"]
 
-    trigger = {"type": "input_tokens", "value": 60_000}
-    assert asked["context_management"] == {
-        "edits": [{"type": "compact_20260112", "trigger": trigger}],
+    block = {"type": "compaction", "content": "The code is 4417."}
+    assert sealed == [{**block, **seal["anthropic"]}, {"type": "text", "text": "Hi."}]
+    assert plain == [{"type": "text", "text": "The code is 4417."}]
+    assert read == [*plain, {"type": "text", "text": "Hi."}]
+    assert haiku.compacts and not older.compacts
+
+
+async def test_a_summary_asked_for_comes_back_whole_and_is_billed(fold):
+    block = {
+        "type": "compaction", "content": "The code is 4417.", "encrypted_content": None,
+        "signature": "x",
     }
-    assert going_on["messages"][0]["content"][0] == {
-        "type": "compaction", "content": "The code is 4417.", "sealed": "x",
+    counted = {
+        "type": "compaction", "input_tokens": 6, "cache_read_input_tokens": 60_000,
+        "output_tokens": 200,
     }
-    assert going_on["context_management"] == {"edits": [{"type": "compact_20260112"}]}
-
-
-async def test_a_compacting_reply_streams_its_summary_and_bills_every_step(fold):
+    nothing = {"input_tokens": 0, "output_tokens": 0}
     events = [
-        {"type": "message_start", "message": {"model": "claude-haiku-5-5", "usage": {}}},
-        {
-            "type": "content_block_start",
-            "index": 0,
-            "content_block": {"type": "compaction", "content": None, "encrypted_content": None},
-        },
-        {
-            "type": "content_block_delta",
-            "index": 0,
-            "delta": {"type": "compaction_delta", "content": "The code is 4417."},
-        },
-        {"type": "content_block_start", "index": 1, "content_block": {"type": "text"}},
-        {
-            "type": "content_block_delta",
-            "index": 1,
-            "delta": {"type": "text_delta", "text": "4417"},
-        },
+        {"type": "message_start", "message": {"model": "claude-haiku-5-5", "usage": nothing}},
+        {"type": "content_block_start", "index": 0, "content_block": block},
+        {"type": "content_block_stop", "index": 0},
         {
             "type": "message_delta",
-            "delta": {"stop_reason": "end_turn"},
-            "usage": {
-                "input_tokens": 300,
-                "output_tokens": 5,
-                "iterations": [
-                    {"type": "compaction", "input_tokens": 60_000, "output_tokens": 200},
-                    {"type": "message", "input_tokens": 300, "output_tokens": 5},
-                ],
-            },
+            "delta": {"stop_reason": "compaction"},
+            "usage": {**nothing, "iterations": [counted]},
         },
     ]
     stream = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
@@ -292,13 +289,18 @@ async def test_a_compacting_reply_streams_its_summary_and_bills_every_step(fold)
     )
     hello = Message(role=Role.USER, parts=[Text(text="hi")])
 
-    reply = await fold(provider, Prompt(messages=[hello], compact_at_tokens=50_000))
+    reply = await fold(provider, Prompt(messages=[hello], summarize=True))
+    summary = Message(role=Role.USER, parts=reply.parts, summary=True)
+    await fold(provider, Prompt(messages=[summary, hello]))
+    await fold(provider, Prompt(messages=[hello]))
 
-    assert sent[0].headers["anthropic-beta"] == "compact-2026-01-12"
-    assert reply.parts[0] == Compaction(text="The code is 4417.")
-    assert reply.summary and reply.text == "4417"
-    assert reply.usage is not None
-    assert (reply.usage.input_tokens, reply.usage.output_tokens) == (60_300, 205)
+    assert json.loads(sent[0].content)["compaction"] == {"type": "summarize"}
+    betas = [request.headers.get("anthropic-beta") for request in sent]
+    assert betas == [Anthropic.compacting, Anthropic.compacting, None]
+    seal = {"anthropic": {"encrypted_content": None, "signature": "x"}}
+    assert reply.parts == [Compaction(text="The code is 4417.", provider_data=seal)]
+    assert reply.usage == Usage(input_tokens=6, output_tokens=200, cache_read_tokens=60_000)
+
 
 
 def test_a_schema_goes_without_what_structured_outputs_refuse():

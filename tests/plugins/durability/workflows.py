@@ -74,6 +74,26 @@ class SummedForecast:
 
 
 @workflow.defn
+class MovedForecast:
+    """Runs the weather agent as SummedForecast does, continuing as new before its first reply."""
+
+    @workflow.run
+    async def run(self, prompt: str | None) -> str:
+        """Return the agent's answer, from the workflow run that finishes the agent's run."""
+        summing = weather.model_copy(update={"compact_at_tokens": 100})
+        async with Kernel() as kernel:
+            await kernel.load(Temporal(given=caller, continue_as_new=MovedForecast.hand_off))
+            run = await summing.run(prompt, session="ada", kernel=kernel)
+        return run.text
+
+    @staticmethod
+    async def hand_off(run: Run[Any]) -> None:
+        """Continue as new once: in the run given the prompt."""
+        if run.prompt is not None:
+            workflow.continue_as_new(None)
+
+
+@workflow.defn
 class ShapedForecast:
     """Runs the weather agent on a prompt, durably, for an answer that fits a JSON schema."""
 

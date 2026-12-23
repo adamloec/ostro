@@ -37,6 +37,7 @@ from temporalio.worker import Worker
 from ostro import (
     Agent,
     Chunk,
+    Compaction,
     ContextRead,
     File,
     Message,
@@ -63,6 +64,7 @@ from tests.plugins.durability.workflows import (
     Forecast,
     HandedOffForecast,
     Lead,
+    MovedForecast,
     Repair,
     Research,
     ScreenedForecast,
@@ -560,8 +562,36 @@ async def test_a_conversation_summed_up_keeps_the_summary_and_not_the_reply_that
     assert answer == "It is 042."
     session = store.sessions["ada"]
     assert [message.summary for message in session] == [False, False, False, True, False]
-    assert session[3].text == Agent.summarized + "Paris: 042."
+    assert session[3].parts == [
+        Compaction(text=Agent.summarized + "Paris: 042."),
+        Text(text=Run.wrote + "Find Paris."),
+    ]
     assert provider.prompts[2].messages == [session[3]]
+
+
+@pytest.mark.parametrize("flow", [SummedForecast, MovedForecast])
+async def test_a_new_prompt_is_kept_whole_after_a_summary_of_its_session(flow):
+    provider = Scripted(replies=[answering("Rome: 042."), answering("It is 042.")])
+    store = MemoryStore()
+    earlier = [Agent.asking("Find Rome."), answering("Found.", Usage(input_tokens=60))]
+    await store.append("ada", earlier, at=0)
+    on_worker = weather.model_copy(update={"provider": provider, "store": store})
+
+    async with serving(on_worker, flow) as (client, queue):
+        answer = await client.execute_workflow(
+            flow.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+
+    assert answer == "It is 042."
+    *before, summary, prompt, _ = store.sessions["ada"]
+    assert before == earlier
+    assert summary.parts == [
+        Compaction(text=Agent.summarized + "Rome: 042."),
+        Text(text=Run.wrote + "Find Rome."),
+    ]
+    assert prompt == Agent.asking("Find Paris.")
+    assert provider.prompts[0].messages[:-1] == earlier
+    assert provider.prompts[1].messages == [summary, prompt]
 
 
 async def test_a_session_needs_a_store_on_the_worker_too():
