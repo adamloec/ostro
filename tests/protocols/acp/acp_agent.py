@@ -56,6 +56,8 @@ class Agent:
             case "session/resume" if params["sessionId"] == "s1":
                 self.opened = params
                 return {"result": {}}
+            case "session/set_mode" if params["modeId"] == "careful":
+                return {"result": {}}
             case "session/prompt":
                 return {"result": {"stopReason": self.prompted(params["prompt"])}}
             case _:
@@ -106,6 +108,7 @@ class Agent:
                 self.say("quiet")
             case "die":
                 self.say("last words")
+                print("out of paper", file=sys.stderr)
                 sys.exit(3)
             case _:
                 self.say(prompt)

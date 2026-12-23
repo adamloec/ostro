@@ -2,20 +2,24 @@
 
     uv run --extra claude-code examples/14_claude_code.py
 
-``ClaudeCode`` is an agent like any other: it takes tools and an output type, and a kernel's
-plugins hold for it. The replies and the built-in tools, such as ``Edit`` and ``Bash``, are
+``ClaudeCode`` is a provider: the agent takes tools and an output type, and a kernel's plugins hold
+for it, as with any other. The replies and the built-in tools, such as ``Edit`` and ``Bash``, are
 Claude Code's. This one makes a small project with a failing test in a temporary folder.
 ``Approvals`` lets it read freely, and asks you about each edit and command.
 
-It needs Claude Code installed, and runs on the Claude plan you are signed in to. To bill an API
-key instead, give it ``account=ClaudeCodeAccount(api_key=...)``.
+It needs Claude Code installed, and its adapter:
+
+    npm install -g @agentclientprotocol/claude-agent-acp@0.119.2
+
+It runs on the Claude plan you are signed in to. To bill an API key instead, give it
+``account=ClaudeCodeAccount(api_key=...)``.
 """
 
 import asyncio
 import tempfile
 from pathlib import Path
 
-from ostro import Kernel, RunTool, Text, tool
+from ostro import Agent, Kernel, RunTool, Text, tool
 from ostro.plugins.tools import ApprovalMode, Approvals
 from ostro.providers import ClaudeCode, ClaudeCodeAccount
 
@@ -51,7 +55,8 @@ async def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         project(root)
-        agent = ClaudeCode(account=account, root=root, tools=[discount_policy])
+        claude = ClaudeCode(account=account, root=root)
+        agent = Agent(provider=claude, tools=[discount_policy])
         async with Kernel() as kernel:
             await kernel.load(Approvals(mode=ApprovalMode.ASK, review=review))
             run = agent.stream("python3 test_prices.py fails. Fix the bug.", kernel=kernel)

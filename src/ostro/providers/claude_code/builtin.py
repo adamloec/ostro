@@ -1,57 +1,58 @@
-"""Claude Code's built-in tools: what each does, and how to read and change what it returns."""
+"""Claude Code's own tools: running one in a run, and reading and changing what it returns."""
 
 import base64
 import json
-from typing import Any
+import sys
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, ClassVar, Self
 
-from ostro.core.messages import File, Text
+from ostro.core.messages import File, Text, ToolCall, ToolResult
 from ostro.core.tools import Tool
 
 
-class BuiltIn:
-    """The tools Claude Code runs itself, offered beside an agent's own.
+@dataclass(frozen=True)
+class BuiltIn(Tool):
+    """A tool Claude Code runs itself: its ``function`` is given the call, and returns the result.
 
-    Those marked as only reading are kept to its folder by Claude Code. The web tools are not
-    marked so: what they ask for leaves the machine.
+    Its result is not cut to the agent's ``result_chars``: Claude Code cuts its own.
+
+    Attributes:
+        reading: Those that change nothing. Claude Code keeps the ones that read files to its
+            folder. The rest of them only keep its notes, or start a subagent, whose own calls
+            go through the run. The web tools are not among them: what they ask for leaves the
+            machine.
+        together: Those that change nothing here, and so can run at the same time as others.
     """
 
-    @staticmethod
-    async def elsewhere(**arguments: Any) -> str:
-        """Stand in for a tool's function, which is Claude Code's own."""
-        raise RuntimeError("Claude Code runs this tool, in a run of its own")
+    reading: ClassVar[frozenset[str]] = frozenset(
+        {
+            "Agent", "Glob", "Grep", "Read", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate",
+            "TodoWrite",
+        },
+    )
+    together: ClassVar[frozenset[str]] = reading | {"WebFetch", "WebSearch"}
 
-    @staticmethod
-    def tool(
-        name: str, description: str, *, reads_only: bool = False, runs_alone: bool = False,
-    ) -> Tool:
-        """Return the built-in tool ``name``, with its marks."""
-        return Tool(
+    @classmethod
+    def named(cls, name: str, function: Callable[[ToolCall], Awaitable[ToolResult]]) -> Self:
+        """Return the tool ``name``, marked as changing things unless it is known not to."""
+        return cls(
             name,
-            description,
+            "One of Claude Code's own tools.",
             {"type": "object"},
-            BuiltIn.elsewhere,
-            reads_only=reads_only,
-            runs_alone=runs_alone,
+            function,  # type: ignore[arg-type]
+            reads_only=name in cls.reading,
+            runs_alone=name not in cls.together,
+            result_chars=sys.maxsize,
         )
 
-    @staticmethod
-    def all() -> dict[str, Tool]:
-        """Return every built-in tool Ostro offers, by name."""
-        offered = [
-            BuiltIn.tool("Read", "Reads a file.", reads_only=True),
-            BuiltIn.tool("Glob", "Lists the files whose paths match a pattern.", reads_only=True),
-            BuiltIn.tool("Grep", "Finds the lines that match a pattern.", reads_only=True),
-            BuiltIn.tool("Write", "Writes a file whole.", runs_alone=True),
-            BuiltIn.tool("Edit", "Replaces text in a file.", runs_alone=True),
-            BuiltIn.tool("Bash", "Runs a shell command.", runs_alone=True),
-            BuiltIn.tool("WebFetch", "Reads a web page."),
-            BuiltIn.tool("WebSearch", "Searches the web."),
-        ]
-        return {tool.name: tool for tool in offered}
+    async def run(self, call: ToolCall) -> ToolResult:
+        """Have Claude Code run the tool, and return what it got."""
+        return await self.function(call)  # type: ignore[return-value]
 
     @staticmethod
     def content(response: Any) -> list[Text | File]:
-        """Return what a built-in tool's ``response`` says, as the content of a result.
+        """Return what a tool's ``response`` says, as the content of a result.
 
         One in a form not known here is given whole, as JSON.
         """
@@ -70,17 +71,24 @@ class BuiltIn:
                 said = f"Wrote {path}"
             case {"url": _, "result": str(said)}:
                 pass
+            case {"content": [{"type": "text"}, *_] as blocks}:
+                return BuiltIn.content(blocks)
+            case [{"type": "text"}, *_] as blocks:
+                said = "\n".join(block.get("text") or json.dumps(block) for block in blocks)
             case _:
                 said = json.dumps(response)
         return [Text(text=said)]
 
     @staticmethod
-    def changed(response: Any, text: str) -> dict[str, Any] | None:
+    def changed(response: Any, text: str) -> Any:
         """Return ``response`` saying ``text`` instead, in its own form, or None if it cannot.
 
         Claude Code ignores a changed response in any other form.
         """
+        said = [{"type": "text", "text": text}]
         match response:
+            case str():
+                return text
             case {"stdout": _, "stderr": _}:
                 return {**response, "stdout": text, "stderr": "", "isImage": False}
             case {"file": {**file}}:
@@ -96,4 +104,8 @@ class BuiltIn:
                 return {**response, "result": text}
             case {"query": _, "results": _}:
                 return {**response, "results": [text]}
+            case {"content": [*_]}:
+                return {**response, "content": said}
+            case [{"type": _}, *_]:
+                return said
         return None

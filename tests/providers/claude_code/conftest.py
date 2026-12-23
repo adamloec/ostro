@@ -3,8 +3,8 @@
 import asyncio
 import json
 import os
+import shutil
 from collections.abc import AsyncIterator, Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,7 +19,9 @@ class FakeAnthropic:
     Attributes:
         replies: The replies to give, the last of them again and again. An int is an HTTP status
             to refuse with, and a string is text the reply breaks off after.
-        requests: The body of every request it was sent, in order.
+        requests: The body of every request it was sent, in order, but a subagent's.
+        aside: The replies to give a subagent, whose prompt says SUBTASK.
+        asides: The body of every request a subagent sent.
         keys: The credentials they came with.
         tokens: How many tokens it says each request held.
     """
@@ -27,12 +29,14 @@ class FakeAnthropic:
     def __init__(self) -> None:
         self.replies: list[Message | int | str] = []
         self.requests: list[dict[str, Any]] = []
+        self.aside: list[Message] = []
+        self.asides: list[dict[str, Any]] = []
         self.keys: set[str] = set()
         self.tokens = 10
 
-    def read(self, call_id: str) -> str:
-        """Return what the model read as the result of a call, in the latest request."""
-        for message in self.requests[-1]["messages"]:
+    def read(self, call_id: str, request: dict[str, Any] | None = None) -> str:
+        """Return what the model read as the result of a call, in the latest request or another."""
+        for message in (request or self.requests[-1])["messages"]:
             for block in message["content"] if isinstance(message["content"], list) else []:
                 if block.get("tool_use_id") == call_id:
                     return json.dumps(block["content"], ensure_ascii=False)
@@ -48,9 +52,13 @@ class FakeAnthropic:
                 if head[0].startswith("POST /v1/messages?") or head[0].startswith(
                     "POST /v1/messages ",
                 ):
-                    self.requests.append(json.loads(raw))
+                    body = json.loads(raw)
+                    nested = "SUBTASK" in json.dumps(body["messages"][0])
+                    asked = self.asides if nested else self.requests
+                    replies = self.aside if nested else self.replies
+                    asked.append(body)
                     self.keys.add(headers.get("x-api-key") or headers.get("authorization", ""))
-                    reply = self.replies[min(len(self.requests), len(self.replies)) - 1]
+                    reply = replies[min(len(asked), len(replies)) - 1]
                     if isinstance(reply, int):
                         said = {"type": "invalid_request_error", "message": "No, says the API"}
                         body = json.dumps({"type": "error", "error": said}).encode()
@@ -73,8 +81,8 @@ class FakeAnthropic:
 
     def stream(self, reply: Message) -> bytes:
         """Return ``reply`` as the events the API streams."""
-        model = self.requests[-1]["model"]
-        opening = {"model": model, "content": [], "usage": {"input_tokens": self.tokens}}
+        usage = {"input_tokens": self.tokens}
+        opening = {"model": "claude-opus-5-5", "content": [], "usage": usage}
         events: list[dict[str, Any]] = [
             {"type": "message_start", "message": {
                 "id": f"msg_{len(self.requests)}", "type": "message", "role": "assistant",
@@ -132,12 +140,15 @@ async def anthropic(tmp_path, monkeypatch) -> AsyncIterator[FakeAnthropic]:
 
 @pytest.fixture
 def program() -> str:
-    """The Claude Code program the SDK brings."""
-    sdk = pytest.importorskip("claude_agent_sdk")
-    found = Path(sdk.__file__).parent / "_bundled" / "claude"
-    if not found.exists():
-        pytest.skip("The SDK brings no Claude Code for this platform")
-    return str(found)
+    """The Claude Code program on this machine."""
+    return shutil.which("claude") or pytest.skip("Claude Code is not installed")
+
+
+@pytest.fixture
+def adapter() -> str:
+    """The program that speaks ACP for it, on this machine."""
+    found = shutil.which("claude-agent-acp")
+    return found or pytest.skip("Claude Code's ACP adapter is not installed")
 
 
 @pytest.fixture

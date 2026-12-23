@@ -307,11 +307,7 @@ class Run[T]:
         return tool is not None and tool.runs_alone
 
     def ask(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
-        """Stream the model's reply to ``prompt``: the core of ``StreamReply``.
-
-        An agent whose model is asked another way, such as one with a program of its own,
-        overrides it, and ``use``.
-        """
+        """Stream the model's reply to ``prompt``, or the program's: the core of ``StreamReply``."""
         return self.agent.ask(prompt, self.program.stream if self.program else None)
 
     async def use(self, tool: Tool, call: ToolCall) -> ToolResult:

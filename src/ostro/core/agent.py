@@ -195,15 +195,9 @@ class Agent[T = str](BaseModel):
                 neither was given with no prompt, or the agent has a cost budget and no price
                 for its model.
         """
-        run = self.begin(prompt, history, session)
+        run = Run(self, prompt, list(history), session)
         run.parts = self.loop(run, kernel)
         return run
-
-    def begin(
-        self, prompt: Content | None, history: Sequence[Message], session: str | None,
-    ) -> Run[T]:
-        """Return a run on ``prompt`` that has yet to start. Override it for a run of your own."""
-        return Run(self, prompt, list(history), session)
 
     async def preview(
         self,
@@ -224,7 +218,7 @@ class Agent[T = str](BaseModel):
                 neither was given with no prompt, or the agent has a cost budget and no price
                 for its model.
         """
-        run = self.begin(prompt, history, session)
+        run = Run(self, prompt, list(history), session)
         async with (
             nullcontext(kernel) if kernel else Kernel() as host,
             host.root.scope() as ctx,

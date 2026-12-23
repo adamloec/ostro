@@ -21,8 +21,7 @@ acp = [
     "agent-client-protocol==1.1.0",
 ]
 claude-code = [
-    "claude-agent-sdk>=0.2.203",
-    "mcp>=2.4.0",
+    "ostro[acp]",
 ]
 temporal = [
     "temporalio>=1.38.0",
@@ -34,8 +33,6 @@ opentelemetry = [
 [dependency-groups]
 dev = [
     "agent-client-protocol==1.1.0",
-    "claude-agent-sdk>=0.2.203",
-    "mcp>=2.4.0",
     "opentelemetry-sdk>=1.46.2",
     "ostro-coding[harbor]",
     "pydantic-ai-slim[temporal]>=2.83.0",

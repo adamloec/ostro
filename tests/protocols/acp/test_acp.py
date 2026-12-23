@@ -147,6 +147,26 @@ async def test_a_prompt_that_is_cancelled_returns(program, heard):
         assert await asking == "cancelled"
 
 
+async def test_a_session_works_in_a_mode_the_program_has(program):
+    session = await program.new()
+
+    await program.mode(session, "careful")
+    with pytest.raises(ACPError, match="failed session/set_mode"):
+        await program.mode(session, "careless")
+
+
+async def test_a_notice_only_the_program_sends_is_passed_on(heard, tmp_path):
+    told = []
+
+    def notice(method: str, params: dict[str, Any]) -> None:
+        told.append((method, params))
+
+    async with ACPConnection(agent, root=tmp_path, hear=heard.hear, notice=notice) as program:
+        await program.prompt(await program.new(), text("news"))
+
+    assert told == [("shop/news", {"open": True})]
+
+
 async def test_a_notice_ostro_has_no_use_for_is_left_out(program, heard, caplog):
     await program.prompt(await program.new(), text("news"))
 
@@ -163,8 +183,9 @@ async def test_a_program_that_writes_much_to_its_error_output_is_not_held_up(pro
 async def test_a_program_that_ends_fails_the_prompt_it_was_answering_and_any_after(program, heard):
     session = await program.new()
 
-    with pytest.raises(ACPError, match="ended before it answered session/prompt"):
+    with pytest.raises(ACPError, match="ended before it answered session/prompt") as ended:
         await program.prompt(session, text("die"))
+    assert ended.value.context["logged"] == "out of paper\n"
     with pytest.raises(ACPError, match="ended before it answered session/prompt"):
         await program.prompt(session, text("count"))
 

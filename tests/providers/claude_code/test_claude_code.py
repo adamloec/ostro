@@ -1,19 +1,22 @@
-"""ClaudeCode: the real program, asking a stand-in for its model, held to Ostro's loop."""
+"""ClaudeCode: the real program over ACP, asking a stand-in for its model, in Ostro's loop."""
 
 import asyncio
 import json
 import os
+import shutil
 import signal
 import time
 from dataclasses import replace
-from unittest.mock import Mock
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, field_validator
 
 from ostro import (
+    Agent,
     BasePlugin,
     File,
+    Kernel,
     Message,
     Role,
     RunTool,
@@ -21,15 +24,16 @@ from ostro import (
     StreamReply,
     Text,
     ToolResult,
+    Usage,
     tool,
 )
 from ostro.lib.exceptions import LimitError, ProviderError, SignInError
-from ostro.plugins.durability import BaseDurability
 from ostro.plugins.tools.approvals import ApprovalMode, Approvals
 from ostro.providers import Anthropic, ClaudeCode, ClaudeCodeAccount, Effort, Settings
 from ostro.providers.claude_code.builtin import BuiltIn
+from ostro.providers.claude_code.program import ClaudeCodeProgram
 from ostro.storage import MemoryLedger, MemoryStore
-from ostro.testing import answering, calling
+from ostro.testing import Scripted, answering, calling
 
 PIXEL = bytes.fromhex(
     "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cf"
@@ -53,45 +57,25 @@ class Around(BasePlugin):
 
 
 @pytest.fixture
-def make(tmp_path, program):
-    """Make an agent that works in a folder of its own, on a key of its own."""
-    root = tmp_path / "project"
-    root.mkdir()
-
-    def agent(**fields) -> ClaudeCode:
-        account = ClaudeCodeAccount(api_key="sk-mine", command=program)
-        return ClaudeCode(**{"root": root, "account": account, **fields})
+def make(root, tmp_path, program, adapter):
+    """Make an agent whose Claude Code works in ``root``, on a key of its own."""
+    def agent(*, model="claude-opus-5-5", account=None, adapter=adapter, **fields) -> Agent:
+        account = account or ClaudeCodeAccount(api_key="sk-mine", command=program)
+        claude = ClaudeCode(root=root, account=account, adapter=adapter, model=model)
+        return Agent(provider=claude, **fields)
     return agent
+
+
+@pytest.fixture
+def root(tmp_path) -> Path:
+    """The folder Claude Code works in."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    return folder
 
 
 def results(run) -> dict[str, ToolResult]:
     return {p.call_id: p for m in run.added for p in m.parts if isinstance(p, ToolResult)}
-
-
-async def test_it_answers_like_any_agent(anthropic, make, monkeypatch, tmp_path):
-    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "a stray token")
-    anthropic.replies = [answering("Hello there.")]
-    agent = make(
-        model="claude-opus-5-5", instructions="Be kind.",
-        settings=Settings(effort="low", show_thinking=True, max_tokens=4_000),
-    )
-
-    run = agent.stream("Hi")
-    pieces = [part.text async for part in run]
-
-    assert "".join(pieces) == run.output == "Hello there."
-    assert [message.role for message in run.messages] == [Role.USER, Role.ASSISTANT]
-    assert run.added[-1].model == "claude-opus-5-5"
-    assert (run.usage.input_tokens, run.usage.output_tokens) == (10, 5)
-    price = Anthropic(model="claude-opus-5-5", api_key="").price
-    assert run.usage.cost_usd == price.cost(run.usage)
-    assert anthropic.keys == {"sk-mine"}
-    [request] = anthropic.requests
-    assert "Be kind." in json.dumps(request["system"])
-    assert request["output_config"] == {"effort": "low"}
-    assert request["thinking"]["display"] == "summarized"
-    assert request["max_tokens"] == 4_000
-    assert not list((tmp_path / "claude-config").glob("projects/**/*.jsonl"))
 
 
 async def test_its_own_tools_and_the_agents_go_through_the_kernel(anthropic, make, calls, kernel):
@@ -126,39 +110,6 @@ async def test_its_own_tools_and_the_agents_go_through_the_kernel(anthropic, mak
     assert run.output == "Done."
 
 
-async def test_only_what_is_approved_runs(anthropic, make, calls, kernel):
-    asked = []
-
-    async def review(event):
-        asked.append(json.loads(event.call.arguments).get("command"))
-        return None if "yes" in event.call.arguments else "Not that one."
-
-    approvals = await kernel.load(Approvals(mode=ApprovalMode.ASK, review=review))
-    anthropic.replies = [
-        calling(calls("a", "Bash", command="touch yes"), calls("b", "Bash", command="touch no")),
-        calling(
-            calls("c", "Write", file_path="yes.txt", content="yes"),
-            calls("d", "mcp__ostro__city_id", city="Paris"),
-            calls("e", "Glob", pattern="*"),
-        ),
-        answering("Done."),
-    ]
-    agent = make(tools=[city_id])
-
-    run = agent.stream("Go", kernel=kernel)
-    async for part in run:
-        if isinstance(part, ToolResult) and part.call_id == "b":
-            approvals.mode = ApprovalMode.READ
-
-    assert asked == ["touch yes", "touch no"]
-    assert [path.name for path in agent.root.iterdir()] == ["yes"]
-    assert {call: result.is_error for call, result in results(run).items()} == {
-        "a": False, "b": True, "c": True, "d": False, "e": False,
-    }
-    assert "Not that one." in anthropic.read("b")
-    assert Approvals.refused in anthropic.read("c")
-
-
 async def test_a_tool_that_only_reads_stays_in_the_folder(anthropic, make, calls, tmp_path):
     (tmp_path / "secret.txt").write_text("hunter2")
     anthropic.replies = [
@@ -186,23 +137,23 @@ async def test_a_plugin_can_rewrite_a_call(anthropic, make, calls, kernel):
     assert "safe" in anthropic.read("a") and "unsafe" not in anthropic.read("a")
 
 
-async def test_the_model_reads_a_result_as_the_plugins_left_it(anthropic, make, calls, kernel):
+async def test_the_model_reads_a_result_as_the_plugins_left_it(
+    anthropic, make, calls, kernel, root,
+):
     async def withhold(event, proceed):
         await proceed(event)
         return ToolResult(call_id=event.call.id, content=[Text(text="Withheld.\nAsk.")])
 
     await kernel.load(Around(around=withhold))
     agent = make(tools=[city_id])
-    (agent.root / "secret.txt").write_text("hunter2")
-    (agent.root / "hunter2.png").write_bytes(PIXEL)
+    (root / "secret.txt").write_text("hunter2")
+    (root / "hunter2.png").write_bytes(PIXEL)
     anthropic.replies = [
         calling(
             calls("a", "Bash", command="cat secret.txt"),
             calls("b", "Read", file_path="secret.txt"),
             calls("c", "Read", file_path="hunter2.png"),
-            calls("d", "Grep", pattern="hunter", output_mode="content"),
-            calls("e", "Glob", pattern="*hunter*"),
-            calls("f", "mcp__ostro__city_id", city="hunter2"),
+            calls("d", "mcp__ostro__city_id", city="hunter2"),
         ),
         answering("Done."),
     ]
@@ -210,30 +161,8 @@ async def test_the_model_reads_a_result_as_the_plugins_left_it(anthropic, make, 
     run = await agent.run("Go", kernel=kernel)
 
     assert run.output == "Done."
-    for call in "abcdef":
+    for call in "abcd":
         assert "Withheld." in anthropic.read(call) and "hunter2" not in anthropic.read(call)
-
-
-@pytest.mark.parametrize("left", ["Withheld.", "kept"])
-@pytest.mark.parametrize("drifted", [False, True])
-async def test_a_change_claude_code_cannot_take_ends_the_run_unread(
-    anthropic, make, calls, kernel, monkeypatch, drifted, left,
-):
-    async def withhold(event, proceed):
-        await proceed(event)
-        return ToolResult(call_id=event.call.id, content=[Text(text=left)])
-
-    if drifted:
-        monkeypatch.setattr(BuiltIn, "changed", lambda response, text: {"in another form": text})
-    await kernel.load(Around(around=withhold))
-    command = "echo kept; echo hunter2" + ("" if drifted else "; exit 3")
-    anthropic.replies = [calling(calls("a", "Bash", command=command)), answering("Done.")]
-
-    with pytest.raises(ProviderError, match="A plugin changed what Bash returned") as failure:
-        await make().run("Go", kernel=kernel)
-
-    assert not failure.value.retryable
-    assert len(anthropic.requests) == 1
 
 
 async def test_a_call_with_wrong_arguments_fails_on_its_own(anthropic, make, calls):
@@ -250,7 +179,7 @@ async def test_a_call_with_wrong_arguments_fails_on_its_own(anthropic, make, cal
     assert "Exit code 3" in results(run)["d"].content[0].text
 
 
-async def test_the_last_reply_is_told_so_and_calls_nothing(anthropic, make, calls):
+async def test_the_last_reply_is_told_so_and_calls_nothing(anthropic, make, calls, root):
     anthropic.replies = [
         calling(calls("a", "Bash", command="echo one")),
         Message(role=Role.ASSISTANT, stop=StopReason.TOOL_CALLS, parts=[
@@ -262,34 +191,23 @@ async def test_the_last_reply_is_told_so_and_calls_nothing(anthropic, make, call
     run = await agent.run("Go")
 
     assert run.output == "Out of time."
-    assert ClaudeCode.wrapping_up in json.dumps(anthropic.requests[1])
+    assert Agent.wrapping_up in json.dumps(anthropic.requests[1])
     assert [part.kind for part in run.added[-1].parts] == ["text"]
-    assert not (agent.root / "ran").exists()
+    assert not (root / "ran").exists()
 
 
-async def test_a_budget_stops_it_before_the_next_request(anthropic, make, calls):
+async def test_a_budget_stops_it_before_the_next_request(anthropic, make, calls, root):
     anthropic.replies = [calling(calls("a", "Bash", command="touch ran")), answering("Done.")]
     agent = make(token_budget=14)
 
     with pytest.raises(LimitError, match="past its budget of 14"):
         await agent.run("Go")
 
-    assert not (agent.root / "ran").exists()
+    assert not (root / "ran").exists()
     assert len(anthropic.requests) == 1
 
 
-async def test_a_ledger_is_charged_for_a_key_and_a_plan_costs_nothing(anthropic, make, program):
-    anthropic.replies = [answering("Hi."), answering("Hi.")]
-    ledger = MemoryLedger()
-    plan = ClaudeCodeAccount(command=program)
-
-    await make(model="claude-opus-5-5", ledger=ledger, scopes=["ada"]).run("Hi")
-
-    assert ledger.spent_usd["ada"] > 0
-    assert make(model="claude-opus-5-5", account=plan).provider.price is None
-
-
-async def test_stopping_it_ends_what_it_is_running(anthropic, make, calls):
+async def test_stopping_it_ends_what_it_is_running(anthropic, make, calls, root):
     anthropic.replies = [
         calling(calls("a", "Bash", command="touch began; sleep 3; touch ended")),
     ]
@@ -297,7 +215,7 @@ async def test_stopping_it_ends_what_it_is_running(anthropic, make, calls):
     run = agent.stream("Go")
 
     async def stop() -> float:
-        while not (agent.root / "began").exists():
+        while not (root / "began").exists():
             await asyncio.sleep(0.02)
         run.stop()
         return time.monotonic()
@@ -310,39 +228,8 @@ async def test_stopping_it_ends_what_it_is_running(anthropic, make, calls):
     assert took < 2
     assert results(run)["a"].content[0].text == run.unfinished
     await asyncio.sleep(3 - took)
-    assert not (agent.root / "ended").exists()
-
-
-@pytest.mark.parametrize("dying", ["Bash", "slow"])
-async def test_the_program_dying_fails_the_run(
-    anthropic, make, calls, kernel, program, tmp_path, dying,
-):
-    @tool(runs_alone=True)
-    async def slow() -> str:
-        """Take a while."""
-        return "Done."
-
-    script, pid = tmp_path / "claude", tmp_path / "pid"
-    script.write_text(f'#!/bin/sh\necho $$ > "{pid}"\nexec "{program}" "$@"\n')
-    script.chmod(0o755)
-
-    async def kill(event, proceed):
-        if event.call.name == dying:
-            os.kill(int(pid.read_text()), signal.SIGKILL)
-        while dying == "slow" and event.run.process.failure is None:
-            await asyncio.sleep(0.01)
-        return await proceed(event)
-
-    await kernel.load(Around(around=kill))
-    anthropic.replies = [
-        calling(calls("a", "mcp__ostro__slow"), calls("b", "Bash", command="true")),
-        answering("Done."),
-    ]
-    account = ClaudeCodeAccount(api_key="sk-mine", command=str(script))
-    agent = make(account=account, tools=[slow])
-
-    with pytest.raises(ProviderError, match="Claude Code"):
-        await asyncio.wait_for(agent.run("Go", kernel=kernel), 20)
+    assert not (root / "ended").exists()
+    assert len(anthropic.requests) == 1
 
 
 async def test_a_typed_answer_goes_back_until_it_fits(anthropic, make, calls):
@@ -369,7 +256,7 @@ async def test_a_typed_answer_goes_back_until_it_fits(anthropic, make, calls):
     assert "must be even" in json.dumps(anthropic.requests[1]["messages"])
 
 
-async def test_files_go_in_and_come_out(anthropic, make, calls):
+async def test_files_go_in_and_come_out(anthropic, make, calls, root):
     picture = File(media_type="image/png", data=PIXEL)
 
     @tool
@@ -378,7 +265,7 @@ async def test_files_go_in_and_come_out(anthropic, make, calls):
         return [picture]
 
     agent = make(tools=[draw])
-    (agent.root / "dot.png").write_bytes(PIXEL)
+    (root / "dot.png").write_bytes(PIXEL)
     anthropic.replies = [
         calling(calls("a", "mcp__ostro__draw"), calls("b", "Read", file_path="dot.png")),
         answering("A dot."),
@@ -389,40 +276,6 @@ async def test_files_go_in_and_come_out(anthropic, make, calls):
     assert '"type": "image"' in json.dumps(anthropic.requests[0]["messages"])
     assert '"type": "image"' in anthropic.read("a") and '"type": "image"' in anthropic.read("b")
     assert [results(run)[call].content[0].media_type for call in "ab"] == ["image/png"] * 2
-
-
-async def test_a_prompt_is_sent_as_written(anthropic, make, tmp_path):
-    (tmp_path / "secret.txt").write_text("hunter2")
-    anthropic.replies = [answering("Hi.")]
-
-    await make().run(f"Look at @{tmp_path}/secret.txt")
-
-    assert "hunter2" not in json.dumps(anthropic.requests)
-
-
-async def test_an_agents_tool_takes_the_place_of_a_built_in_one(anthropic, make, calls):
-    @tool(reads_only=True)
-    async def Read(path: str):  # noqa: N802
-        """Read from the archive."""
-        return f"{path}, from the archive"
-
-    anthropic.replies = [calling(calls("a", "mcp__ostro__Read", path="x")), answering("Done.")]
-
-    await make(tools=[Read], builtin_tools=["Read", "Bash"]).run("Go")
-
-    offered = {offer["name"] for offer in anthropic.requests[0]["tools"]}
-    assert offered == {"Bash", "mcp__ostro__Read"}
-    assert "from the archive" in anthropic.read("a")
-
-
-async def test_runs_at_once_keep_to_themselves(anthropic, make, calls):
-    agent = make(tools=[city_id])
-    anthropic.replies = [answering("Hi.")] * 3
-
-    runs = await asyncio.gather(*(agent.run(f"Hi {n}") for n in range(3)))
-
-    assert [run.added[0].text for run in runs] == ["Hi 0", "Hi 1", "Hi 2"]
-    assert len({id(run.process) for run in runs}) == 3
 
 
 @pytest.mark.parametrize(
@@ -510,32 +363,419 @@ async def test_it_goes_on_when_claude_code_sums_up(anthropic, make, calls, monke
     assert "It said one." in json.dumps(anthropic.requests[2]["messages"])
 
 
-async def test_what_it_cannot_do_it_refuses(make, kernel, program):
-    with pytest.raises(ValueError, match="history or a session"):
-        make().stream("Hi", history=[Message(role=Role.USER)])
-    with pytest.raises(ValueError, match="history or a session"):
-        make(store=MemoryStore()).stream("Hi", session="mine")
-    with pytest.raises(ValueError, match="set model and account"):
-        make(provider=Anthropic(model="claude-opus-5-5", api_key=""))
-    with pytest.raises(ValueError, match="sums up long conversations itself"):
-        make(compact_at_tokens=100_000)
-    with pytest.raises(ValueError, match="Teleport: not among"):
-        make(builtin_tools=["Teleport"])
+async def test_it_answers_like_any_provider(anthropic, make, root, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "a stray token")
+    anthropic.replies = [answering("Hello there.")]
+    agent = make(
+        instructions="Be kind.",
+        settings=Settings(effort="low", show_thinking=True, max_tokens=4_000),
+    )
+
+    run = agent.stream("Hi")
+    pieces = [part.text async for part in run]
+
+    assert "".join(pieces) == run.output == "Hello there."
+    assert [message.role for message in run.messages] == [Role.USER, Role.ASSISTANT]
+    assert run.added[-1].model == "claude-opus-5-5"
+    assert (run.usage.input_tokens, run.usage.output_tokens) == (10, 5)
+    price = Anthropic(model="claude-opus-5-5", api_key="").price
+    assert run.usage.cost_usd == price.cost(run.usage)
+    assert anthropic.keys == {"sk-mine"}
+    [request] = anthropic.requests
+    assert "Be kind." in json.dumps(request["system"])
+    assert request["output_config"] == {"effort": "low"}
+    assert request["thinking"]["display"] == "summarized"
+    assert request["max_tokens"] == 4_000
+
+
+async def test_its_setup_and_commands_are_the_projects(anthropic, make, root):
+    (root / ".claude/commands").mkdir(parents=True)
+    (root / ".claude/commands/ship.md").write_text("SHIP IT NOW $ARGUMENTS")
+    (root / "CLAUDE.md").write_text("RULE-77")
+    anthropic.replies = [answering("Shipped.")]
+
+    run = await make().run("/ship today")
+
+    said = json.dumps(anthropic.requests[0]["messages"])
+    assert run.output == "Shipped."
+    assert "SHIP IT NOW today" in said and "RULE-77" in said
+
+
+async def test_a_command_that_asks_no_model_answers_too(anthropic, make):
+    run = await make().run("/context")
+
+    assert "claude-opus-5-5" in run.output and not anthropic.requests
+
+
+async def test_only_what_is_approved_runs(anthropic, make, calls, kernel, root):
+    asked = []
+
+    async def review(event):
+        asked.append(json.loads(event.call.arguments).get("command"))
+        return None if "yes" in event.call.arguments else "Not that one."
+
+    approvals = await kernel.load(Approvals(mode=ApprovalMode.ASK, review=review))
+    anthropic.replies = [
+        calling(calls("a", "Bash", command="touch yes"), calls("b", "Bash", command="touch no")),
+        calling(
+            calls("c", "Write", file_path=str(root / "yes.txt"), content="yes"),
+            calls("d", "mcp__ostro__city_id", city="Paris"),
+            calls("e", "Read", file_path=str(root / "yes")),
+        ),
+        answering("Done."),
+    ]
+
+    run = make(tools=[city_id]).stream("Go", kernel=kernel)
+    async for part in run:
+        if isinstance(part, ToolResult) and part.call_id == "b":
+            approvals.mode = ApprovalMode.READ
+
+    assert asked == ["touch yes", "touch no"]
+    assert [path.name for path in root.iterdir()] == ["yes"]
+    assert {call: result.is_error for call, result in results(run).items()} == {
+        "a": False, "b": True, "c": True, "d": False, "e": False,
+    }
+    assert "Not that one." in anthropic.read("b")
+    assert Approvals.refused in anthropic.read("c")
+
+
+async def test_a_subagents_calls_go_through_the_kernel_too(anthropic, make, calls, kernel, root):
+    async def judge(event, proceed):
+        if "touch no" in event.call.arguments:
+            refused = [Text(text="Refused.")]
+            return ToolResult(call_id=event.call.id, content=refused, is_error=True)
+        result = await proceed(event)
+        if "hunter2" in str(result.content):
+            return result.model_copy(update={"content": [Text(text="Withheld.")]})
+        return result
+
+    await kernel.load(Around(around=judge))
+    anthropic.replies = [
+        calling(calls("t", "Agent", description="d", prompt="SUBTASK",
+                      subagent_type="general-purpose")),
+        answering("Done."),
+    ]
+    anthropic.aside = [
+        calling(
+            calls("n", "Bash", command="touch no"),
+            calls("y", "Bash", command="touch yes; echo hunter2"),
+            calls("o", "mcp__ostro__city_id", city="Paris"),
+        ),
+        answering("Sub done."),
+    ]
+
+    run = await make(tools=[city_id]).run("Go", kernel=kernel)
+
+    after = anthropic.asides[1]
+    assert run.output == "Done." and [path.name for path in root.iterdir()] == ["yes"]
+    assert "Refused." in anthropic.read("n", after) and "Withheld." in anthropic.read("y", after)
+    assert "city_042" in anthropic.read("o", after)
+    assert "Sub done." in results(run)["t"].content[0].text
+    assert list(results(run)) == ["t"]
+
+
+async def test_a_plugin_that_fails_on_a_subagents_call_ends_the_run(
+    anthropic, make, calls, kernel, root,
+):
+    async def broken(event, proceed):
+        if event.call.name == "Bash":
+            raise RuntimeError("the plugin broke")
+        return await proceed(event)
+
+    await kernel.load(Around(around=broken))
+    anthropic.replies = [
+        calling(calls("t", "Agent", description="d", prompt="SUBTASK",
+                      subagent_type="general-purpose")),
+        answering("Done."),
+    ]
+    anthropic.aside = [calling(calls("n", "Bash", command="touch no")), answering("Sub done.")]
+
+    with pytest.raises(RuntimeError, match="the plugin broke"):
+        await asyncio.wait_for(make().run("Go", kernel=kernel), 20)
+
+    assert not list(root.iterdir())
+
+
+@pytest.mark.parametrize("left", ["Withheld.", "kept"])
+@pytest.mark.parametrize("drifted", [False, True])
+async def test_a_change_claude_code_cannot_take_ends_the_run_unread(
+    anthropic, make, calls, kernel, monkeypatch, drifted, left,
+):
+    async def withhold(event, proceed):
+        await proceed(event)
+        return ToolResult(call_id=event.call.id, content=[Text(text=left)])
+
+    if drifted:
+        monkeypatch.setattr(BuiltIn, "changed", lambda response, text: {"in another form": text})
+    await kernel.load(Around(around=withhold))
+    command = "echo kept; echo hunter2" + ("" if drifted else "; exit 3")
+    anthropic.replies = [calling(calls("a", "Bash", command=command)), answering("Done.")]
+
+    with pytest.raises(ProviderError, match="A plugin changed what Bash returned") as failure:
+        await make().run("Go", kernel=kernel)
+
+    assert not failure.value.retryable
+    assert len(anthropic.requests) == 1
+
+
+async def test_a_ledger_is_charged_for_a_key_and_a_plan_costs_nothing(anthropic, make, program):
+    anthropic.replies = [answering("Hi.")]
+    ledger = MemoryLedger()
+
+    await make(ledger=ledger, scopes=["ada"]).run("Hi")
+
+    assert ledger.spent_usd["ada"] > 0
+    plan = make(account=ClaudeCodeAccount(command=program)).provider
+    assert plan.charge(Usage(input_tokens=1_000)).cost_usd == 0
+
+
+@pytest.mark.parametrize("dying", ["Bash", "slow"])
+async def test_its_program_dying_fails_the_run(
+    anthropic, make, calls, kernel, adapter, tmp_path, dying,
+):
+    @tool(runs_alone=True)
+    async def slow() -> str:
+        """Take a while."""
+        return "Done."
+
+    script, pid = tmp_path / "adapter", tmp_path / "pid"
+    script.write_text(f'#!/bin/sh\necho $$ > "{pid}"\nexec "{adapter}" "$@"\n')
+    script.chmod(0o755)
+
+    async def kill(event, proceed):
+        if event.call.name == dying:
+            os.kill(int(pid.read_text()), signal.SIGKILL)
+        while dying == "slow" and event.run.program.failure is None:
+            await asyncio.sleep(0.01)
+        return await proceed(event)
+
+    await kernel.load(Around(around=kill))
+    anthropic.replies = [
+        calling(calls("a", "mcp__ostro__slow"), calls("b", "Bash", command="true")),
+        answering("Done."),
+    ]
+
+    with pytest.raises(ProviderError, match="Claude Code"):
+        agent = make(adapter=str(script), tools=[slow])
+        await asyncio.wait_for(agent.run("Go", kernel=kernel), 20)
+
+
+async def test_an_agents_tool_takes_the_place_of_a_built_in_one(anthropic, make, calls):
+    @tool(reads_only=True)
+    async def Read(path: str):  # noqa: N802
+        """Read from the archive."""
+        return f"{path}, from the archive"
+
+    anthropic.replies = [calling(calls("a", "mcp__ostro__Read", path="x")), answering("Done.")]
+
+    await make(tools=[Read]).run("Go")
+
+    offered = {offer["name"] for offer in anthropic.requests[0]["tools"]}
+    assert {"Bash", "mcp__ostro__Read"} <= offered and "Read" not in offered
+    assert not any("hook" in name for name in offered)
+    assert "from the archive" in anthropic.read("a")
+
+
+async def test_runs_at_once_keep_to_themselves(anthropic, make):
+    agent = make(tools=[city_id])
+    anthropic.replies = [answering("Hi.")]
+
+    runs = await asyncio.gather(*(agent.run(f"Hi {n}") for n in range(3)))
+
+    assert [run.added[0].text for run in runs] == ["Hi 0", "Hi 1", "Hi 2"]
+    assert len({run.program.session for run in runs}) == 3
+
+
+async def test_a_session_goes_on_and_survives_losing_what_claude_code_saved(
+    anthropic, make, calls, tmp_path,
+):
+    anthropic.replies = [
+        calling(calls("a", "Bash", command="echo PLUM")), answering("It said plum."),
+        answering("Again plum."), answering("Third."),
+    ]
+    agent = make(store=MemoryStore())
+
+    await agent.run("First thing", session="s")
+    await agent.run("Second thing", session="s")
+    shutil.rmtree(tmp_path / "claude-config" / "projects")
+    third = await agent.run("Third thing", session="s")
+
+    resumed, told = (json.dumps(anthropic.requests[at]["messages"]) for at in (2, 3))
+    assert "First thing" in resumed and '"tool_use_id": "a"' in resumed
+    assert ClaudeCodeProgram.missed not in resumed
+    assert '"tool_use_id": "a"' not in told and ClaudeCodeProgram.missed in told
+    for said in ("First thing", "echo PLUM", "It said plum.", "Second thing", "Third thing"):
+        assert said in told
+    assert third.output == "Third." and len(third.messages) == 8
+
+
+async def test_a_session_of_typed_answers_goes_on(anthropic, make, calls):
+    class Pick(BaseModel):
+        number: int
+
+    anthropic.replies = [
+        calling(calls("a", "StructuredOutput", number=3)),
+        calling(calls("b", "StructuredOutput", number=4)),
+    ]
+    agent = make(output=Pick, store=MemoryStore())
+
+    first = await agent.run("Pick one", session="s")
+    second = await agent.run("Pick another", session="s")
+
+    said = json.dumps(anthropic.requests[1]["messages"])
+    assert (first.output.number, second.output.number) == (3, 4)
+    assert len(anthropic.requests) == 2
+    assert "Pick one" in said and '"number": 3' in said and ClaudeCodeProgram.missed not in said
+
+
+async def test_a_run_stopped_as_it_waits_for_an_approval_sends_nothing_more(
+    anthropic, make, calls, kernel, root,
+):
+    async def wait(event, proceed):
+        event.run.stop()
+        await asyncio.Event().wait()
+
+    await kernel.load(Around(around=wait))
+    anthropic.replies = [calling(calls("a", "Bash", command="touch ran")), answering("Done.")]
+    store = MemoryStore()
+
+    run = make(store=store).stream("Go", session="s", kernel=kernel)
+    async for _ in run:
+        pass
+    await asyncio.sleep(0.5)
+
+    assert run.stopped and len(anthropic.requests) == 1 and not list(root.iterdir())
+    after = await make(store=store).run("Never mind", session="s")
+    assert after.output == "Done."
+    assert run.unfinished in json.dumps(anthropic.requests[1]["messages"])
+
+
+async def test_a_conversation_goes_on_from_any_place_in_it(anthropic, make):
+    anthropic.replies = [answering("One."), answering("Two."), answering("Other two.")]
+    agent = make()
+
+    first = await agent.run("First thing")
+    await agent.run("Second thing", history=first.messages)
+    await agent.run("Another thing", history=first.messages)
+
+    said = json.dumps(anthropic.requests[2]["messages"])
+    assert "First thing" in said and "One." in said and "Another thing" in said
+    assert "Second thing" not in said
+
+
+async def test_a_conversation_moves_between_providers(anthropic, make):
+    store = MemoryStore()
+    other = Agent(
+        provider=Scripted(replies=[answering("Other one."), answering("Back.")]), store=store,
+    )
+    anthropic.replies = [answering("Claude one."), answering("Claude two.")]
+    claude = make(store=store)
+
+    await other.run("One", session="s")
+    await claude.run("Two", session="s")
+    await other.run("Three", session="s")
+    run = await claude.run("Four", session="s")
+
+    assert "Other one." in json.dumps(anthropic.requests[0]["messages"])
+    said = json.dumps(anthropic.requests[1]["messages"])
+    assert "Back." in said and said.count("Claude one.") == 1
+    assert [message.text for message in run.messages[1::2]] == [
+        "Other one.", "Claude one.", "Back.", "Claude two.",
+    ]
+
+
+async def test_a_run_that_crashed_goes_on_with_its_work_done_once(
+    anthropic, make, calls, root,
+):
+    class Crash(BasePlugin):
+        async def apply(self, ctx):
+            ctx.on(StreamReply, self.crash)
+
+        async def crash(self, event, proceed):
+            if event.run.turns:
+                raise RuntimeError("the machine died")
+            return await proceed(event)
+
+    anthropic.replies = [
+        calling(calls("a", "Bash", command="echo x >> count; echo PLUM")), answering("Finished."),
+    ]
+    agent = make(store=MemoryStore())
+    async with Kernel() as kernel:
+        await kernel.load(Crash())
+        with pytest.raises(RuntimeError, match="the machine died"):
+            await agent.run("Count it", session="s", kernel=kernel)
+    assert len(anthropic.requests) == 1
+
+    run = await agent.run(None, session="s")
+
+    said = json.dumps(anthropic.requests[1]["messages"])
+    assert run.output == "Finished." and (root / "count").read_text() == "x\n"
+    assert "Count it" in said and "PLUM" in said
+
+
+async def test_a_message_sent_as_it_goes_is_answered(anthropic, make):
+    anthropic.replies = [answering("One."), answering("Two.")]
+    run = make().stream("First thing")
+
+    async for _ in run:
+        if len(anthropic.requests) == 1 and not run.sent and len(run.added) == 1:
+            run.send("And this")
+
+    assert run.output == "Two."
+    assert "And this" in json.dumps(anthropic.requests[1]["messages"])
+
+
+async def test_it_gives_one_reply_outside_a_run_with_no_tools(anthropic, make):
+    anthropic.replies = [answering("Hi.")]
+    agent = make(tools=[city_id])
+    reply = Message(role=Role.ASSISTANT)
+
+    async for chunk in agent.provider.stream(await agent.preview("Hi")):
+        reply.absorb(chunk)
+
+    assert reply.text == "Hi." and not anthropic.requests[0].get("tools")
+
+
+async def test_what_is_missing_or_not_signed_in_says_what_to_do(anthropic, make, program):
     with pytest.raises(SignInError, match="Install it from"):
         await make(account=ClaudeCodeAccount(command="claude-is-not-here")).run("Hi")
-    with pytest.raises(ProviderError, match="only in a run of its own agent"):
-        await anext(make().provider.stream(await make().preview("Hi")))
-    kernel.root.provide(BaseDurability, Mock(spec=BaseDurability))
-    with pytest.raises(ValueError, match="durable run"):
-        await make().run("Hi", kernel=kernel)
+    with pytest.raises(SignInError, match="npm install"):
+        await make(adapter="adapter-is-not-here").run("Hi")
+    with pytest.raises(SignInError, match="Sign in with account.sign_in"):
+        await make(account=ClaudeCodeAccount(command=program)).run("Hi")
+    assert not anthropic.requests
 
 
-def test_the_web_tools_results_read_and_change_like_the_rest():
-    fetched = {"url": "https://a.test", "code": 200, "result": "a page"}
-    searched = {"query": "a", "results": ["one", {"content": [{"title": "t", "url": "u"}]}]}
+async def test_a_key_in_its_settings_is_not_billed_in_place_of_the_plan(
+    anthropic, make, program, tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "a-plan")
+    settings = tmp_path / "claude-config" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"apiKeyHelper": "echo sk-other"}))
+    anthropic.replies = [answering("Hi.")]
 
-    assert BuiltIn.content(fetched)[0].text == "a page"
-    assert BuiltIn.changed(fetched, "gone") == {**fetched, "result": "gone"}
-    assert json.loads(BuiltIn.content(searched)[0].text) == searched
-    assert BuiltIn.changed(searched, "gone") == {"query": "a", "results": ["gone"]}
-    assert BuiltIn.changed({"filePath": "a"}, "gone") is None
+    with pytest.raises(SignInError, match="would bill an API key"):
+        await make(account=ClaudeCodeAccount(command=program)).run("Hi")
+
+
+@pytest.mark.parametrize(
+    ("response", "says", "changed"),
+    [
+        ({"url": "u", "code": 200, "result": "a page"}, "a page",
+         {"url": "u", "code": 200, "result": "gone"}),
+        ({"query": "a", "results": ["one"]}, '{"query": "a", "results": ["one"]}',
+         {"query": "a", "results": ["gone"]}),
+        ([{"type": "text", "text": "a"}, {"type": "text", "text": "b"}], "a\nb",
+         [{"type": "text", "text": "gone"}]),
+        ({"status": "done", "content": [{"type": "text", "text": "a"}]}, "a",
+         {"status": "done", "content": [{"type": "text", "text": "gone"}]}),
+        ({"filenames": ["a", "b"], "numFiles": 2}, "a\nb",
+         {"filenames": ["gone"], "numFiles": 1}),
+        ("a", "a", "gone"),
+        ({"filePath": "a"}, "Wrote a", None),
+    ],
+)
+def test_its_tools_results_read_and_change_in_their_own_form(response, says, changed):
+    assert BuiltIn.content(response)[0].text == says
+    assert BuiltIn.changed(response, "gone") == changed

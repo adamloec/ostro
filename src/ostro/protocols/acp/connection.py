@@ -8,6 +8,7 @@ The program keeps its loop, tools and settings. Ostro prompts it, hears what it 
 give it tools of its own over the same connection.
 """
 
+import asyncio
 import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack
@@ -26,17 +27,20 @@ from ostro.protocols.acp.toolset import Toolset
 class ACPConnection:
     """A program that speaks the Agent Client Protocol, from when it is entered until it is left.
 
-    Its standard error passes through, so its logs show where this process's do. It is offered
-    neither files nor a terminal: it uses its own. A permission it asks for is refused, since
+    What it writes to its standard error is kept off this process's, and the end of it is in the
+    context of the error when the program ends early. It is offered neither files nor a terminal:
+    it uses its own. A permission it asks for is refused, since
     what decides about a tool call is the run it belongs to.
 
     Attributes:
         client: How Ostro introduces itself to a program.
         largest: The most bytes one message may hold.
+        recent: How many bytes of its standard error are kept.
     """
 
     client: ClassVar[schema.Implementation] = schema.Implementation(name="ostro", version="0")
     largest: ClassVar[int] = 2**26
+    recent: ClassVar[int] = 4_000
 
     def __init__(
         self,
@@ -44,6 +48,7 @@ class ACPConnection:
         *,
         root: Path,
         hear: Callable[[str, Any], None],
+        notice: Callable[[str, dict[str, Any]], None] | None = None,
         env: Mapping[str, str] | None = None,
         toolsets: Sequence[Toolset] = (),
     ) -> None:
@@ -55,15 +60,19 @@ class ACPConnection:
             hear: Called with each update the program sends, in order: the session's id, and one
                 of the ``acp.schema`` updates. What a prompt sent is all heard before ``prompt``
                 returns.
+            notice: Called with each notice that only this program sends, one not in the
+                protocol: its method, with no leading underscore, and its params.
             env: Variables added to this process's environment for the program.
             toolsets: The tools it is given.
         """
-        self.command, self.root, self.hear = command, root.resolve(), hear
+        self.command, self.root = command, root.resolve()
+        self.hear, self.notice = hear, notice
         self.env = {**os.environ, **(env or {})}
         self.toolsets = {toolset.name: toolset for toolset in toolsets}
         self.name = Path(command[0]).name
         self.running = AsyncExitStack()
         self.program: Any = None
+        self.logged = b""
 
     async def __aenter__(self) -> Self:
         """Start the program and agree on the protocol.
@@ -78,12 +87,13 @@ class ACPConnection:
             env=self.env,
             cwd=self.root,
             use_unstable_protocol=True,
-            transport_kwargs={"limit": self.largest, "stderr": None},
+            transport_kwargs={"limit": self.largest, "stderr": asyncio.subprocess.PIPE},
         )
         try:
-            self.program, _ = await self.running.enter_async_context(spawned)
+            self.program, process = await self.running.enter_async_context(spawned)
         except OSError as error:
             raise ACPError(f"{self.name} could not be started: {error}") from error
+        self.logging = asyncio.create_task(self.log(process.stderr))
         try:
             opened = await self.answered("initialize", self.program.initialize(
                 protocol_version=acp.PROTOCOL_VERSION, client_info=self.client,
@@ -106,6 +116,11 @@ class ACPConnection:
         """Close the program's input, and stop it if it does not end by itself."""
         await self.running.aclose()
 
+    async def log(self, errors: asyncio.StreamReader) -> None:
+        """Read the program's standard error to its end, and keep the latest of it."""
+        while said := await errors.read(2**16):
+            self.logged = (self.logged + said)[-self.recent :]
+
     async def new(self, **meta: Any) -> str:
         """Start a session, and return its id.
 
@@ -123,6 +138,15 @@ class ACPConnection:
         """
         asked = self.program.resume_session(session_id=session, **self.place, **meta)
         await self.answered("session/resume", asked)
+
+    async def mode(self, session: str, mode: str) -> None:
+        """Set the mode a session works in, one of the program's own by its id.
+
+        Raises:
+            ACPError: The program has no such mode.
+        """
+        asked = self.program.set_session_mode(session_id=session, mode_id=mode)
+        await self.answered("session/set_mode", asked)
 
     async def prompt(self, session: str, said: Sequence[Text | File]) -> str:
         """Prompt a session, and return why the program stopped once it has.
@@ -162,8 +186,10 @@ class ACPConnection:
                 context={"method": method, "code": error.code},
             ) from error
         except ConnectionError as error:
+            await asyncio.wait([self.logging], timeout=1)
             raise ACPError(
-                f"{self.name} ended before it answered {method}", context={"method": method},
+                f"{self.name} ended before it answered {method}",
+                context={"method": method, "logged": self.logged.decode(errors="replace")},
             ) from error
 
     async def session_update(self, session_id: str, update: Any, **_: Any) -> None:
@@ -174,7 +200,9 @@ class ACPConnection:
         """Leave out who is signed in: a prompt that needs a sign-in fails and says so."""
 
     async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
-        """Leave out a notice only this program sends."""
+        """Pass on a notice only this program sends."""
+        if self.notice is not None:
+            self.notice(method, params)
 
     async def request_permission(
         self, options: list[schema.PermissionOption], **_: Any,

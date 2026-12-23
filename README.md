@@ -691,38 +691,48 @@ approvals.mode = ApprovalMode.READ
 
 ## Claude Code
 
-With the `claude-code` extra, `ClaudeCode` is an agent whose replies and built-in tools are Claude
-Code's, on your Claude plan or an API key. It needs
-[Claude Code](https://code.claude.com/docs/en/setup) installed.
+`ClaudeCode` is a provider: an agent given it is powered by Claude Code, on your Claude plan or an
+API key.
 
 ```python
 from ostro.providers import ClaudeCode
 
-agent = ClaudeCode(root="my-project", tools=[look_up_order])
+agent = Agent(provider=ClaudeCode(root="my-project"), tools=[look_up_order])
 async with Kernel() as kernel:
     await kernel.load(Approvals(mode=ApprovalMode.ASK, review=review))
     run = await agent.run("Why does checkout fail?", kernel=kernel)
 ```
 
-It is used like any other agent: tools, MCP servers, skills, `output`, `stream`, `stop`, limits and
-plugins. `instructions` add to Claude Code's own system prompt.
+It needs the `claude-code` extra, [Claude Code](https://code.claude.com/docs/en/setup), and the
+adapter that speaks the [Agent Client Protocol](https://agentclientprotocol.com) for it. Install
+this version of the adapter, since the part of the protocol that carries tools is still changing:
 
-- **Every tool call goes through `RunTool`,** Claude Code's own included: `Read`, `Glob`, `Grep`,
-  `Write`, `Edit`, `Bash`, `WebFetch` and `WebSearch`. A call a plugin refuses never runs, and the
-  model reads a result as the plugins left it. When Claude Code cannot take a changed result, as
-  for a command that failed, the run fails before the model reads it.
+```bash
+npm install -g @agentclientprotocol/claude-agent-acp@0.119.2
+```
+
+The agent is like any other: tools, MCP servers, skills, `output`, sessions, `stream`, `send`,
+`stop`, limits and plugins.
+
+- **Claude Code is as you know it:** its system prompt, which `instructions` add to, its tools and
+  subagents, and your settings, commands, skills, hooks, MCP servers and `CLAUDE.md`. A prompt is
+  read as if typed there, so `/commands` and `@files` work.
+- **Every tool call goes through `RunTool`,** Claude Code's own and its subagents' included. A call
+  a plugin refuses never runs, and the model reads a result as the plugins left it. When Claude
+  Code cannot take a changed result, as for a command that failed, the run fails before the model
+  reads it.
 - **Budgets, `max_turns` and the ledger are checked between replies:** Claude Code waits for the
   run before it asks its model again. On a plan, a reply costs nothing.
-- **What is not counted:** the requests Claude Code makes by itself, to sum up a long conversation
-  or read a web page for `WebFetch`, and one it may start as a cut-off reply ends the run.
+- **What is not counted:** what its subagents use, and the requests Claude Code makes by itself,
+  such as to sum up a long conversation or read a web page for `WebFetch`.
+- **A conversation goes on** from what Claude Code saved of it. When that is gone, as on another
+  machine, it is told the conversation instead, with what each tool call returned, so work that is
+  done is not done again. It can also move to another provider and back.
 - **`root`** is the folder it works in. The tools that only read are kept to it. An approved write
   or shell command is not.
-- **Your own Claude Code setup is not loaded:** settings, hooks, plugins, memory, MCP servers and
-  `CLAUDE.md`. They would run where the kernel's plugins do not see them.
 - **Settings are fixed when a run starts,** so a plugin that changes them between replies, such as
   `AdaptiveEffort` or `ToolSearch`, fails the run.
-- **Not there yet:** history, sessions, durable runs and Claude Code's subagents. `ClaudeCode`
-  refuses a run with any of the first three.
+- **Not there yet:** durable runs, which refuse it.
 
 ### Its account
 
@@ -735,7 +745,7 @@ account = ClaudeCodeAccount(api_key=...)   # or each request billed to a key
 if not (await account.status()).signed_in:
     await account.sign_in()                # opens Anthropic's own sign-in
 
-agent = ClaudeCode(account=account)
+agent = Agent(provider=ClaudeCode(account=account))
 ```
 
 - **Ostro never sees a token.** Claude Code signs the person in and keeps the sign-in. For a machine
