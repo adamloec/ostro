@@ -11,6 +11,8 @@ from acp import schema
 
 from ostro.core.messages import File, Text, ToolCall, ToolResult
 from ostro.core.prompt import ToolSpec
+from ostro.core.server import BaseServer
+from ostro.protocols.mcp import HttpServer, StdioServer
 
 
 @dataclass(frozen=True)
@@ -92,3 +94,39 @@ class Toolset:
             uri=f"file:///{quote(name)}", blob=data, mime_type=part.media_type,
         )
         return schema.EmbeddedResourceContentBlock(type="resource", resource=held)
+
+    @staticmethod
+    def part(block: Any) -> Text | File:
+        """Return a content block as text or a file, as a model reads it.
+
+        A link is text that names it, since what it leads to may be on this machine alone.
+        """
+        match block:
+            case schema.TextContentBlock():
+                return Text(text=block.text)
+            case schema.ResourceContentBlock():
+                return Text(text=f"[{block.name}]({block.uri})")
+            case schema.EmbeddedResourceContentBlock(resource=held):
+                if isinstance(held, schema.TextResourceContents):
+                    return Text(text=f"{held.uri}:\n\n{held.text}")
+                kind, data, name = held.mime_type, held.blob, held.uri.rsplit("/", 1)[-1]
+            case _:
+                kind, data, name = block.mime_type, block.data, None
+        kind = kind or "application/octet-stream"
+        return File(media_type=kind, data=base64.b64decode(data), name=name)
+
+    @staticmethod
+    def server(given: Any) -> BaseServer:
+        """Return an MCP server a program gave a session, as one of an agent's tools.
+
+        Raises:
+            ValueError: It is of a kind that Ostro does not speak.
+        """
+        match given:
+            case schema.McpServerStdio():
+                env = {variable.name: variable.value for variable in given.env}
+                return StdioServer(command=[given.command, *given.args], env=env)
+            case schema.HttpMcpServer():
+                headers = {header.name: header.value for header in given.headers}
+                return HttpServer(url=given.url, headers=headers)
+        raise ValueError(f"The MCP server {given.name} is of a kind that cannot be used")

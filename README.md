@@ -44,6 +44,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 - [Plugins](#plugins)
 - [Coding harness](#coding-harness)
 - [Claude Code](#claude-code)
+- [Serving agents to other apps](#serving-agents-to-other-apps)
 - [Tracing](#tracing)
 - [Durable runs](#durable-runs)
 - [Messages](#messages)
@@ -61,6 +62,7 @@ uv add "ostro @ git+https://github.com/adamloec/ostro"
 uv add "ostro[temporal] @ git+https://github.com/adamloec/ostro"        # durable runs
 uv add "ostro[opentelemetry] @ git+https://github.com/adamloec/ostro"   # tracing
 uv add "ostro[claude-code] @ git+https://github.com/adamloec/ostro"     # Claude Code
+uv add "ostro[acp] @ git+https://github.com/adamloec/ostro"             # serving other apps
 ```
 
 It depends only on `httpx2`, `pydantic` and `jsonschema`.
@@ -781,6 +783,48 @@ agent = Agent(provider=ClaudeCode(account=account))
 - **Whose plan:** Anthropic allows a plan for your own use. A product for others
   [needs an API key](https://code.claude.com/docs/en/legal-and-compliance).
 
+## Serving agents to other apps
+
+An editor or app that speaks the Agent Client Protocol (ACP), such as Zed, can run your agent. It
+starts your program and talks to it over standard input and output:
+
+```python
+from ostro.protocols.acp import ACPServer, ACPSession
+
+server = ACPServer(
+    agent=lambda root: Agent(name="coder", provider=provider, store=store),
+    plugins=lambda root: [
+        LocalWorkspace(root=root), Coding(), Approvals(review=ACPSession.review),
+    ],
+)
+asyncio.run(server.serve())
+```
+
+Each conversation is a session in a kernel of its own. `agent` and `plugins` are given the folder
+it works in. In Zed, add the program to `agent_servers` in the settings:
+
+```json
+{
+  "agent_servers": {
+    "coder": {"type": "custom", "command": "python", "args": ["/path/to/server.py"], "env": {}}
+  }
+}
+```
+
+- **It is shown as it goes:** text, thinking, tool calls and their results, and how full the context
+  is with what the session cost.
+- **Approvals:** `Approvals(review=ACPSession.review)` asks the app's user about each call that
+  changes things. "Always allow" lasts for the tool and the session. Without `Approvals`, every call
+  runs unasked.
+- **Sessions:** with a `store`, the app can open an earlier conversation again. Without one, a
+  session lasts as long as the program.
+- **What the user gives it** is used: images, files, and MCP servers over stdio or HTTP.
+- **Cancelling** stops the run. A prompt sent while a run goes joins it, as `run.send` does.
+- **Standard output is the app's:** print nothing to it. Logs go to standard error.
+
+It needs `ostro[acp]`. The full version is in
+[`examples/15_acp_server.py`](examples/15_acp_server.py).
+
 ## Tracing
 
 With the `opentelemetry` extra, load `Tracing` into the kernel. Its spans and metrics follow
@@ -1153,6 +1197,7 @@ Each example runs on its own, with the API key it names in the environment:
 | [`12_tracing.py`](examples/12_tracing.py) | Runs, replies and tool calls as OpenTelemetry spans |
 | [`13_coding.py`](examples/13_coding.py) | The coding harness fixing a failing test |
 | [`14_claude_code.py`](examples/14_claude_code.py) | Claude Code fixing one on your Claude plan, asking before each change |
+| [`15_acp_server.py`](examples/15_acp_server.py) | A coding agent for an editor that speaks ACP, such as Zed |
 
 ```bash
 ANTHROPIC_API_KEY=... uv run examples/01_hello.py
