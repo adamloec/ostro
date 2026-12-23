@@ -402,8 +402,9 @@ embedded.usage     # tokens read, and their cost when the model's price is liste
 
 A provider of your own subclasses one of two bases, and streams each reply from `stream`:
 - **`BaseAPI`** is for a model API. It has the key, the address, the shared client and the retries.
-- **`BaseProvider`** is for anything else that can power an agent. One whose program keeps the
-  conversation overrides `opened`, which holds it open for a whole run.
+- **`BaseProvider`** is for anything else that can power an agent. One that is a program
+  with a loop of its own, as Claude Code is, returns a `BaseProgram` from `program`. The run and
+  the program pass each other only messages, so plugins, approvals and budgets hold for it too.
 
 A conformance suite (`tests/providers/test_conformance.py`) runs every model API's provider through
 the same recorded tests. A new one is ready when it passes them.
@@ -513,7 +514,6 @@ signals:
 |---|---|---|
 | `StreamReply` | each model reply | change the prompt, watch or replace the reply |
 | `RunTool` | each tool call | refuse it, change it, change its result |
-| `ToolCallEnded` | each tool call, once its result is final | watch it; it carries what the model reads |
 | `ListTools` | once per run | offer tools, hide tools |
 | `ListInstructions` | once per run | add a part to the system prompt, ahead of the agent's instructions |
 | `ListSkills` | once per run | offer skills |

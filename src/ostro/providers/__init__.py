@@ -4,6 +4,7 @@ A model API's provider streams a prompt to it, and its reply back as chunks. Cla
 program with a loop, tools and sign-in of its own, and has its own package.
 """
 
+from ostro.core.program import BaseProgram
 from ostro.core.prompt import Effort, Prompt, Settings, ToolSpec
 from ostro.core.provider import BaseProvider, Capability, ModelInfo, Price
 from ostro.providers.account import BaseAccount, SignIn
@@ -18,6 +19,7 @@ __all__ = [
     "AnthropicModel",
     "BaseAPI",
     "BaseAccount",
+    "BaseProgram",
     "BaseProvider",
     "Capability",
     "ClaudeCode",

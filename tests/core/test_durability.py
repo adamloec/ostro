@@ -122,20 +122,6 @@ async def test_a_durable_run_takes_its_steps_inside_the_wrappers_loaded_before(k
     assert run.text == "Paris is city_042."
 
 
-async def test_a_durable_run_opens_no_provider_since_each_reply_is_a_step_of_its_own(kernel):
-    class Program(Scripted):
-        """A provider that cannot be opened for a run."""
-
-        def opened(self, run: Run[Any]) -> Any:
-            raise AssertionError("It was opened for a durable run")
-
-    local = await kernel.load(Local())
-
-    run = await Agent(provider=Program(replies=[answering("Hello.")])).run("Hi.", kernel=kernel)
-
-    assert run.text == "Hello." and local.steps == ["offer", "reply"]
-
-
 async def test_a_durable_run_lists_mcp_tools_and_keeps_its_session_through_steps(kernel):
     local = await kernel.load(Local())
     script = str(Path(__file__).parents[1] / "protocols" / "mcp" / "mcp_server.py")

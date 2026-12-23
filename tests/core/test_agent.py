@@ -8,8 +8,7 @@ import asyncio
 import json
 import os
 import re
-from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator
 from typing import Annotated, Any, ClassVar
 
 import pytest
@@ -35,7 +34,6 @@ from ostro import (
     Text,
     Thinking,
     ToolCall,
-    ToolCallEnded,
     ToolResult,
     Usage,
     tool,
@@ -153,57 +151,6 @@ class Slow(Scripted):
             self.closed = True
 
 
-class Program(Scripted):
-    """Answers only in a run it is open for, and notes what it saw of each."""
-
-    seen: list[str] = []
-
-    @asynccontextmanager
-    async def opened(
-        self, run: Run[Any],
-    ) -> AsyncGenerator[Callable[[Prompt], AsyncGenerator[Chunk]]]:
-        """Listen to the run's calls until it ends, and answer it alone."""
-
-        async def ended(event: ToolCallEnded) -> None:
-            self.seen.append(f"{event.call.name} ended")
-
-        self.seen.append(f"opened with {len(run.tools)} tools")
-        run.context.on(ToolCallEnded, ended)
-        try:
-            yield super().stream
-        finally:
-            self.seen.append("closed")
-
-    async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
-        """Refuse to answer outside a run."""
-        raise AssertionError("It was asked outside the run it is open for")
-        yield
-
-
-async def test_a_provider_is_open_from_before_a_runs_tools_are_listed_until_it_ends(
-    kernel, weather,
-):
-    agent, _ = weather()
-    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
-    program = Program(replies=[calling(looking), answering("It is city_042.")])
-    asking = agent.model_copy(update={"provider": program})
-
-    first = await asking.run("Find Paris.", kernel=kernel)
-
-    assert first.text == "It is city_042."
-    assert program.seen == ["opened with 0 tools", "city_id ended", "closed"]
-
-    program.seen.clear()
-    program.replies.append(calling(looking))
-    with pytest.raises(IndexError):
-        await asking.run("And again?", kernel=kernel)
-    assert program.seen == ["opened with 0 tools", "city_id ended", "closed"]
-
-    program.seen.clear()
-    await asking.preview("What would you send?", kernel=kernel)
-    assert program.seen == ["opened with 0 tools", "closed"]
-
-
 async def test_a_run_stopped_mid_reply_keeps_the_text_it_had_and_can_go_on(weather):
     agent, _ = weather()
     slow, store = Slow(), MemoryStore()
@@ -258,12 +205,7 @@ async def test_a_run_stopped_by_what_reads_it_yields_no_more_and_closes_the_repl
 async def test_a_run_stopped_in_its_tools_cancels_them_and_answers_every_call(
     kernel, weather,
 ):
-    ended, heard = [], []
-
-    async def note(event: ToolCallEnded) -> None:
-        heard.append(event.result)
-
-    kernel.root.on(ToolCallEnded, note)
+    ended = []
 
     @tool
     async def dig(site: str) -> str:
@@ -291,7 +233,6 @@ async def test_a_run_stopped_in_its_tools_cancels_them_and_answers_every_call(
     assert isinstance(unfinished, ToolResult) and unfinished.is_error
     assert unfinished.content == [Text(text=run.unfinished)]
     assert pieces[-2:] == [done, unfinished] and ended == ["first", "second"]
-    assert heard == [done, unfinished]
     assert run.stopped and len(provider.prompts) == 1
 
 
@@ -1216,34 +1157,6 @@ async def test_an_agents_own_tools_reach_only_its_own_runs(kernel, weather):
     await asyncio.gather(equipped.run("Hi.", kernel=kernel), bare.run("Hi.", kernel=kernel))
 
     assert bare_provider.prompts[0].tools == []
-
-
-async def test_a_call_that_ended_is_heard_of_with_the_result_the_model_reads(kernel, weather):
-    async def shout(event: RunTool, proceed) -> ToolResult:
-        result = await proceed(event)
-        return result.model_copy(update={"content": [Text(text=result.content[0].text.upper())]})
-
-    async def note(event: ToolCallEnded) -> None:
-        ended.append((event.call, event.result, event.run))
-
-    ended: list[tuple[ToolCall, ToolResult, Run[Any]]] = []
-    kernel.root.on(ToolCallEnded, note)
-    agent, _ = weather(
-        calling(
-            ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'),
-            ToolCall(id="2", name="nobody_offers_this"),
-        ),
-        answering("Done."),
-    )
-    kernel.root.on(RunTool, shout)
-
-    run = await agent.run("Find Paris.", kernel=kernel)
-
-    calls, results = run.added[1].parts, run.added[2].parts
-    assert sorted(ended, key=lambda heard: heard[0].id) == [
-        (call, result, run) for call, result in zip(calls, results, strict=True)
-    ]
-    assert results[0].content == [Text(text="CITY_042")] and results[1].is_error
 
 
 async def test_a_wrapper_on_run_tool_can_refuse_a_call(kernel, weather):

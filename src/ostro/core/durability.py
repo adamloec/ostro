@@ -16,6 +16,7 @@ from ostro.core.tools import Tool
 
 if TYPE_CHECKING:
     from ostro.core.events import KeepMessages, RunTool, StreamReply
+    from ostro.core.program import BaseProgram
     from ostro.core.run import Run
 
 
@@ -132,6 +133,18 @@ class BaseDurability(BasePlugin, ABC):
     @abstractmethod
     def now(self) -> float:
         """Return the time in seconds on the engine's clock, which reads the same on a replay."""
+
+    def program(self, run: Run[Any]) -> BaseProgram | None:
+        """Return what stands in the run for its provider's program, which runs on a worker.
+
+        It is None for a provider that asks an API. An engine that hosts no program refuses.
+
+        Raises:
+            ValueError: The provider runs a program, and this engine hosts none.
+        """
+        if run.agent.provider.program(run.perform) is not None:
+            raise ValueError(f"{type(self).__name__} cannot host {run.agent.provider.name}")
+        return None
 
     async def hand_off(self, run: Run[Any]) -> None:
         """Hand the run off before its next reply, when the engine would have it go on afresh.

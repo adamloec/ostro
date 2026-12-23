@@ -1,18 +1,17 @@
 """Providers — the base of whatever powers an agent, and what is known of its models."""
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from ostro.core.messages import Chunk, Usage
+from ostro.core.messages import Chunk, ToolCall, ToolResult, Usage
 from ostro.core.prompt import Prompt
 
 if TYPE_CHECKING:
-    from ostro.core.run import Run
+    from ostro.core.program import BaseProgram
 
 
 class Capability(StrEnum):
@@ -133,12 +132,13 @@ class BaseProvider(BaseModel, ABC):
         return Capability.COMPACTION in self.capabilities
 
     @property
-    def compact_at_tokens(self) -> int:
+    def compact_at_tokens(self) -> int | None:
         """The size, in tokens, at which an agent sums a conversation up unless it says otherwise.
 
         That is ``long_tokens``, or four fifths of the prompt size at which the model starts to
         cost more or of its context window, when either is less. The fifth left over is room for
-        the next reply and what its tools return.
+        the next reply and what its tools return. A provider whose program sums up its own
+        conversation overrides it with None, which never does.
         """
         ends = [self.context_window, self.price and self.price.long_from_tokens]
         return min([self.long_tokens, *(end * 4 // 5 for end in ends if end)])
@@ -154,20 +154,19 @@ class BaseProvider(BaseModel, ABC):
         """Where the API it asks is, for traces to name, or None for one that asks none itself."""
         return None
 
-    @asynccontextmanager
-    async def opened(
-        self, run: Run[Any],
-    ) -> AsyncGenerator[Callable[[Prompt], AsyncGenerator[Chunk]]]:
-        """Make ready for ``run``, for as long as it goes, and yield what streams its replies.
+    def program(
+        self, perform: Callable[[ToolCall], Awaitable[ToolResult]],
+    ) -> BaseProgram | None:
+        """Return the program that answers a run, not started yet, or None when an API does.
 
-        It is ``stream`` here, since an API needs nothing made ready. A provider whose program
-        keeps the conversation overrides it. It can take part in the run as a plugin does, with
-        handlers on ``run.context``, which go when the run ends. It should start its program at
-        the first reply: a run that is only previewed is opened too, before its tools are listed.
+        Each run has one of its own. Making it does no I/O, so a durable run's workflow can ask
+        whether there is one.
 
-        A durable run opens nothing. Each of its replies is a step of its own, from ``stream``.
+        Args:
+            perform: What the program calls to run a tool call it makes outside its reply. It
+                returns the call's final result.
         """
-        yield self.stream
+        return None
 
     @abstractmethod
     def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
