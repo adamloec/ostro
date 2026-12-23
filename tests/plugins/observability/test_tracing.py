@@ -267,7 +267,7 @@ async def test_a_durable_run_is_traced_and_counted_once_however_often_it_replays
     provider = Scripted(replies=[calling(looking), answering("Paris is paris_042.")])
     on_worker = weather.model_copy(update={"provider": provider, "store": MemoryStore()})
     spanning = OpenTelemetryPlugin(add_temporal_spans=True)
-    plugins = [OstroPlugin(agent=lambda name, deps: on_worker), spanning]
+    plugins = [OstroPlugin(agent=lambda name, given: on_worker), spanning]
     queue = f"ostro-{uuid.uuid4()}"
 
     async with (

@@ -12,7 +12,7 @@ import re
 import uuid
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -130,7 +130,7 @@ class Shelf(StorageDriver):
 @asynccontextmanager
 async def serving(on_worker: Agent, flow: type) -> AsyncGenerator[tuple[Client, str]]:
     """Run a worker for ``flow`` whose agent is ``on_worker``: yield its client and queue."""
-    plugin, queue = OstroPlugin(agent=lambda name, deps: on_worker), f"ostro-{uuid.uuid4()}"
+    plugin, queue = OstroPlugin(agent=lambda name, given: on_worker), f"ostro-{uuid.uuid4()}"
     async with (
         await WorkflowEnvironment.start_time_skipping(plugins=[plugin]) as env,
         Worker(env.client, task_queue=queue, workflows=[flow]),
@@ -147,10 +147,10 @@ async def test_a_workflow_runs_each_reply_and_tool_call_as_an_activity():
     on_worker = weather.model_copy(update={"provider": provider, "store": store})
     published: list[tuple[Chunk | ToolCall | ToolResult | ContextRead, Any]] = []
 
-    async def publish(event: Chunk | ToolCall | ToolResult | ContextRead, deps: Any) -> None:
-        published.append((event, deps))
+    async def publish(event: Chunk | ToolCall | ToolResult | ContextRead, given: Any) -> None:
+        published.append((event, given))
 
-    plugin = OstroPlugin(agent=lambda name, deps: on_worker, publish=publish)
+    plugin = OstroPlugin(agent=lambda name, given: on_worker, publish=publish)
     queue = f"ostro-{uuid.uuid4()}"
 
     async with (
@@ -165,7 +165,7 @@ async def test_a_workflow_runs_each_reply_and_tool_call_as_an_activity():
     assert len(provider.prompts) == 2
     found = ToolResult(call_id="1", content=[Text(text="paris_042")])
     assert provider.prompts[1].messages[-1].parts == [found]
-    assert all(deps == {"user": "ada"} for _, deps in published)
+    assert all(given == {"user": "ada"} for _, given in published)
     kinds = [kind for kind, _ in itertools.groupby(type(event) for event, _ in published)]
     assert kinds == [ContextRead, Chunk, ToolCall, ToolResult, ContextRead, Chunk]
     readings = [event for event, _ in published if isinstance(event, ContextRead)]
@@ -183,7 +183,7 @@ async def test_an_injection_judges_request_is_an_activity_its_worker_answers():
     judge = Scripted(replies=[answering('{"risk": "high", "reason": "It gives orders."}')])
     judging = Agent(name=InjectionScreen.judging, provider=judge)
 
-    def found(name: str, deps: Any) -> Agent:
+    def found(name: str, given: Any) -> Agent:
         return judging if name == InjectionScreen.judging else on_worker
 
     queue = f"ostro-{uuid.uuid4()}"
@@ -210,7 +210,7 @@ async def test_a_request_the_provider_refuses_fails_the_workflow_without_another
 
     async with (
         await WorkflowEnvironment.start_time_skipping(
-            plugins=[OstroPlugin(agent=lambda name, deps: on_worker)],
+            plugins=[OstroPlugin(agent=lambda name, given: on_worker)],
         ) as env,
         Worker(env.client, task_queue=queue, workflows=[Forecast]),
     ):
@@ -236,7 +236,7 @@ async def test_a_call_waits_in_the_workflow_for_a_persons_decision_or_is_refused
 
     async with (
         await WorkflowEnvironment.start_time_skipping(
-            plugins=[OstroPlugin(agent=lambda name, deps: on_worker)],
+            plugins=[OstroPlugin(agent=lambda name, given: on_worker)],
         ) as env,
         Worker(env.client, task_queue=queue, workflows=[ApprovedForecast]),
     ):
@@ -261,7 +261,7 @@ async def test_a_run_that_continues_as_new_finishes_as_one_that_does_not():
 
     async with (
         await WorkflowEnvironment.start_time_skipping(
-            plugins=[OstroPlugin(agent=lambda name, deps: on_worker[-1])],
+            plugins=[OstroPlugin(agent=lambda name, given: on_worker[-1])],
         ) as env,
         Worker(env.client, task_queue=queue, workflows=[Forecast, HandedOffForecast]),
     ):
@@ -295,7 +295,7 @@ async def test_a_tool_that_orchestrates_runs_another_agent_as_a_child_workflow()
 
     async with (
         await WorkflowEnvironment.start_time_skipping(
-            plugins=[OstroPlugin(agent=lambda name, deps: agents[name])],
+            plugins=[OstroPlugin(agent=lambda name, given: agents[name])],
         ) as env,
         Worker(env.client, task_queue=queue, workflows=[Lead, Research]),
     ):
@@ -309,18 +309,52 @@ async def test_a_tool_that_orchestrates_runs_another_agent_as_a_child_workflow()
     assert leading.prompts[1].messages[-1].parts == [found]
 
 
+@dataclass
+class Traveler:
+    user: str
+
+    @tool
+    async def city_id(self, name: str) -> str:
+        """Find a city's id."""
+        return f"{name.lower()}_{self.user}"
+
+
+async def test_a_workers_agent_is_made_from_what_the_workflow_gave_and_its_tools_hold_it():
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("Found.")])
+    store = MemoryStore()
+
+    def found(name: str, given: Traveler) -> Agent:
+        return Agent(name=name, provider=provider, store=store, tools=[given.city_id])
+
+    plugin, queue = OstroPlugin(agent=found, given_type=Traveler), f"ostro-{uuid.uuid4()}"
+
+    async with (
+        await WorkflowEnvironment.start_time_skipping(plugins=[plugin]) as env,
+        Worker(env.client, task_queue=queue, workflows=[Forecast]),
+    ):
+        await env.client.execute_workflow(Forecast.run, "Find Paris.", id=queue, task_queue=queue)
+
+    assert [spec.name for spec in provider.prompts[0].tools] == ["city_id"]
+    result = ToolResult(call_id="1", content=[Text(text="paris_ada")])
+    assert provider.prompts[1].messages[-1].parts == [result]
+
+
 async def test_a_ledger_on_the_worker_charges_a_reply_and_refuses_the_next_without_a_retry():
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
     asked = calling(looking).model_copy(update={"usage": Usage(input_tokens=2_000)})
     provider = Scripted(replies=[asked, answering("Never sent.")], price=Price(input=1, output=1))
-    ledger = MemoryLedger(scopes=lambda deps: [deps["user"]], limits_usd={"ada": 0.001})
+    ledger = MemoryLedger(limits_usd={"ada": 0.001})
     changes = {"provider": provider, "store": MemoryStore(), "ledger": ledger}
-    on_worker = weather.model_copy(update=changes)
+
+    def found(name: str, given: dict[str, str]) -> Agent:
+        return weather.model_copy(update={**changes, "scopes": [given["user"]]})
+
     queue = f"ostro-{uuid.uuid4()}"
 
     async with (
         await WorkflowEnvironment.start_time_skipping(
-            plugins=[OstroPlugin(agent=lambda name, deps: on_worker)],
+            plugins=[OstroPlugin(agent=found)],
         ) as env,
         Worker(env.client, task_queue=queue, workflows=[Forecast]),
     ):
@@ -348,7 +382,7 @@ async def test_a_long_result_is_cut_on_the_worker_and_kept_in_its_store():
 
     async with (
         await WorkflowEnvironment.start_time_skipping(
-            plugins=[OstroPlugin(agent=lambda name, deps: on_worker)],
+            plugins=[OstroPlugin(agent=lambda name, given: on_worker)],
         ) as env,
         Worker(env.client, task_queue=queue, workflows=[Forecast]),
     ):
@@ -375,8 +409,8 @@ async def test_a_workers_plugins_offer_their_tools_skills_and_instructions(tmp_p
     provider = Scripted(replies=[*(calling(call) for call in calls), answering("Fixed.")])
     on_worker = coder.model_copy(update={"provider": provider})
     plugin = OstroPlugin(
-        agent=lambda name, deps: on_worker,
-        plugins=lambda name, deps: [LocalWorkspace(root=Path(deps["repo"])), Coding()],
+        agent=lambda name, given: on_worker,
+        plugins=lambda name, given: [LocalWorkspace(root=Path(given["repo"])), Coding()],
     )
     queue = f"ostro-{uuid.uuid4()}"
 
@@ -415,8 +449,8 @@ async def test_a_durable_reply_changes_files_in_the_order_the_model_sent_the_cal
     provider = Scripted(replies=[calling(*calls), answering("Fixed.")])
     on_worker = coder.model_copy(update={"provider": provider})
     plugin = OstroPlugin(
-        agent=lambda name, deps: on_worker,
-        plugins=lambda name, deps: [LocalWorkspace(root=Path(deps["repo"])), Coding()],
+        agent=lambda name, given: on_worker,
+        plugins=lambda name, given: [LocalWorkspace(root=Path(given["repo"])), Coding()],
     )
     queue = f"ostro-{uuid.uuid4()}"
 
@@ -550,7 +584,7 @@ async def test_a_clients_encryption_and_its_storage_for_large_payloads_stay_in_u
         payload_codec=Sealed(),
         external_storage=ExternalStorage(drivers=[shelf]),
     )
-    plugin, queue = OstroPlugin(agent=lambda name, deps: on_worker), f"ostro-{uuid.uuid4()}"
+    plugin, queue = OstroPlugin(agent=lambda name, given: on_worker), f"ostro-{uuid.uuid4()}"
 
     async with await WorkflowEnvironment.start_time_skipping(
         data_converter=given, plugins=[plugin],
@@ -707,8 +741,8 @@ async def test_a_cancelled_workflow_is_cancelled_and_keeps_the_text_it_had():
 
 
 async def test_files_are_loaded_on_the_worker_and_stay_out_of_the_workflows_history():
-    async def load(file: File, deps: dict[str, str]) -> File:
-        return File(media_type=file.media_type, data=f"{deps['user']}: 4417".encode())
+    async def load(file: File) -> File:
+        return File(media_type=file.media_type, data=b"ada: 4417")
 
     looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
     provider, store = Scripted(replies=[calling(looking), answering("4417.")]), MemoryStore()

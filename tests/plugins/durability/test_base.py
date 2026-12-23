@@ -43,7 +43,7 @@ class Local(BaseDurability):
         async with AsyncExitStack() as servers:
             agent = event.run.agent
             tools = {tool.name: tool for tool in await agent.toolbox(servers, agent.skills)}
-            return await tools[event.call.name].run(event.call, event.run.deps)
+            return await tools[event.call.name].run(event.call)
 
     async def offer(self, run: Run[Any]) -> Offer:
         self.steps.append("offer")

@@ -53,7 +53,6 @@ class Run[T]:
         history: The messages the run went on from: those given, or the session's. A durable run
             leaves out what the session's latest summary covers.
         start: The place in the session the first of its messages has.
-        deps: What the tools were given, such as a database or the user.
         session: The session the run belongs to, which the agent's store keeps.
         added: The prompt, each reply, and after a reply that called tools, their results.
         instructions: What the run's model is told to work by, each a part of its system prompt,
@@ -83,7 +82,6 @@ class Run[T]:
     agent: Agent[T] = field(repr=False)
     prompt: Content | None
     history: list[Message] = field(default_factory=list)
-    deps: Any = None
     session: str | None = None
     added: list[Message] = field(default_factory=list)
     instructions: list[str] = field(default_factory=list, repr=False)
@@ -413,8 +411,8 @@ class ContextRead(Signal):
     drops as the conversation is summed up.
 
     Attributes:
-        run: The run, or None where a durable run's worker publishes the reading: there, the
-            run's deps say which run it is.
+        run: The run, or None where a durable run's worker publishes the reading: there, what
+            the workflow gave its workers says which run it is.
         tokens: About how many tokens the request starts from, as ``Run.context_tokens`` counts
             them.
         window: The model's context window, in tokens, or None when the provider does not know
@@ -447,7 +445,7 @@ class StreamReply(Call[AsyncGenerator[Chunk]]):
     @staticmethod
     async def open(event: StreamReply) -> AsyncGenerator[Chunk]:
         """The core of the call: stream the reply from the agent's provider, through its ledger."""
-        return event.run.agent.ask(event.prompt, event.run.deps)
+        return event.run.agent.ask(event.prompt)
 
 
 class Agent[T = str](BaseModel):
@@ -459,13 +457,14 @@ class Agent[T = str](BaseModel):
         wrapping_up: What the model is told before the last reply a run allows.
 
     ``T`` is the type of its final answer: ``str`` unless ``output`` names another. It keeps no
-    state between runs. To go on with a conversation, pass one run's ``messages`` as the next
-    one's ``history``, or give the agent a ``store`` and each run the same ``session``. Each run
-    happens in its own scope of a kernel. Given none, a run makes a private kernel, so an agent
-    needs nothing but its provider. Given a host's kernel, it also reaches the tools and wrappers
-    the plugins offer. For a different loop, subclass it and override ``loop``, which builds on
-    ``Run.opened``, ``Run.reply``, ``Run.execute`` and the agent's ``prompt``, ``compact``,
-    ``limit`` and ``answer``.
+    state between runs, and costs next to nothing to make, so make one for each request when its
+    tools hold what only that request has, such as the signed-in user. To go on with a
+    conversation, pass one run's ``messages`` as the next one's ``history``, or give the agent a
+    ``store`` and each run the same ``session``. Each run happens in its own scope of a kernel.
+    Given none, a run makes a private kernel, so an agent needs nothing but its provider. Given a
+    host's kernel, it also reaches the tools and wrappers the plugins offer. For a different
+    loop, subclass it and override ``loop``, which builds on ``Run.opened``, ``Run.reply``,
+    ``Run.execute`` and the agent's ``prompt``, ``compact``, ``limit`` and ``answer``.
     """
 
     summarizing: ClassVar[str] = (
@@ -544,15 +543,21 @@ class Agent[T = str](BaseModel):
     ledger: BaseLedger | None = Field(
         default=None,
         description="Where spending is kept across runs, against limits such as a user's or a "
-        "team's. Each request to the model is refused once a limit is spent, and each reply's "
-        "cost is charged to it. It needs the provider's price.",
+        "team's. Each request to the model is refused once one of the agent's scopes has spent "
+        "its limit, and each reply's cost is charged to every one. It needs scopes, and the "
+        "provider's price.",
     )
-    load_file: Callable[[File, Any], Awaitable[File | Text]] | None = Field(
+    scopes: list[str] = Field(
+        default_factory=list,
+        description="Who the agent runs for, by name, such as a user and their team. The ledger "
+        "charges each, and a plugin reads them from a run's agent, such as to approve a call.",
+    )
+    load_file: Callable[[File], Awaitable[File | Text]] | None = Field(
         default=None,
         description="Finds the file each File given by its url stands for, such as in private "
-        "storage, given it and the run's deps. It is called before every request, for each url "
-        "in the conversation, and what it returns is sent in place of the file: the file with "
-        "its bytes, or with a link that works now, or text, such as that it is gone. The "
+        "storage. It is called before every request, for each url in the conversation, and what "
+        "it returns is sent in place of the file: the file with its bytes, or with a link that "
+        "works now, or text, such as that it is gone. The "
         "conversation keeps the file as it was given. In a durable run it is called on the "
         "worker. None sends the url to the provider.",
     )
@@ -570,7 +575,6 @@ class Agent[T = str](BaseModel):
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
-        deps: Any = None,
         kernel: Kernel | None = None,
     ) -> Run[T]:
         """Start a run on ``prompt`` that goes as you iterate it.
@@ -584,8 +588,6 @@ class Agent[T = str](BaseModel):
             history: The conversation to go on from, such as an earlier run's ``messages``.
             session: The session to go on with, kept in the agent's ``store``, in place of a
                 history.
-            deps: What the tools need from the caller, such as a database or the user, given to
-                each tool that takes ``deps`` and to ``RunTool`` wrappers.
             kernel: The kernel to run in, for what its plugins offer. None runs in a private one.
 
         Raises:
@@ -593,7 +595,7 @@ class Agent[T = str](BaseModel):
                 neither was given with no prompt, or the agent has a cost budget and no price
                 for its model.
         """
-        run: Run[T] = Run(self, prompt, list(history), deps, session)
+        run: Run[T] = Run(self, prompt, list(history), session)
         run.parts = self.loop(run, kernel)
         return run
 
@@ -603,7 +605,6 @@ class Agent[T = str](BaseModel):
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
-        deps: Any = None,
         kernel: Kernel | None = None,
     ) -> Prompt:
         """Return the next request a run on ``prompt`` would send the model, without sending it.
@@ -617,7 +618,7 @@ class Agent[T = str](BaseModel):
                 neither was given with no prompt, or the agent has a cost budget and no price
                 for its model.
         """
-        run: Run[T] = Run(self, prompt, list(history), deps, session)
+        run: Run[T] = Run(self, prompt, list(history), session)
         async with (
             nullcontext(kernel) if kernel else Kernel() as host,
             host.root.scope() as ctx,
@@ -634,7 +635,6 @@ class Agent[T = str](BaseModel):
         *,
         history: Sequence[Message] = (),
         session: str | None = None,
-        deps: Any = None,
         kernel: Kernel | None = None,
     ) -> Run[T]:
         """Run the agent on ``prompt`` until the model answers, and return the finished run.
@@ -648,7 +648,7 @@ class Agent[T = str](BaseModel):
             ProviderError: The provider refused the request or broke off a reply.
             OutputError: No answer fit the output type within ``max_turns``.
         """
-        run = self.stream(prompt, history=history, session=session, deps=deps, kernel=kernel)
+        run = self.stream(prompt, history=history, session=session, kernel=kernel)
         async for _ in run:
             pass
         return run
@@ -673,19 +673,19 @@ class Agent[T = str](BaseModel):
         reader = [KeptResult.tool(store, chars)] if store is not None and chars is not None else []
         return [*offered, *([Skill.tool(skills)] if skills else []), *reader]
 
-    async def loaded(self, prompt: Prompt, deps: Any) -> Prompt:
+    async def loaded(self, prompt: Prompt) -> Prompt:
         """Return ``prompt`` with the files it holds by URL loaded, each URL once, all together."""
         if self.load_file is None:
             return prompt
         links = {url: file for message in prompt.messages for url, file in message.links.items()}
-        found = await asyncio.gather(*(self.load_file(file, deps) for file in links.values()))
+        found = await asyncio.gather(*(self.load_file(file) for file in links.values()))
         files = dict(zip(links, found, strict=True))
         messages = [
             message.loaded(files) if message.links else message for message in prompt.messages
         ]
         return prompt.model_copy(update={"messages": messages})
 
-    async def ask(self, prompt: Prompt, deps: Any) -> AsyncGenerator[Chunk]:
+    async def ask(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
         """Stream the provider's reply to ``prompt``, checked and charged in the agent's ledger.
 
         The ledger is checked before the request and charged with what the reply cost once it
@@ -694,19 +694,19 @@ class Agent[T = str](BaseModel):
 
         Args:
             prompt: What the model is sent.
-            deps: The run's dependencies, which say whose limits the request counts against,
-                and whose files it may load.
 
         Raises:
             LimitError: The ledger refused the request.
-            ValueError: The agent has a ledger and no price for its model.
+            ValueError: The agent has a ledger and no price for its model, or no scopes to charge.
         """
         ledger = self.ledger
         if ledger is not None:
             if self.provider.price is None:
                 raise ValueError(f"A ledger needs a price for {self.provider.model}")
-            await ledger.check(deps)
-        asked = await self.loaded(prompt, deps)
+            if not self.scopes:
+                raise ValueError(f"A ledger needs scopes to charge, and {self.name} has none")
+            await ledger.check(self.scopes)
+        asked = await self.loaded(prompt)
         usage: Usage | None = None
         try:
             async with aclosing(self.provider.stream(asked)) as chunks:
@@ -715,16 +715,16 @@ class Agent[T = str](BaseModel):
                     yield chunk
         finally:
             if ledger is not None and (cost := self.provider.charge(usage)) is not None:
-                await ledger.charge(deps, cost)
+                await ledger.charge(self.scopes, cost)
 
-    async def use(self, tool: Tool, call: ToolCall, deps: Any) -> ToolResult:
+    async def use(self, tool: Tool, call: ToolCall) -> ToolResult:
         """Run ``tool`` for ``call``, and cut a result too long for the model.
 
         The limit is the tool's own ``result_chars``, else the agent's. With a store and the
         agent's ``result_chars``, a cut result is kept whole for ``read_result``. In a durable
         run, this is the tool step on a worker.
         """
-        result = await tool.run(call, deps)
+        result = await tool.run(call)
         limit = tool.result_chars if tool.result_chars is not None else self.result_chars
         if limit is None:
             return result

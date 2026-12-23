@@ -15,10 +15,13 @@ Give the client ``OstroPlugin``, which registers the activities on every worker 
 and tells each activity which agent to use, and which plugins that do I/O to load, if any:
 
     plugin = OstroPlugin(
-        agent=lambda name, deps: coder,
-        plugins=lambda name, deps: [LocalWorkspace(root=deps["repo"]), Coding()],
+        agent=lambda name, given: coder,
+        plugins=lambda name, given: [LocalWorkspace(root=given["repo"]), Coding()],
     )
     client = await Client.connect("localhost:7233", plugins=[plugin])
+
+A worker is another process, so it is told what a run is for: ``Temporal(given={"repo": repo})``
+in the workflow reaches both functions as ``given``.
 
 Needs the ``ostro[temporal]`` extra.
 """
@@ -55,15 +58,10 @@ from ostro.tools import ListTools, RunTool, Tool
 
 
 class Step(BaseModel):
-    """What every activity is given: the agent to find on the worker, and the run's deps."""
+    """What every activity is given: the agent to find on the worker, and what to make it from."""
 
     agent: str = Field(description="The name of the agent the step is for.")
-    deps: Any = Field(default=None, description="The run's dependencies.")
-
-    @staticmethod
-    def of(run: Run[Any]) -> dict[str, Any]:
-        """Return the fields every step of ``run`` shares."""
-        return {"agent": run.agent.name, "deps": run.deps}
+    given: Any = Field(default=None, description="What the workflow gave its workers.")
 
 
 class ReplyStep(Step):
@@ -91,8 +89,8 @@ class ReplyStep(Step):
     joins: bool = Field(description="Whether the reply joins the session, after them.")
 
     @classmethod
-    def asking(cls, event: StreamReply) -> Self:
-        """Return the step that asks for ``event``'s reply."""
+    def asking(cls, event: StreamReply, given: Any) -> Self:
+        """Return the step that asks for ``event``'s reply, with what the workflow gave."""
         run, prompt = event.run, event.prompt
         places: dict[int, int] = {}
         offered: dict[str, ToolSpec] = {}
@@ -100,6 +98,8 @@ class ReplyStep(Step):
             places = {id(message): at for at, message in enumerate(run.messages, run.start)}
             offered = {spec.name: spec for spec in run.offer.tools}
         return cls(
+            agent=run.agent.name,
+            given=given,
             prompt=prompt.model_copy(update={"messages": [], "tools": []}),
             messages=[places.get(id(message), message) for message in prompt.messages],
             tools=[
@@ -111,7 +111,6 @@ class ReplyStep(Step):
             unkept=run.unkept,
             at=run.kept,
             joins=event.joins,
-            **Step.of(run),
         )
 
     def whole(self, conversation: Sequence[Message], tools: Mapping[str, ToolSpec]) -> Prompt:
@@ -162,6 +161,13 @@ class Temporal(BaseDurability):
 
     provides: ClassVar[tuple[type, ...]] = (BaseDurability,)
 
+    given: Any = Field(
+        default=None,
+        description="What the workers need to know to make the agent and its plugins, such as "
+        "the user or the repository: anything JSON can hold, pydantic models and dataclasses "
+        "among it. Each step carries it to the functions ``OstroPlugin`` was given. It joins "
+        "the workflow's history, so it holds no secret.",
+    )
     reply_seconds: float = Field(default=600, description="How long one reply may take.")
     tool_seconds: float = Field(default=300, description="How long one tool call may take.")
     heartbeat_seconds: float = Field(
@@ -195,7 +201,7 @@ class Temporal(BaseDurability):
         with Temporal.cancelling():
             reply = await workflow.execute_activity_method(
                 OstroPlugin.reply,
-                ReplyStep.asking(event),
+                ReplyStep.asking(event, self.given),
                 start_to_close_timeout=timedelta(seconds=self.reply_seconds),
                 heartbeat_timeout=timedelta(seconds=self.heartbeat_seconds),
                 retry_policy=RetryPolicy(maximum_attempts=self.attempts),
@@ -225,8 +231,8 @@ class Temporal(BaseDurability):
         if event.tool is None:
             return await RunTool.execute(event)
         if event.tool.orchestrates:
-            return await event.tool.run(event.call, event.run.deps)
-        step = ToolStep(call=event.call, **Step.of(event.run))
+            return await event.tool.run(event.call)
+        step = ToolStep(agent=event.run.agent.name, given=self.given, call=event.call)
         with Temporal.cancelling():
             return await workflow.execute_activity_method(
                 OstroPlugin.tool,
@@ -240,7 +246,7 @@ class Temporal(BaseDurability):
         """List what a worker offers the run, with its session, in an ``ostro.offer`` activity."""
         return await workflow.execute_activity_method(
             OstroPlugin.offer,
-            OfferStep(session=run.session, **Step.of(run)),
+            OfferStep(agent=run.agent.name, given=self.given, session=run.session),
             start_to_close_timeout=timedelta(seconds=self.tool_seconds),
             retry_policy=RetryPolicy(maximum_attempts=self.attempts),
         )
@@ -249,7 +255,11 @@ class Temporal(BaseDurability):
         """Keep the messages in an ``ostro.append`` activity."""
         run = event.run
         step = KeepStep(
-            session=run.session or "", messages=event.messages, at=event.at, **Step.of(run),
+            agent=run.agent.name,
+            given=self.given,
+            session=run.session or "",
+            messages=event.messages,
+            at=event.at,
         )
         await workflow.execute_activity_method(
             OstroPlugin.append,
@@ -286,7 +296,7 @@ class OstroPlugin(SimplePlugin):
     It registers the activities, converts what they take and return with pydantic, and passes
     Ostro and what it runs on through the workflow sandbox. The client's own encryption, and its
     storage for payloads too large for Temporal, stay in use. An activity finds the agent again on
-    the worker, by its name and the run's dependencies, and uses its provider, its store and its
+    the worker, by its name and what the workflow gave, and uses its provider, its store and its
     own tools, opening its MCP servers for the step. The provider found there holds its API key,
     which never enters a workflow's history, and its ledger and store, which keep their
     connections out of it too.
@@ -294,7 +304,7 @@ class OstroPlugin(SimplePlugin):
     Plugins that do I/O, such as a workspace and the coding harness, load here rather than in
     the workflow's kernel: the listing and tool steps each open a kernel with them, closed when
     the step ends. A step can run on any worker, so such a plugin keeps nothing between steps,
-    and the run's dependencies say where what it acts on lives.
+    and what the workflow gave says where what it acts on lives.
     """
 
     def __init__(
@@ -303,29 +313,30 @@ class OstroPlugin(SimplePlugin):
         agent: Callable[[str, Any], Agent[Any] | Awaitable[Agent[Any]]],
         plugins: Callable[[str, Any], Sequence[BasePlugin] | Awaitable[Sequence[BasePlugin]]]
         | None = None,
-        deps_type: Any = None,
+        given_type: Any = None,
         publish: Callable[[Chunk | ToolCall | ToolResult | ContextRead, Any], Awaitable[None]]
         | None = None,
     ) -> None:
         """Set up the activities.
 
         Args:
-            agent: Returns the agent a step names, given its name and the run's dependencies,
-                such as an agent defined once, or one built for the run with its credentials.
-            plugins: Returns the plugins a listing or tool step loads, given the agent's name and
-                the run's dependencies: new ones each time, since a plugin loads into one
+            agent: Returns the agent a step names, from its name and the workflow's
+                ``Temporal(given=...)``: an agent defined once, or one made for the run, whose
+                tools hold its user and credentials.
+            plugins: Returns the plugins a listing or tool step loads, from the agent's name and
+                what the workflow gave: new ones each time, since a plugin loads into one
                 kernel. Their tools, skills and instructions join what the run offers. None
                 loads none.
-            deps_type: The type the run's dependencies validate as on the worker. None leaves
-                them as they arrive, decoded from JSON.
-            publish: Called with what a run shows live, and the run's dependencies: a
+            given_type: The type what the workflow gave validates as on the worker. None leaves
+                it as it arrives, decoded from JSON.
+            publish: Called with what a run shows live, and what the workflow gave: a
                 ``ContextRead`` before each reply, each chunk of the reply as it streams, and
                 each tool call before it runs and its result after. A step Temporal tries again
                 publishes again. The run itself gets each part whole.
         """
         self._agent = agent
         self._plugins = plugins
-        self._deps = TypeAdapter(deps_type) if deps_type is not None else None
+        self._given = TypeAdapter(given_type) if given_type is not None else None
         self._publish = publish
         super().__init__(
             "ostro",
@@ -367,9 +378,9 @@ class OstroPlugin(SimplePlugin):
             ),
         )
 
-    async def found(self, name: str, deps: Any) -> tuple[Agent[Any], Any]:
-        """Return the agent named ``name`` and the run's dependencies, typed."""
-        typed = self._deps.validate_python(deps) if self._deps is not None else deps
+    async def found(self, name: str, given: Any) -> tuple[Agent[Any], Any]:
+        """Return the agent named ``name``, and what the workflow gave, typed."""
+        typed = self._given.validate_python(given) if self._given is not None else given
         agent = self._agent(name, typed)
         return (await agent if inspect.isawaitable(agent) else agent), typed
 
@@ -414,7 +425,7 @@ class OstroPlugin(SimplePlugin):
         finally:
             beats.cancel()
 
-    async def ask(self, agent: Agent[Any], prompt: Prompt, tokens: int, deps: Any) -> Message:
+    async def ask(self, agent: Agent[Any], prompt: Prompt, tokens: int, given: Any) -> Message:
         """Return the model's reply to ``prompt``, publishing each chunk, cut short when stopped.
 
         A ``ContextRead`` of ``tokens`` is published first. The agent's ledger is checked before
@@ -423,12 +434,12 @@ class OstroPlugin(SimplePlugin):
         reply = Message(role=Role.ASSISTANT)
         if self._publish is not None:
             window = agent.provider.context_window
-            await self._publish(ContextRead(None, tokens, window), deps)
+            await self._publish(ContextRead(None, tokens, window), given)
         try:
-            async for chunk in agent.ask(prompt, deps):
+            async for chunk in agent.ask(prompt):
                 reply.absorb(chunk)
                 if self._publish is not None:
-                    await self._publish(chunk, deps)
+                    await self._publish(chunk, given)
         except asyncio.CancelledError:
             why = activity.cancellation_details()
             if why is None or not why.cancel_requested or not reply.text:
@@ -444,10 +455,10 @@ class OstroPlugin(SimplePlugin):
         A step tried again finds what it kept before. A reply it had kept is returned rather
         than asked for twice.
         """
-        agent, deps = await self.found(step.agent, step.deps)
+        agent, given = await self.found(step.agent, step.given)
         async with OstroPlugin.working():
             if step.session is None:
-                return await self.ask(agent, step.whole([], {}), step.context_tokens, deps)
+                return await self.ask(agent, step.whole([], {}), step.context_tokens, given)
             store = OstroPlugin.store(agent)
             held, tools = await asyncio.gather(
                 store.load(step.session), Offer.read_tools(store, step.tools_handle),
@@ -457,17 +468,17 @@ class OstroPlugin(SimplePlugin):
                 return held[place]
             await store.append(step.session, step.unkept, step.at)
             prompt = step.whole([*held[: step.at], *step.unkept], tools)
-            reply = await self.ask(agent, prompt, step.context_tokens, deps)
+            reply = await self.ask(agent, prompt, step.context_tokens, given)
             if step.joins:
                 await store.append(step.session, [reply], place)
             return reply
 
     @asynccontextmanager
-    async def scope(self, name: str, deps: Any) -> AsyncGenerator[Context]:
+    async def scope(self, name: str, given: Any) -> AsyncGenerator[Context]:
         """Open a kernel with the plugins a step of the agent ``name`` loads, and yield a scope."""
         async with Kernel() as kernel:
             if self._plugins is not None:
-                plugins = self._plugins(name, deps)
+                plugins = self._plugins(name, given)
                 for plugin in await plugins if inspect.isawaitable(plugins) else plugins:
                     await kernel.load(plugin)
             async with kernel.root.scope() as ctx:
@@ -485,8 +496,8 @@ class OstroPlugin(SimplePlugin):
     @activity.defn(name="ostro.offer")
     async def offer(self, step: OfferStep) -> Offer:
         """List what the step's plugins and the agent's tools offer, and load the session."""
-        agent, deps = await self.found(step.agent, step.deps)
-        async with self.scope(step.agent, deps) as ctx, AsyncExitStack() as servers:
+        agent, given = await self.found(step.agent, step.given)
+        async with self.scope(step.agent, given) as ctx, AsyncExitStack() as servers:
             instructions = await ListInstructions.listed(ctx)
             skills = await ListSkills.listed(ctx)
             tools = [tool.spec for tool in await OstroPlugin.tools(ctx, agent, servers)]
@@ -500,7 +511,7 @@ class OstroPlugin(SimplePlugin):
     @activity.defn(name="ostro.append")
     async def append(self, step: KeepStep) -> None:
         """Keep the messages in the agent's store for the session."""
-        agent, _ = await self.found(step.agent, step.deps)
+        agent, _ = await self.found(step.agent, step.given)
         async with OstroPlugin.working():
             await OstroPlugin.store(agent).append(step.session, step.messages, step.at)
 
@@ -514,10 +525,10 @@ class OstroPlugin(SimplePlugin):
         Raises:
             ApplicationError: The agent on the worker has no such tool. It is not tried again.
         """
-        agent, deps = await self.found(step.agent, step.deps)
+        agent, given = await self.found(step.agent, step.given)
         async with (
             OstroPlugin.working(),
-            self.scope(step.agent, deps) as ctx,
+            self.scope(step.agent, given) as ctx,
             AsyncExitStack() as servers,
         ):
             tools = {tool.name: tool for tool in await OstroPlugin.tools(ctx, agent, servers)}
@@ -527,8 +538,8 @@ class OstroPlugin(SimplePlugin):
                     non_retryable=True,
                 )
             if self._publish is not None:
-                await self._publish(step.call, deps)
-            result = await agent.use(tools[step.call.name], step.call, deps)
+                await self._publish(step.call, given)
+            result = await agent.use(tools[step.call.name], step.call)
             if self._publish is not None:
-                await self._publish(result, deps)
+                await self._publish(result, given)
             return result

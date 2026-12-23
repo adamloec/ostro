@@ -24,12 +24,6 @@ async def echo(
     return " ".join([words] * times)
 
 
-@tool
-async def greet(deps: dict[str, str], greeting: str) -> str:
-    """Greet the user the run is for."""
-    return f"{greeting}, {deps['user']}"
-
-
 class Invoice(BaseModel):
     number: str
     due: date
@@ -55,10 +49,10 @@ async def stall(words: str) -> str:
 
 
 @tool
-def where(deps: dict[str, str], words: str) -> str:
-    """Say where it ran, for the run's user."""
+def where(words: str) -> str:
+    """Say where it ran."""
     ran = "the loop" if threading.current_thread() is threading.main_thread() else "a thread"
-    return f"{words}, {deps['user']}, from {ran}"
+    return f"{words} from {ran}"
 
 
 @tool(timeout_seconds=0.01)
@@ -130,16 +124,6 @@ def test_a_tool_that_runs_alone_says_so_beside_its_spec():
 
     assert marked.runs_alone and marked.spec.runs_alone
     assert not tool(change).runs_alone
-
-
-async def test_a_tool_takes_the_runs_deps_which_the_model_never_sees():
-    call = ToolCall(id="1", name="greet", arguments='{"greeting": "Hello"}')
-
-    result = await greet.run(call, {"user": "Ada"})
-
-    assert result == ToolResult(call_id="1", content=[Text(text="Hello, Ada")])
-    assert list(greet.spec.parameters["properties"]) == ["greeting"]
-    assert greet.takes_deps and not echo.takes_deps
 
 
 class Shop:
@@ -233,12 +217,12 @@ async def test_a_call_past_its_timeout_is_stopped_and_comes_back_as_an_error():
     assert stall.timeout_seconds == 0.01 and echo.timeout_seconds is None
 
 
-async def test_a_plain_function_runs_in_a_thread_with_the_runs_deps():
+async def test_a_plain_function_runs_in_a_thread():
     call = ToolCall(id="1", name="where", arguments='{"words": "Hello"}')
 
-    result = await where.run(call, {"user": "Ada"})
+    result = await where.run(call)
 
-    assert result == ToolResult(call_id="1", content=[Text(text="Hello, Ada, from a thread")])
+    assert result == ToolResult(call_id="1", content=[Text(text="Hello from a thread")])
     assert list(where.spec.parameters["properties"]) == ["words"]
 
 
