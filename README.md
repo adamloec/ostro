@@ -378,8 +378,13 @@ embedded.vectors   # one list of floats per text, in order
 embedded.usage     # tokens read, and their cost when the model's price is listed
 ```
 
-A conformance suite (`tests/providers/test_conformance.py`) runs every provider through the same
-recorded tests. A new provider is ready when it passes them.
+A provider of your own subclasses one of two bases, and streams each reply from `stream`:
+- **`BaseAPI`** is for a model API. It has the key, the address, the shared client and the retries.
+- **`BaseProvider`** is for anything else that can power an agent. One whose program keeps the
+  conversation overrides `opened`, which holds it open for a whole run.
+
+A conformance suite (`tests/providers/test_conformance.py`) runs every model API's provider through
+the same recorded tests. A new one is ready when it passes them.
 
 ## Settings
 
@@ -478,6 +483,7 @@ signals:
 |---|---|---|
 | `StreamReply` | each model reply | change the prompt, watch or replace the reply |
 | `RunTool` | each tool call | refuse it, change it, change its result |
+| `ToolCallEnded` | each tool call, once its result is final | watch it; it carries what the model reads |
 | `ListTools` | once per run | offer tools, hide tools |
 | `ListInstructions` | once per run | add a part to the system prompt, ahead of the agent's instructions |
 | `ListSkills` | once per run | offer skills |

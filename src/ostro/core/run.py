@@ -1,14 +1,22 @@
 """Run — one run of an agent: its conversation, and the steps its replies and tool calls take."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import TYPE_CHECKING, ClassVar
 
 from ostro.core.durability import BaseDurability, Offer
-from ostro.core.events import ContextRead, KeepMessages, RunEnded, RunTool, StartRun, StreamReply
+from ostro.core.events import (
+    ContextRead,
+    KeepMessages,
+    RunEnded,
+    RunTool,
+    StartRun,
+    StreamReply,
+    ToolCallEnded,
+)
 from ostro.core.kernel import Context
 from ostro.core.messages import (
     Chunk,
@@ -58,6 +66,7 @@ class Run[T]:
         durability: The kernel's durability, in a durable run.
         offer: What a worker gave a durable run to start from.
         context: The kernel scope the run happens in, once it is open.
+        answers: What streams the model's replies, once the provider is open for the run.
         parts: What the run yields as it goes.
         output: The final answer as the agent's output type, set when the run is done. A run
             stopped before its answer has none.
@@ -87,6 +96,7 @@ class Run[T]:
     durability: BaseDurability | None = field(default=None, repr=False)
     offer: Offer = field(default_factory=Offer, repr=False)
     context: Context = field(init=False, repr=False)
+    answers: Callable[[Prompt], AsyncGenerator[Chunk]] | None = field(default=None, repr=False)
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
     stopped: bool = False
@@ -151,9 +161,10 @@ class Run[T]:
     async def opened(self, ctx: Context) -> AsyncGenerator[Run[T]]:
         """Set the run up in the kernel scope ``ctx``, for as long as it goes.
 
-        It finds the kernel's durability and starts the run through ``StartRun``. Once the run is
-        over, however it ends, what its session's store lacks is kept, its servers are closed,
-        and ``RunEnded`` is emitted.
+        It finds the kernel's durability, opens the agent's provider for the run unless the run is
+        durable, and starts the run through ``StartRun``. Once the run is over, however it ends,
+        what its session's store lacks is kept, its servers and its provider are closed, and
+        ``RunEnded`` is emitted.
         """
         self.context = ctx
         try:
@@ -163,6 +174,9 @@ class Run[T]:
         failure: BaseException | None = None
         try:
             async with self.servers:
+                if self.durability is None:
+                    opening = self.agent.provider.opened(self)
+                    self.answers = await self.servers.enter_async_context(opening)
                 await ctx.call(StartRun(self), StartRun.open)
                 try:
                     yield self
@@ -228,14 +242,16 @@ class Run[T]:
 
         A call to a tool nobody offers comes back as an error the model reads, as does one the
         run is stopped in or before. In a durable run, the call is a durable step.
+        ``ToolCallEnded`` is emitted once the result is final.
         """
         said = Text(text=self.unfinished)
-        unfinished = ToolResult(call_id=call.id, content=[said], is_error=True)
-        if self.stopped:
-            return unfinished
-        event = RunTool(call, self.tools.get(call.name), self)
-        core = self.durability.execute if self.durability else RunTool.execute
-        return await self.unless_stopped(self.context.call(event, core), unfinished)
+        result = unfinished = ToolResult(call_id=call.id, content=[said], is_error=True)
+        if not self.stopped:
+            event = RunTool(call, self.tools.get(call.name), self)
+            core = self.durability.execute if self.durability else RunTool.execute
+            result = await self.unless_stopped(self.context.call(event, core), unfinished)
+        await self.context.emit(ToolCallEnded(call, result, self))
+        return result
 
     def ask(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
         """Stream the model's reply to ``prompt``: the core of ``StreamReply``.
@@ -243,7 +259,7 @@ class Run[T]:
         An agent whose model is asked another way, such as one with a program of its own,
         overrides it, and ``use``.
         """
-        return self.agent.ask(prompt)
+        return self.agent.ask(prompt, self.answers)
 
     async def use(self, tool: Tool, call: ToolCall) -> ToolResult:
         """Run ``tool`` for ``call``: the core of ``RunTool``."""

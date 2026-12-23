@@ -35,9 +35,6 @@ class Scripted(BaseProvider):
 
     name: str = Field(default="scripted", description="The provider's name, as errors report it.")
     model: str = Field(default="test", description="The model its replies say wrote them.")
-    base_url: str = Field(
-        default="http://scripted.test", description="An address it never sends to.",
-    )
     replies: list[Message] = Field(
         default_factory=list, description="The replies to give, one for each request, in order.",
     )

@@ -1,20 +1,18 @@
-"""Providers — the base every model API adapter extends."""
+"""Providers — the base of whatever powers an agent, and what is known of its models."""
 
-import asyncio
-import json
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from enum import StrEnum
-from typing import Any, ClassVar, Self
-from weakref import WeakKeyDictionary
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
-import httpx2
-from pydantic import BaseModel, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from ostro.core.messages import Chunk, Usage
 from ostro.core.prompt import Prompt
-from ostro.lib.exceptions import ProviderError
+
+if TYPE_CHECKING:
+    from ostro.core.run import Run
 
 
 class Capability(StrEnum):
@@ -90,66 +88,25 @@ class ModelInfo(BaseModel):
     )
 
 
-class Embeddings(BaseModel):
-    """The vectors an embedding model made, one for each text, and what they used."""
-
-    vectors: list[list[float]] = Field(description="One vector for each text, in their order.")
-    usage: Usage | None = Field(
-        default=None, description="The tokens read, and their cost when the price is known.",
-    )
-
-
 class BaseProvider(BaseModel, ABC):
-    """Base for a model provider: the model it asks for, its key, and how it talks to its API.
+    """Base for what powers an agent: a model behind an API, or a program with a loop of its own.
 
-    A provider is configured like any pydantic model, and an agent is given one. ``open`` gives
-    it the HTTP client it sends with. One never opened sends with the client every provider for
-    the same address shares on the event loop, so a provider made for each run opens no
-    connection of its own, and the connections stay open for the next run.
-    It translates a ``Prompt`` into its API's request and the streamed reply into ``Chunk``
-    objects, which ``Message.absorb`` folds.
+    A provider is configured like any pydantic model, and an agent is given one. It turns each
+    ``Prompt`` into a reply, streamed as ``Chunk`` objects, which ``Message.absorb`` folds.
 
     Attributes:
-        retryable: The statuses worth another try: a timeout, a rate limit, an overloaded or
-            failing server.
-        exhausted: Error codes that, in the body of a ``retryable`` status, mean another try
-            cannot help, such as a quota that is spent.
-        clients: The shared HTTP clients, by event loop, then by address and timeout. A loop's
-            go when the loop does.
-        capabilities: What its API does natively. None here; each provider names its own.
+        capabilities: What it does natively. None here; each provider names its own.
         compaction_floor: The smallest threshold, in tokens, its native compaction takes. Below
             it, the agent compacts the conversation itself.
-        models: What the model table lists for each model the provider knows, by id: none
-            here, and each provider's from ``ModelTable``.
+        models: What is known of each model it can ask for, by id: none here.
     """
 
-    retryable: ClassVar[frozenset[int]] = frozenset({408, 429, 500, 502, 503, 504, 529})
-    exhausted: ClassVar[frozenset[str]] = frozenset()
     models: ClassVar[dict[str, ModelInfo]] = {}
     capabilities: ClassVar[frozenset[Capability]] = frozenset()
     compaction_floor: ClassVar[int] = 0
-    clients: ClassVar[
-        WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, float], httpx2.AsyncClient]]
-    ] = WeakKeyDictionary()
 
     name: str = Field(description="The provider's name, as its errors report it.")
     model: str = Field(description="The model it asks for, by the provider's own id.")
-    api_key: str = Field(
-        default="",
-        repr=False,
-        exclude=True,
-        description="The API key, sent when set. It never shows in repr or a dump.",
-    )
-    base_url: str = Field(description="The API's address.")
-    timeout_seconds: float = Field(default=600, description="How long one request may take.")
-    retries: int = Field(
-        default=2, description="How many times a failed request is tried again before it fails.",
-    )
-    retry_seconds: float = Field(
-        default=1,
-        description="The first wait before trying again, doubling with each try, unless the API "
-        "says how long to wait with retry-after.",
-    )
     price: Price | None = Field(
         default=None,
         description="What the model costs, for a model the provider's models do not list or a "
@@ -161,7 +118,6 @@ class BaseProvider(BaseModel, ABC):
         "provider's models do not list. Left unset, it is the listed window, or None for an "
         "unlisted model.",
     )
-    _client: httpx2.AsyncClient | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def listed(self) -> Self:
@@ -178,98 +134,24 @@ class BaseProvider(BaseModel, ABC):
         return usage.model_copy(update={"cost_usd": self.price.cost(usage)})
 
     @property
-    def client(self) -> httpx2.AsyncClient:
-        """The HTTP client it sends with: the one ``open`` gave it, or the shared one."""
-        if self._client is not None:
-            return self._client
-        shared = BaseProvider.clients.setdefault(asyncio.get_running_loop(), {})
-        key = (self.base_url, self.timeout_seconds)
-        if key not in shared:
-            shared[key] = httpx2.AsyncClient(base_url=self.base_url, timeout=self.timeout_seconds)
-        return shared[key]
-
-    def open(self, client: httpx2.AsyncClient) -> None:
-        """Give the provider its own HTTP client in place of the shared one, for you to close."""
-        self._client = client
+    def address(self) -> str | None:
+        """Where the API it asks is, for traces to name, or None for one that asks none itself."""
+        return None
 
     @asynccontextmanager
-    async def send(
-        self, path: str, body: dict[str, Any], headers: dict[str, str],
-    ) -> AsyncGenerator[httpx2.Response]:
-        """POST ``body`` to ``path``, and hold the streamed reply open while the caller reads it.
+    async def opened(
+        self, run: Run[Any],
+    ) -> AsyncGenerator[Callable[[Prompt], AsyncGenerator[Chunk]]]:
+        """Make ready for ``run``, for as long as it goes, and yield what streams its replies.
 
-        A request that could not reach the API, or that the API answered with a ``retryable``
-        status, is tried again up to ``retries`` times. A reply that has started streaming is not.
+        It is ``stream`` here, since an API needs nothing made ready. A provider whose program
+        keeps the conversation overrides it. It can take part in the run as a plugin does, with
+        handlers on ``run.context``, which go when the run ends. It should start its program at
+        the first reply: a run that is only previewed is opened too, before its tools are listed.
 
-        Raises:
-            ProviderError: The API answered with another error status, or with an ``exhausted``
-                code, which is not ``retryable``; or every try failed.
+        A durable run opens nothing. Each of its replies is a step of its own, from ``stream``.
         """
-        request = self.client.build_request("POST", path, json=body, headers=headers)
-        for attempt in range(self.retries + 1):
-            wait = self.retry_seconds * 2**attempt
-            try:
-                response = await self.client.send(request, stream=True)
-            except httpx2.TransportError as error:
-                failure = ProviderError(
-                    f"{self.name} could not be reached: {error!r}", context={"provider": self.name},
-                )
-            else:
-                if response.status_code == 200:
-                    try:
-                        yield response
-                    finally:
-                        await response.aclose()
-                    return
-                await response.aread()
-                await response.aclose()
-                spent = any(code in response.text for code in self.exhausted)
-                retryable = response.status_code in self.retryable and not spent
-                failure = ProviderError(
-                    f"{self.name} answered {response.status_code}: {response.text}",
-                    context={"provider": self.name, "status": response.status_code},
-                    retryable=retryable,
-                )
-                if not retryable:
-                    raise failure
-                asked = response.headers.get("retry-after", "")
-                wait = float(asked) if asked.replace(".", "", 1).isdigit() else wait
-            if attempt == self.retries:
-                raise failure
-            await asyncio.sleep(wait)
-
-    async def embed(self, texts: Sequence[str], *, dimensions: int | None = None) -> Embeddings:
-        """Return a vector for each of ``texts``, in order, from the provider's embedding model.
-
-        It posts to ``/embeddings`` in the shape OpenAI's API, and the servers compatible with
-        it, take. A provider that does not list ``Capability.EMBEDDING`` refuses.
-
-        Args:
-            texts: What to embed, each into a vector of its own.
-            dimensions: How many numbers each vector holds, for a model that can shorten them.
-                None keeps the model's own size.
-
-        Raises:
-            ProviderError: The provider does not embed text, or refused the request.
-        """
-        if Capability.EMBEDDING not in self.capabilities:
-            raise ProviderError(
-                f"{self.name} does not embed text",
-                context={"provider": self.name},
-                retryable=False,
-            )
-        body: dict[str, Any] = {
-            "model": self.model, "input": list(texts), "encoding_format": "float",
-        }
-        if dimensions is not None:
-            body["dimensions"] = dimensions
-        headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        async with self.send("/embeddings", body, headers) as response:
-            reply = json.loads(await response.aread())
-        rows = sorted(reply["data"], key=lambda row: row["index"])
-        used = reply.get("usage")
-        usage = Usage(input_tokens=used["prompt_tokens"]) if used else None
-        return Embeddings(vectors=[row["embedding"] for row in rows], usage=self.charge(usage))
+        yield self.stream
 
     @abstractmethod
     def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:

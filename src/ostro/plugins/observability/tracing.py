@@ -318,18 +318,21 @@ class Tracing(BasePlugin):
     def measured(self, run: Run[Any]) -> dict[str, Any]:
         """Return the attributes a reply in ``run`` is counted by.
 
-        They name the operation, the provider, the model, the agent and the server.
+        They name the operation, the provider, the model, the agent, and the server when the
+        provider asks one.
         """
         provider = run.agent.provider
-        url = urlparse(provider.base_url)
-        return {
+        attributes: dict[str, Any] = {
             "gen_ai.operation.name": "chat",
             "gen_ai.provider.name": provider.name,
             "gen_ai.request.model": provider.model,
             "gen_ai.agent.name": run.agent.name,
-            "server.address": url.hostname or provider.base_url,
-            "server.port": url.port or (443 if url.scheme == "https" else 80),
         }
+        if provider.address is not None:
+            url = urlparse(provider.address)
+            attributes["server.address"] = url.hostname or provider.address
+            attributes["server.port"] = url.port or (443 if url.scheme == "https" else 80)
+        return attributes
 
     def asked(self, prompt: Prompt, run: Run[Any]) -> dict[str, Any]:
         """Return a reply span's attributes for the request.

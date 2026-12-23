@@ -16,6 +16,7 @@ from ostro.core.events import (
     RunTool,
     StartRun,
     StreamReply,
+    ToolCallEnded,
 )
 from ostro.core.kernel import (
     BasePlugin,
@@ -82,6 +83,7 @@ __all__ = [
     "Thinking",
     "Tool",
     "ToolCall",
+    "ToolCallEnded",
     "ToolResult",
     "Usage",
     "tool",

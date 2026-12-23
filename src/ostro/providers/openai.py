@@ -21,9 +21,10 @@ from ostro.core.messages import (
     Usage,
 )
 from ostro.core.prompt import Prompt
-from ostro.core.provider import BaseProvider, Capability, ModelInfo
+from ostro.core.provider import Capability, ModelInfo
 from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
+from ostro.providers.api import BaseAPI
 from ostro.providers.models import ModelTable
 
 type OpenAIModel = Literal[
@@ -78,7 +79,7 @@ type OpenAIModel = Literal[
 """Chat model ids the OpenAI API listed when ``scripts/model_lists.py`` last wrote this."""
 
 
-class OpenAI(BaseProvider):
+class OpenAI(BaseAPI):
     """Streams replies from OpenAI's Responses API, statelessly.
 
     Nothing is stored on OpenAI's side: every request carries the whole conversation. Each

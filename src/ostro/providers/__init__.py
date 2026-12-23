@@ -5,9 +5,10 @@ program with a loop, tools and sign-in of its own, and has its own package.
 """
 
 from ostro.core.prompt import Effort, Prompt, Settings, ToolSpec
-from ostro.core.provider import BaseProvider, Capability, Embeddings, ModelInfo, Price
+from ostro.core.provider import BaseProvider, Capability, ModelInfo, Price
 from ostro.providers.account import BaseAccount, SignIn
 from ostro.providers.anthropic import Anthropic, AnthropicModel
+from ostro.providers.api import BaseAPI, Embeddings
 from ostro.providers.claude_code import ClaudeCode, ClaudeCodeAccount
 from ostro.providers.openai import OpenAI, OpenAIModel
 from ostro.providers.openai_chat import OpenAIChat
@@ -15,6 +16,7 @@ from ostro.providers.openai_chat import OpenAIChat
 __all__ = [
     "Anthropic",
     "AnthropicModel",
+    "BaseAPI",
     "BaseAccount",
     "BaseProvider",
     "Capability",

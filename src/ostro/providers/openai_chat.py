@@ -20,14 +20,15 @@ from ostro.core.messages import (
     Usage,
 )
 from ostro.core.prompt import Prompt
-from ostro.core.provider import BaseProvider, Capability, ModelInfo
+from ostro.core.provider import Capability, ModelInfo
 from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
+from ostro.providers.api import BaseAPI
 from ostro.providers.models import ModelTable
 from ostro.providers.openai import OpenAIModel
 
 
-class OpenAIChat(BaseProvider):
+class OpenAIChat(BaseAPI):
     """Streams replies from an OpenAI-compatible Chat Completions API.
 
     That is a local server such as Ollama, vLLM, llama.cpp or LM Studio, another vendor's

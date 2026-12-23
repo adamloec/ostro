@@ -21,9 +21,10 @@ from ostro.core.messages import (
     Usage,
 )
 from ostro.core.prompt import Prompt
-from ostro.core.provider import BaseProvider, Capability, ModelInfo
+from ostro.core.provider import Capability, ModelInfo
 from ostro.lib.exceptions import ProviderError
 from ostro.lib.sse import server_events
+from ostro.providers.api import BaseAPI
 from ostro.providers.models import ModelTable
 
 type AnthropicModel = Literal[
@@ -45,7 +46,7 @@ type AnthropicModel = Literal[
 """Model ids the Anthropic API listed when ``scripts/model_lists.py`` last wrote this."""
 
 
-class Anthropic(BaseProvider):
+class Anthropic(BaseAPI):
     """Streams replies from the Anthropic Messages API.
 
     A thinking block keeps its signature, or a redacted block its data, in

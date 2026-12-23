@@ -151,6 +151,24 @@ class RunTool(Call[ToolResult]):
 
 
 @dataclass(frozen=True)
+class ToolCallEnded(Signal):
+    """A tool call ended, and no plugin will change its result any more.
+
+    It is emitted whether the tool ran, a plugin refused it, or the run was stopped before it
+    finished. A call whose error ends the run has no result, and emits nothing.
+
+    Attributes:
+        call: The model's call, as the model made it.
+        result: What the model reads as its result.
+        run: The run the call belongs to.
+    """
+
+    call: ToolCall
+    result: ToolResult
+    run: Run[Any]
+
+
+@dataclass(frozen=True)
 class KeepMessages(Call[None]):
     """Keeps messages a run added in its session's store, as each is added.
 

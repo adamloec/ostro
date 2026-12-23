@@ -165,12 +165,39 @@ async def test_each_reply_is_counted_by_its_time_tokens_and_cost(
         "gen_ai.request.model": "test",
         "gen_ai.response.model": "test",
         "gen_ai.agent.name": "weather",
-        "server.address": "scripted.test",
-        "server.port": 80,
     }
     for reply in named(exported.get_finished_spans(), "chat test"):
         waited = attribute(reply, "gen_ai.response.time_to_first_chunk")
         assert isinstance(waited, float) and 0 < waited < 1
+
+
+@pytest.mark.parametrize(
+    ("address", "server"),
+    [
+        ("https://api.test/v1", ("api.test", 443)),
+        ("http://localhost:11434/v1", ("localhost", 11434)),
+        (None, (None, None)),
+    ],
+)
+async def test_a_reply_names_the_server_only_when_its_provider_asks_one(
+    kernel, traced, exported, address, server,
+):
+    class Placed(Scripted):
+        """A scripted provider that says where it is."""
+
+        @property
+        def address(self) -> str | None:
+            return address
+
+    await traced()
+
+    await Agent(provider=Placed(replies=[answering("Hello.")])).run("Hi.", kernel=kernel)
+
+    [reply] = named(exported.get_finished_spans(), "chat test")
+    assert reply.attributes is not None
+    assert (
+        reply.attributes.get("server.address"), reply.attributes.get("server.port"),
+    ) == server
 
 
 async def test_a_run_starts_and_keeps_its_messages_under_its_span(kernel, traced, exported):
