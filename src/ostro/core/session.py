@@ -106,9 +106,17 @@ class Session:
             await self.opened.aclose()
             raise
 
-    async def close(self) -> None:
-        """Stop what the session is doing, end every watch on it, and close its kernel."""
-        self.stop()
+    async def close(self, *, stop: bool = True) -> None:
+        """End every watch on the session, and close its kernel.
+
+        Args:
+            stop: Whether to stop the run that goes, as ``stop`` does. Otherwise it is cut off
+                where it is, and ``start(None)`` goes on with it in a session opened later.
+        """
+        if stop:
+            self.stop()
+        elif self.turn is not None:
+            self.turn.cancel()
         if self.turn is not None:
             await asyncio.wait([self.turn])
         for watcher in self.watching:

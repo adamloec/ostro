@@ -544,16 +544,16 @@ class Agent[T = str](BaseModel):
     async def loop(self, run: Run[T], kernel: Kernel | None) -> AsyncGenerator[Part]:
         """Run the model until it answers, yielding what happens as it happens.
 
-        A run with no prompt goes on from its history, with the turns it has used since its
-        prompt counted. Each turn, the conversation is compacted first when it has grown too
-        long, ahead of a new prompt so the model reads that whole, and the summary is yielded.
-        What was sent to the run joins the conversation, and the model is asked for a reply, which
-        streams as text and thinking parts holding just what each chunk added. A run past its
-        budget stops. A reply's tool calls are yielded, then run, and their results yielded in the
-        order of the calls. A reply without calls is the answer, validated as ``output``; one that
-        does not fit goes back with the error. When something was sent to the run meanwhile, it
-        goes on to another. Before the last reply ``max_turns`` allows, the model is told to
-        answer.
+        A run with no prompt goes on from its history, with the turns it has used since its prompt
+        counted. Calls the history leaves without a result are answered first. Each turn, the
+        conversation is compacted first when it has grown too long, ahead of a new prompt so the
+        model reads that whole, and the summary is yielded. What was sent to the run joins the
+        conversation, and the model is asked for a reply, which streams as text and thinking parts
+        holding just what each chunk added. A run past its budget stops. A reply's tool calls are
+        yielded, then run, and their results yielded in the order of the calls. A reply without
+        calls is the answer, validated as ``output``; one that does not fit goes back with the
+        error. When something was sent to the run meanwhile, it goes on to another. Before the last
+        reply ``max_turns`` allows, the model is told to answer.
 
         Args:
             run: The run to drive. Its prompt, each reply and each message of tool results are
@@ -571,6 +571,8 @@ class Agent[T = str](BaseModel):
             host.root.scope() as ctx,
             run.opened(ctx),
         ):
+            for lost in await run.answer_lost():
+                yield lost
             asked = run.prompt
             first = run.turns if asked is None else 0
             for turn in count(first) if self.max_turns is None else range(first, self.max_turns):

@@ -4,7 +4,19 @@ import asyncio
 
 import pytest
 
-from ostro import Agent, Entry, KeepMessages, Session, Text, Thinking, ToolCall, tool
+from ostro import (
+    Agent,
+    Entry,
+    KeepMessages,
+    Message,
+    Role,
+    Run,
+    Session,
+    Text,
+    Thinking,
+    ToolCall,
+    tool,
+)
 from ostro.lib.exceptions import ProviderError
 from ostro.storage import MemoryStore
 from ostro.testing import Scripted, answering, calling
@@ -137,6 +149,40 @@ async def test_a_kept_session_opens_with_what_was_said(opened):
     await again.send("There?")
     await again.turn
     assert [message.text for message in await store.load("ada")][-1] == "Still here."
+
+
+async def test_what_was_cut_off_goes_on_in_a_session_opened_later(opened):
+    store = MemoryStore()
+    first = await opened(waiting, store=store)
+    await first.send("Go.")
+    await reached(lambda: len(first.transcript) == 2)
+    first.run.send("And the docs.")
+    await first.close(stop=False)
+
+    again = await opened(answering("Done."), store=store)
+    again.start(None)
+    await again.turn
+
+    assert shown(again) == [
+        (True, "text", "Go."), (False, "tool_call", ""), (False, "tool_result", ""),
+        (True, "text", "And the docs."), (False, "text", "Done."),
+    ]
+
+
+@pytest.mark.parametrize("said", [None, "And?"])
+async def test_a_call_that_a_crash_cut_off_is_answered_and_shown(opened, said):
+    store = MemoryStore()
+    asked = Message(role=Role.USER, parts=[Text(text="Go.")], starts_run=True)
+    await store.append("ada", [asked, waiting], at=0)
+    session = await opened(answering("Done."), store=store)
+
+    await (session.send(said) if said else asyncio.sleep(0, session.start(None)))
+    await session.turn
+
+    kept = await store.load("ada")
+    assert kept[2].parts[0].call_id == "1" and kept[2].parts[0].content[0].text == Run.lost
+    assert [message.text for message in kept[3:]] == [*filter(None, [said]), "Done."]
+    assert "tool_result" in [entry.part.kind for entry in session.transcript]
 
 
 async def test_closing_ends_its_watches(opened):

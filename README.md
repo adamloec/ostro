@@ -371,7 +371,8 @@ await agent.run("What is my favorite color?", session="ada")
 ```
 
 `FileStore` writes one JSON Lines file per session and only ever appends to it. `MemoryStore`
-keeps sessions in memory. A store of your own subclasses `BaseStore` with `load` and `append`.
+keeps sessions in memory. A store of your own subclasses `BaseStore` with `load`, `append` and
+`delete`.
 `append` is given the place its messages go, counted from 0, so a write made twice keeps each
 message once.
 
@@ -386,6 +387,9 @@ from the latest prompt, so it keeps to the limits of the run it goes on with:
 ```python
 run = await agent.run(None, session="ada")
 ```
+
+A tool call the crash cut off is not made again: the model is told that it may have run in part, or
+not at all.
 
 `store.delete(session)` deletes one for good.
 
@@ -416,6 +420,8 @@ await session.close()
   `session.start(None)` goes on from there.
 - **Kept or not:** with a `store` on the agent, the session opens with what was said before. Without
   one, it lasts until it is closed.
+- **Another process:** `session.close(stop=False)` cuts the run off where it is. In a session opened
+  later on the same store, `session.start(None)` goes on with it, as it does after a crash.
 - **Another model:** set `session.agent`, and the next run uses it.
 
 ## Providers

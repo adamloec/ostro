@@ -81,6 +81,7 @@ class Run[T]:
         caller: The run this one does a task for, when its agent is among that run's tools.
         helpers: The runs of the agents among its tools whose use no message counts yet.
         unfinished: What the model reads as the result of a tool call the run was stopped in.
+        lost: What it reads as the result of one that a crash cut off.
         wrote: What opens each of the user's own messages where a summary puts it back.
         cut_short: What ends one that was too long to put back whole.
 
@@ -91,6 +92,7 @@ class Run[T]:
     """
 
     unfinished: ClassVar[str] = "The run was stopped before this call finished."
+    lost: ClassVar[str] = "This call was cut off. It may have run in part, or not at all."
     wrote: ClassVar[str] = "\n\nEarlier, the user wrote:\n\n"
     cut_short: ClassVar[str] = "\n\n[Cut here. The summary covers the rest.]"
 
@@ -171,6 +173,20 @@ class Run[T]:
             message.starts_run = self.over
             await self.add(message)
 
+    async def answer_lost(self) -> list[ToolResult]:
+        """Answer the calls that end the conversation, if any do, and return the results.
+
+        A run that was cut off in the midst of its calls leaves them so, and no model can go on
+        from a call without a result.
+        """
+        latest = self.messages[-1:]
+        calls = [part for one in latest for part in one.parts if isinstance(part, ToolCall)]
+        said = Text(text=self.lost)
+        lost = [ToolResult(call_id=call.id, content=[said], is_error=True) for call in calls]
+        if lost:
+            await self.add(Message(role=Role.USER, parts=[*lost]))
+        return lost
+
     async def unless_stopped[R](self, work: Awaitable[R], instead: R) -> R:
         """Return what ``work`` returns, or once the run is stopped, cancel it for ``instead``."""
         scope = asyncio.timeout(None)
@@ -234,6 +250,7 @@ class Run[T]:
                 try:
                     yield self
                 finally:
+                    await self.answer_lost()
                     while self.sent or self.unkept:
                         await self.receive()
                         await self.keep()
