@@ -37,6 +37,16 @@ class ToolSpec(BaseModel):
         description="Whether each call runs with no other call of its reply, in the order the "
         "model sent them. No provider sends it: it tells the run.",
     )
+    acts_on: str | None = Field(
+        default=None,
+        description="The argument that says what a call acts on, such as a file or a command. No "
+        "provider sends it: it tells a review which calls are alike.",
+    )
+    edits: bool = Field(
+        default=False,
+        description="Whether a call changes the file it acts on, and nothing else. No provider "
+        "sends it: it tells a review, such as Approvals in edit mode.",
+    )
 
 
 class Settings(BaseModel):

@@ -31,6 +31,10 @@ class MemoryStore(BaseStore):
         missing = BaseStore.missing(session, held, list(messages), at)
         held.extend(message.model_copy(deep=True) for message in missing)
 
+    async def delete(self, session: str) -> None:
+        """Forget the session."""
+        self.sessions.pop(session, None)
+
 
 class MemoryLedger(BaseLedger):
     """Keeps spending in memory, for tests and for a single process."""

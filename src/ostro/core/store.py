@@ -32,6 +32,10 @@ class BaseStore(BaseModel, ABC):
                 messages from ``at`` on, or fewer than ``at``.
         """
 
+    @abstractmethod
+    async def delete(self, session: str) -> None:
+        """Delete the session for good. One not seen before is left as it is."""
+
     async def keep_text(self, handle: str, text: str) -> None:
         """Keep ``text`` whole under ``handle``, as a session of its own that holds one message."""
         await self.append(handle, [Message(role=Role.USER, parts=[Text(text=text)])], at=0)

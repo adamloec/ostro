@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack, aclosing, nullcontext
 from copy import deepcopy
 from functools import partial
+from itertools import count
 from typing import Annotated, Any, ClassVar, cast
 
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
@@ -104,10 +105,10 @@ class Agent[T = str](BaseModel):
         description="How the model is asked for each reply: its effort, token limit, sampling, "
         "thinking display, stop sequences and caching.",
     )
-    max_turns: int = Field(
+    max_turns: int | None = Field(
         default=50,
         description="The most replies one run asks for. Before the last, the model is told to "
-        "answer, and may call no tools in it.",
+        "answer, and may call no tools in it. None sets no limit, for a run a person watches.",
     )
     tools: list[Tool | BaseServer | Agent] = Field(
         default_factory=list,
@@ -246,7 +247,7 @@ class Agent[T = str](BaseModel):
             run.session = None
             if prompt is not None:
                 await run.add(Agent.asking(prompt))
-            return self.prompt(run, last=run.turns == self.max_turns - 1)
+            return self.prompt(run, last=run.turns + 1 == self.max_turns)
 
     async def run(
         self,
@@ -571,8 +572,9 @@ class Agent[T = str](BaseModel):
             run.opened(ctx),
         ):
             asked = run.prompt
-            for turn in range(run.turns if asked is None else 0, self.max_turns):
-                last = turn == self.max_turns - 1
+            first = run.turns if asked is None else 0
+            for turn in count(first) if self.max_turns is None else range(first, self.max_turns):
+                last = turn + 1 == self.max_turns
                 step_ended = asked is not None or run.step_ended
                 if (noted := await self.compact(run, step_ended=step_ended)) is not None:
                     yield noted

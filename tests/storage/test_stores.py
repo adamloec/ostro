@@ -78,6 +78,17 @@ async def test_changing_what_was_loaded_leaves_the_store_alone(store):
     assert (await store.load("ada"))[0].parts
 
 
+async def test_a_deleted_session_is_gone_and_the_others_stay(store):
+    await store.append("ada", conversation(), at=0)
+    await store.append("grace", conversation(), at=0)
+
+    await store.delete("ada")
+    await store.delete("nobody")
+
+    assert await store.load("ada") == []
+    assert len(await store.load("grace")) == 2
+
+
 async def test_a_file_store_keeps_one_line_a_message_that_another_store_reads(tmp_path):
     folder = tmp_path / "chats"
     await FileStore(directory=folder).append("ada", conversation(), at=0)

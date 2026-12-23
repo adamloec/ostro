@@ -77,8 +77,9 @@ class Coding(BasePlugin):
         self._workspace = ctx.get(BaseWorkspace)
         reading = [Tool.of(function, None, True) for function in (self.read, self.glob, self.grep)]
         changing = [
-            Tool.of(function, None, runs_alone=True)
-            for function in (self.write, self.edit, self.run)
+            Tool.of(self.write, None, runs_alone=True, acts_on="path", edits=True),
+            Tool.of(self.edit, None, runs_alone=True, acts_on="path", edits=True),
+            Tool.of(self.run, None, runs_alone=True, acts_on="command"),
         ]
         ctx.on(ListTools, ListTools.offering(*reading, *changing))
         ctx.on(ListSkills, ListSkills.offering(*self.skills))

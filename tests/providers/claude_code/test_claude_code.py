@@ -27,7 +27,7 @@ from ostro import (
     Usage,
     tool,
 )
-from ostro.lib.exceptions import LimitError, ProviderError, SignInError
+from ostro.lib.exceptions import LimitError, ProviderError, SignedOutError, SignInError
 from ostro.plugins.tools.approvals import ApprovalMode, Approvals
 from ostro.providers import Anthropic, ClaudeCode, ClaudeCodeAccount, Effort, Price, Settings
 from ostro.providers.claude_code.builtin import BuiltIn
@@ -409,6 +409,32 @@ async def test_a_command_that_asks_no_model_answers_too(anthropic, make):
     run = await make().run("/context")
 
     assert "claude-opus-5-5" in run.output and not anthropic.requests
+
+
+async def test_edit_mode_lets_it_change_its_folders_files_and_asks_about_the_rest(
+    anthropic, make, calls, kernel, root,
+):
+    asked = []
+
+    async def review(event):
+        asked.append(event.call.id)
+        return "No."
+
+    await kernel.load(Approvals(mode=ApprovalMode.EDIT, root=root, review=review))
+    anthropic.replies = [
+        calling(
+            calls("a", "Write", file_path=str(root / "a.txt"), content="a"),
+            calls("b", "Write", file_path=str(root.parent / "b.txt"), content="b"),
+            calls("c", "Bash", command="touch c.txt"),
+        ),
+        answering("Done."),
+    ]
+
+    await make().run("Go", kernel=kernel)
+
+    assert asked == ["b", "c"]
+    assert (root / "a.txt").read_text() == "a"
+    assert not (root.parent / "b.txt").exists() and not (root / "c.txt").exists()
 
 
 async def test_only_what_is_approved_runs(anthropic, make, calls, kernel, root):
@@ -830,7 +856,7 @@ async def test_what_is_missing_or_not_signed_in_says_what_to_do(anthropic, make,
         await make(account=ClaudeCodeAccount(command="claude-is-not-here")).run("Hi")
     with pytest.raises(SignInError, match="npm install"):
         await make(adapter="adapter-is-not-here").run("Hi")
-    with pytest.raises(SignInError, match="Sign in with account.sign_in"):
+    with pytest.raises(SignedOutError, match="Sign in with account.sign_in"):
         await make(account=ClaudeCodeAccount(command=program)).run("Hi")
     assert not anthropic.requests
 

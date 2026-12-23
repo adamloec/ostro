@@ -537,6 +537,15 @@ async def test_a_run_ends_at_max_turns_even_if_the_model_calls_tools_anyway(weat
     assert run.text == ""
 
 
+async def test_a_run_with_no_max_turns_goes_on_until_the_model_answers(weather):
+    looking = calling(ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}'))
+    agent, provider = weather(*[looking] * 60, answering("At last."), max_turns=None)
+
+    run = await agent.run("What is the forecast in Paris?")
+
+    assert run.output == "At last." and all(prompt.use_tools for prompt in provider.prompts)
+
+
 async def test_a_run_goes_on_from_history_and_counts_only_its_own_usage(weather):
     agent, provider = weather(
         answering("Hello.", Usage(input_tokens=10, output_tokens=2)),

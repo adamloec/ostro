@@ -13,3 +13,10 @@ class SignInError(OstroException):
 
     code: ClassVar[str] = "sign_in_error"
     default_message: ClassVar[str] = "The agent could not be signed in."
+
+
+class SignedOutError(SignInError):
+    """Nobody is signed in to an outside agent, and signing in puts it right."""
+
+    code: ClassVar[str] = "signed_out_error"
+    default_message: ClassVar[str] = "Nobody is signed in to the agent."

@@ -44,6 +44,7 @@ from ostro.core.messages import (
     Usage,
 )
 from ostro.core.run import Run
+from ostro.core.session import Entry, Session
 from ostro.core.skills import Skill
 from ostro.core.tools import Result, Tool, tool
 
@@ -56,6 +57,7 @@ __all__ = [
     "Content",
     "Context",
     "ContextRead",
+    "Entry",
     "File",
     "Generation",
     "KeepMessages",
@@ -73,6 +75,7 @@ __all__ = [
     "Run",
     "RunEnded",
     "RunTool",
+    "Session",
     "Signal",
     "Skill",
     "StartRun",

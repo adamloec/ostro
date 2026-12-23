@@ -62,6 +62,26 @@ async def test_read_mode_lets_the_harness_read_but_not_change_anything(kernel, r
     assert (tmp_path / "src" / "tax.py").read_text() == "RATE = 0.2\n"
 
 
+async def test_edit_mode_lets_the_harness_change_files_and_asks_to_run_commands(
+    kernel, repo, tmp_path,
+):
+    asked = []
+
+    async def ask(event) -> str | None:
+        asked.append(Approvals.rule(event))
+        return "No."
+
+    await repo()
+    await kernel.load(Approvals(mode=ApprovalMode.EDIT, root=tmp_path, review=ask))
+    writing = ToolCall(id="1", name="write", arguments='{"path": "new.py", "content": "x = 1"}')
+    running = ToolCall(id="2", name="run", arguments='{"command": "ls"}')
+    replies = [calling(writing, running), answering("Wrote it.")]
+
+    await Agent(provider=Scripted(replies=replies)).run("Go.", kernel=kernel)
+
+    assert (tmp_path / "new.py").read_text() == "x = 1" and asked == ["run(ls)"]
+
+
 async def test_read_numbers_each_line_and_reads_a_long_file_in_parts(repo, tmp_path):
     harness = await repo()
     (tmp_path / "long.txt").write_text("".join(f"line {n}\n" for n in range(1, 11)))

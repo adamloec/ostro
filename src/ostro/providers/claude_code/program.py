@@ -44,7 +44,7 @@ from ostro.core.messages import (
 from ostro.core.program import BaseProgram
 from ostro.core.prompt import Prompt, ToolSpec
 from ostro.core.provider import ModelInfo
-from ostro.lib.exceptions import ACPError, OstroException, ProviderError
+from ostro.lib.exceptions import ACPError, OstroException, ProviderError, SignedOutError
 from ostro.protocols.acp import ACPConnection, Toolset
 from ostro.providers.apis import Anthropic
 from ostro.providers.claude_code.builtin import BuiltIn
@@ -699,8 +699,12 @@ class ClaudeCodeProgram(BaseProgram):
     def unsigned_in(self, said: str) -> OstroException:
         """Return the error for an account nobody is signed in to, or a key that does not hold."""
         account = self.provider.account
-        fix = "Sign in with account.sign_in()" if account.api_key is None else "Check the key"
-        return account.failure(f"Claude Code is not signed in: {said}. {fix}")
+        message = f"Claude Code is not signed in: {said}."
+        if account.api_key is not None:
+            return account.failure(f"{message} Check the key")
+        return SignedOutError(
+            f"{message} Sign in with account.sign_in()", context={"command": account.command},
+        )
 
     def unchangeable(self, name: str) -> ProviderError:
         """Return the error for a result a plugin changed and Claude Code did not."""

@@ -173,6 +173,8 @@ class BaseDurability(BasePlugin, ABC):
                 BaseDurability.elsewhere,
                 reads_only=spec.reads_only,
                 runs_alone=spec.runs_alone,
+                acts_on=spec.acts_on,
+                edits=spec.edits,
             )
             for spec in run.offer.tools
         ]

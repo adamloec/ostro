@@ -37,6 +37,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 - [MCP servers](#mcp-servers)
 - [Typed output](#typed-output)
 - [Conversations and sessions](#conversations-and-sessions)
+- [Live sessions](#live-sessions)
 - [Providers](#providers)
 - [Settings](#settings)
 - [Limits, cost and compaction](#limits-cost-and-compaction)
@@ -269,6 +270,9 @@ run = await agent.run("Where is order 42?")
 - **Reuse:** a function becomes one tool, made once.
 - **Read only:** `@tool(reads_only=True)` marks a tool that changes nothing, so `Approvals` runs
   it in every mode. The model never sees the mark.
+- **What a call does:** `@tool(acts_on="path", edits=True)` says which parameter names what a call
+  acts on, and that it changes that file and nothing else. [`Approvals`](#approval-modes) goes by
+  both. The model never sees them.
 - **Order:** the calls of one reply run together. `@tool(runs_alone=True)` marks a tool whose calls
   each wait for those before them and hold up those after, such as one that changes what others
   read.
@@ -383,6 +387,37 @@ from the latest prompt, so it keeps to the limits of the run it goes on with:
 run = await agent.run(None, session="ada")
 ```
 
+`store.delete(session)` deletes one for good.
+
+## Live sessions
+
+A `Session` holds a conversation open for an application to show and steer. It starts a run for
+what the user says, or gives it to the run that goes, and shows what is said and done to everyone
+who watches:
+
+```python
+from ostro import Session
+
+session = Session("ada", agent)
+await session.open([Approvals(review=ask)])   # plugins, in a kernel of the session's own
+
+await session.send("Fix the failing test.")   # returns at once: the run goes on by itself
+async for entries in session.watch():         # all so far, then each as it comes
+    show(entries)
+
+await session.send("And update the docs.")    # joins the run, or starts the next
+session.stop()                                # ends the run, and keeps what it did
+await session.close()
+```
+
+- **Entries:** each is one `part`, and whether the `user` said it. Text and thinking come in pieces,
+  which `Entry.joined` joins. The calls a subagent makes are among them.
+- **How a run ended:** `await session.turn` waits for its end and raises what failed it.
+  `session.start(None)` goes on from there.
+- **Kept or not:** with a `store` on the agent, the session opens with what was said before. Without
+  one, it lasts until it is closed.
+- **Another model:** set `session.agent`, and the next run uses it.
+
 ## Providers
 
 A provider holds its model and its API key. Ostro never reads a key from the environment: you
@@ -470,7 +505,7 @@ agent = Agent(
 ```python
 agent = Agent(
     provider=provider,
-    max_turns=50,              # the most replies a run asks for
+    max_turns=50,              # the most replies a run asks for, or None
     token_budget=200_000,      # a run past it raises LimitError
     cost_budget_usd=1.00,      # likewise, in dollars
     compact_at_tokens=150_000, # sum a long conversation up at this size, the default
@@ -577,7 +612,7 @@ The built-in plugins:
 
 | Plugin | From | What it does |
 |---|---|---|
-| `Approvals` | `ostro.plugins.tools` | Lets a call run as its mode allows: read, ask or auto |
+| `Approvals` | `ostro.plugins.tools` | Lets a call run as its mode allows: read, ask, edit or auto |
 | `ToolSearch` | `ostro.plugins.tools` | Holds tools back behind a `search_tools` tool until the model finds them |
 | `LoopGuard` | `ostro.plugins.guards` | Refuses a call the run has repeated too often |
 | `InjectionScreen` | `ostro.plugins.guards` | A judge model screens results of chosen tools and withholds planted instructions |
@@ -705,6 +740,7 @@ that only reads runs in every mode.
 |---|---|
 | `read` | Is refused, and the model reads why |
 | `ask` | Runs once the review approves it. The default |
+| `edit` | Runs when it only changes a file under `root` that is not hidden. Others need the review |
 | `auto` | Runs |
 
 The mode can change at any moment, even in the middle of a run: the next call uses it. Every
@@ -722,6 +758,10 @@ async def ask(event: RunTool) -> str | None:
 approvals = await kernel.load(Approvals(review=ask))
 approvals.mode = ApprovalMode.READ
 ```
+
+`approvals.allow(event)` lets calls like one run without the review from then on. For a shell command
+that is the same command, and for a tool with no `acts_on`, any call of it. They are kept in
+`approvals.allowed`, such as `run(pytest -q)`, to give to the next `Approvals`.
 
 ## Claude Code
 
@@ -799,6 +839,8 @@ agent = Agent(provider=ClaudeCode(account=account))
   Linux needs `bubblewrap`.
 - **`status()`** gives `signed_in`, the `method` Claude Code would use, and `expires_at` when it is
   known. It does not try the credential, so a revoked one shows as signed in until a run fails.
+- **A run with nobody signed in** fails with `SignedOutError`. Any other `SignInError` is one that
+  signing in does not put right, such as Claude Code missing.
 - **`sign_in()`** waits for the person, and cancelling it gives up. Use it again to renew a sign-in
   that is about to end.
 - **Whose plan:** Anthropic allows a plan for your own use. A product for others
@@ -1264,6 +1306,7 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 | `ACPError` | an agent program reached over ACP refused a request, broke off, or could not be started |
 | `GitError` | a durable run's project could not be cloned, set up or kept |
 | `SignInError` | an outside agent, such as Claude Code, could not be signed in, or its program is missing |
+| `SignedOutError` | nobody is signed in to one. It is a `SignInError` |
 
 ## Testing
 

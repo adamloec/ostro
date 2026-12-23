@@ -1,5 +1,7 @@
 """Approvals: a tool call runs only as the mode allows, and the mode can change at any time."""
 
+import pytest
+
 from ostro import Agent, RunTool, Text, ToolCall, ToolResult, tool
 from ostro.plugins.tools import ApprovalMode, Approvals
 from ostro.testing import Scripted, answering, calling
@@ -90,3 +92,79 @@ async def test_the_mode_can_change_in_the_middle_of_a_run(kernel):
     refused = ToolResult(call_id="2", content=[Text(text=Approvals.refused)], is_error=True)
     assert run.added[2].parts == [ToolResult(call_id="1", content=[Text(text="Locked.")])]
     assert run.added[4].parts == [refused]
+
+
+@tool(acts_on="path", edits=True)
+async def write(path: str) -> str:
+    """Write a file."""
+    return f"Wrote {path}."
+
+
+@tool(acts_on="command")
+async def run(command: str) -> str:
+    """Run a command."""
+    return "Ran."
+
+
+@pytest.mark.parametrize(
+    ("path", "asked"),
+    [
+        ("src/a.py", False),
+        ("{root}/a.py", False),
+        ("../a.py", True),
+        ("away/a.py", True),
+        (".git/hooks/pre-commit", True),
+        ("", True),
+    ],
+)
+async def test_edit_mode_reviews_all_but_changes_to_files_in_its_folder(
+    kernel, tmp_path, path, asked,
+):
+    root = tmp_path / "shop"
+    root.mkdir()
+    (root / "away").symlink_to(tmp_path)
+    reviewed = []
+
+    async def note(event: RunTool) -> str | None:
+        reviewed.append(event.call.name)
+        return None
+
+    await kernel.load(Approvals(mode=ApprovalMode.EDIT, root=root, review=note))
+    path = path.replace("{root}", str(root))
+    writing = ToolCall(id="1", name="write", arguments=f'{{"path": "{path}"}}')
+    running = ToolCall(id="2", name="run", arguments='{"command": "ls"}')
+    replies = [calling(writing), calling(running), answering("Done.")]
+
+    await Agent(provider=Scripted(replies=replies), tools=[write, run]).run("Go.", kernel=kernel)
+
+    assert reviewed == ["write", "run"] if asked else ["run"]
+
+
+async def test_edit_mode_with_no_folder_reviews_every_change(kernel):
+    approvals = await kernel.load(Approvals(mode=ApprovalMode.EDIT))
+    writing = ToolCall(id="1", name="write", arguments='{"path": "a.py"}')
+    replies = [calling(writing), answering("I could not.")]
+
+    ran = await Agent(provider=Scripted(replies=replies), tools=[write]).run("Go.", kernel=kernel)
+
+    assert ran.added[2].parts[0].content[0].text == approvals.refused
+
+
+async def test_a_call_that_is_allowed_from_now_on_runs_again_and_no_other_does(kernel):
+    reviewed = []
+
+    async def always(event: RunTool) -> str | None:
+        reviewed.append(event.call.arguments)
+        approvals.allow(event)
+        return None
+
+    approvals = await kernel.load(Approvals(review=always))
+    listing, removing = '{"command": "ls"}', '{"command": "rm a.py"}'
+    given = [listing, listing, removing, "not json"]
+    calls = [ToolCall(id=str(at), name="run", arguments=said) for at, said in enumerate(given)]
+    replies = [*(calling(call) for call in calls), answering("Done.")]
+
+    await Agent(provider=Scripted(replies=replies), tools=[run]).run("Go.", kernel=kernel)
+
+    assert reviewed == [listing, removing, "not json"]
+    assert approvals.allowed == ["run(ls)", "run(rm a.py)", "run()"]

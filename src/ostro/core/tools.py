@@ -71,6 +71,10 @@ class Tool:
             place of its agent's ``result_chars``. None takes the agent's.
         runs_alone: Whether each of its calls waits for those before it in the reply to finish,
             and holds up those after it, as one that changes what others read must.
+        acts_on: The argument that says what a call acts on, such as a file's path or a command,
+            so ``Approvals`` can tell which calls are alike. None when no one argument does.
+        edits: Whether a call changes the file ``acts_on`` names and nothing else, so
+            ``Approvals`` can let it run in edit mode.
         takes_self: Whether ``function`` is a method still without its object, as on the class.
             Read from an object, as ``shop.order_status``, the tool holds that object.
 
@@ -87,6 +91,8 @@ class Tool:
     orchestrates: bool = False
     result_chars: int | None = None
     runs_alone: bool = False
+    acts_on: str | None = None
+    edits: bool = False
     takes_self: bool = False
 
     def __get__(self, instance: object | None, owner: type | None = None) -> Tool:
@@ -112,6 +118,8 @@ class Tool:
             parameters=schema,
             reads_only=self.reads_only,
             runs_alone=self.runs_alone,
+            acts_on=self.acts_on,
+            edits=self.edits,
         )
 
     @staticmethod
@@ -123,6 +131,8 @@ class Tool:
         orchestrates: bool = False,
         result_chars: int | None = None,
         runs_alone: bool = False,
+        acts_on: str | None = None,
+        edits: bool = False,
     ) -> Tool:
         """Return the tool of ``function``, made the first time it is asked for, as ``tool`` says.
 
@@ -158,8 +168,18 @@ class Tool:
             orchestrates,
             result_chars,
             runs_alone,
+            acts_on,
+            edits,
             "self" in signature,
         )
+
+    def target(self, call: ToolCall) -> str:
+        """Return what ``call`` acts on: its ``acts_on`` argument, or nothing when it gives none."""
+        try:
+            given = json.loads(call.arguments or "{}")
+        except ValueError:
+            return ""
+        return str(given.get(self.acts_on, "")) if isinstance(given, dict) else ""
 
     def arguments(self, raw: str) -> dict[str, Any]:
         """Return a call's JSON arguments as keywords for the function.
@@ -213,6 +233,8 @@ def tool(
     orchestrates: bool = False,
     result_chars: int | None = None,
     runs_alone: bool = False,
+    acts_on: str | None = None,
+    edits: bool = False,
 ) -> Tool: ...
 
 
@@ -224,6 +246,8 @@ def tool(
     orchestrates: bool = False,
     result_chars: int | None = None,
     runs_alone: bool = False,
+    acts_on: str | None = None,
+    edits: bool = False,
 ) -> Callable[[ToolFunction | BlockingFunction], Tool]: ...
 
 
@@ -236,6 +260,8 @@ def tool(
     orchestrates: bool = False,
     result_chars: int | None = None,
     runs_alone: bool = False,
+    acts_on: str | None = None,
+    edits: bool = False,
 ) -> Tool | Callable[[ToolFunction | BlockingFunction], Tool]:
     """Make a tool of a function, used as ``@tool`` or ``@tool(timeout_seconds=30)``.
 
@@ -268,6 +294,10 @@ def tool(
         runs_alone: Whether each call waits for those before it in the reply to finish, and holds
             up those after it, such as for a tool that changes what others read. The calls of a
             reply run together otherwise.
+        acts_on: The parameter that says what a call acts on, such as a file's path or a command.
+            ``Approvals`` remembers a call it is to allow from then on by it.
+        edits: Whether a call changes the file ``acts_on`` names and nothing else. ``Approvals``
+            runs such a call in edit mode.
     """
     if function is None:
         return lambda decorated: tool(
@@ -277,9 +307,18 @@ def tool(
             orchestrates=orchestrates,
             result_chars=result_chars,
             runs_alone=runs_alone,
+            acts_on=acts_on,
+            edits=edits,
         )
     return Tool.of(
-        function, timeout_seconds, reads_only, orchestrates, result_chars, runs_alone,
+        function,
+        timeout_seconds,
+        reads_only,
+        orchestrates,
+        result_chars,
+        runs_alone,
+        acts_on,
+        edits,
     )
 
 

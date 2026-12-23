@@ -11,7 +11,6 @@ import asyncio
 import json
 import uuid
 from collections.abc import Callable, Sequence
-from contextlib import AsyncExitStack, aclosing
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -20,12 +19,9 @@ from acp import schema
 
 from ostro.core.agent import Agent
 from ostro.core.events import RunTool
-from ostro.core.kernel import BasePlugin, Kernel
+from ostro.core.kernel import BasePlugin
 from ostro.core.messages import (
     File,
-    Message,
-    Part,
-    Role,
     StopReason,
     Text,
     Thinking,
@@ -34,12 +30,13 @@ from ostro.core.messages import (
     Usage,
 )
 from ostro.core.run import Run
+from ostro.core.session import Entry, Session
 from ostro.lib.exceptions import OstroException, SignInError
 from ostro.protocols.acp.toolset import Toolset
 
 
-class ACPSession:
-    """One conversation another program has with an agent, in a kernel of its own.
+class ACPSession(Session):
+    """One conversation another program has with an agent, which shows it to its user.
 
     Attributes:
         choices: What a user is offered when asked about a tool call.
@@ -64,74 +61,36 @@ class ACPSession:
             agent: The agent it is with.
             client: The program, as its connection reaches it.
         """
-        self.name, self.agent, self.client = name, agent, client
-        self.kernel = Kernel()
-        self.running = AsyncExitStack()
-        self.history: list[Message] = []
-        self.run: Run[Any] | None = None
-        self.turn: asyncio.Task[str] | None = None
+        super().__init__(name, agent)
+        self.client = client
         self.allowed: set[str] = set()
 
-    async def open(self, plugins: Sequence[BasePlugin]) -> None:
-        """Open the kernel with ``plugins`` in it."""
-        await self.running.enter_async_context(self.kernel)
-        try:
-            self.kernel.root.provide(ACPSession, self)
-            for plugin in plugins:
-                await self.kernel.load(plugin)
-        except BaseException:
-            await self.running.aclose()
-            raise
-
-    async def close(self) -> None:
-        """Stop what the session is doing, and close its kernel."""
-        self.stop()
-        if self.turn is not None:
-            await asyncio.wait([self.turn])
-        await self.running.aclose()
-
-    def stop(self) -> None:
-        """Stop the run that goes, if one does. Its prompt is then answered ``cancelled``."""
-        if self.run is not None:
-            self.run.stop()
-
     async def prompt(self, said: list[Text | File]) -> str:
-        """Run the agent on what the user said, and return why it stopped.
+        """Give the agent what the user said, and return why it stopped.
 
         Said while a run goes, it joins that run, and is answered when the run is.
-        """
-        while self.turn is not None and not self.turn.done():
-            if self.run is not None and self.run.send(said):
-                return await asyncio.shield(self.turn)
-            await asyncio.wait([self.turn])
-        session = self.name if self.agent.store is not None else None
-        self.run = self.agent.stream(
-            said, history=self.history, session=session, kernel=self.kernel,
-        )
-        self.turn = asyncio.create_task(self.work(self.run))
-        try:
-            return await asyncio.shield(self.turn)
-        except asyncio.CancelledError:
-            self.stop()
-            raise
-
-    async def work(self, run: Run[Any]) -> str:
-        """Show the program what ``run`` does as it goes, and return why it stopped.
 
         Raises:
             RequestError: The run failed.
         """
+        run = await self.send(said)
+        assert self.turn is not None
         try:
-            async with aclosing(run.parts):  # type: ignore[type-var]
-                async for part in run:
-                    await self.show(part)
+            await asyncio.shield(self.turn)
+        except asyncio.CancelledError:
+            self.stop()
+            raise
         except OstroException as error:
             signing_in = isinstance(error, SignInError)
             kind = acp.RequestError.auth_required if signing_in else acp.RequestError.internal_error
             raise acp.RequestError(kind().code, str(error)) from error
-        finally:
-            if run.session is None:
-                self.history = run.messages
+        if run.stopped:
+            return "cancelled"
+        return self.stops.get(run.added[-1].stop, "end_turn")
+
+    async def work(self, run: Run[Any]) -> None:
+        """Take ``run`` to its end, then tell the program how full the context is."""
+        await super().work(run)
         window = self.agent.provider.context_window
         if window is not None:
             cost = sum((message.spent for message in run.messages), Usage()).cost_usd
@@ -140,30 +99,25 @@ class ACPSession:
                 size=window,
                 cost=None if cost is None else schema.Cost(amount=cost, currency="USD"),
             ))
-        if run.stopped:
-            return "cancelled"
-        return self.stops.get(run.added[-1].stop, "end_turn")
 
-    async def replay(self, messages: Sequence[Message]) -> None:
-        """Show the program a conversation from before, but for what Ostro itself put in it."""
-        for message in messages:
-            if not message.summary and not message.automatic:
-                for part in message.parts:
-                    await self.show(part, user=message.role is Role.USER)
+    async def show(self, entry: Entry) -> None:
+        """Show ``entry``, but for what the user says, which the program has."""
+        if not entry.user:
+            await super().show(entry)
 
-    async def show(self, part: Part, *, user: bool = False) -> None:
-        """Show the program one part of the conversation: the user's own, or what a run yields."""
+    async def tell(self, entry: Entry) -> None:
+        """Send the program one entry of the conversation."""
         update: Any = None
-        match part:
-            case Text() | File() if user:
+        match entry.part:
+            case Text() | File() as part if entry.user:
                 update = schema.UserMessageChunk(content=Toolset.block(part))
-            case Text(text=str(text)) if text:
+            case Text(text=str(text)) as part if text:
                 update = schema.AgentMessageChunk(content=Toolset.block(part))
             case Thinking(text=str(text)) if text:
                 update = schema.AgentThoughtChunk(content=Toolset.block(Text(text=text)))
-            case ToolCall():
+            case ToolCall() as part:
                 update = schema.ToolCallStart(**self.described(part), status="in_progress")
-            case ToolResult():
+            case ToolResult() as part:
                 update = schema.ToolCallProgress(
                     tool_call_id=part.call_id,
                     status="failed" if part.is_error else "completed",
@@ -299,24 +253,25 @@ class ACPServer:
 
     async def saved(
         self, name: str, cwd: str, servers: Sequence[Any] | None,
-    ) -> tuple[ACPSession, list[Message]]:
-        """Open a session from before, and return it with its conversation.
+    ) -> ACPSession:
+        """Open a session from before, and return it.
 
         Raises:
             RequestError: The agent's store has none by that name.
         """
-        store = self.agent(Path(cwd)).store
-        messages = await store.load(name) if store is not None else []
-        if not messages:
+        session = await self.open(name, cwd, servers)
+        if not session.transcript:
+            await self.close_session(name)
             raise acp.RequestError.resource_not_found(name)
-        return await self.open(name, cwd, servers), messages
+        return session
 
     async def load_session(
         self, cwd: str, session_id: str, mcp_servers: Sequence[Any] | None = None, **_: Any,
     ) -> schema.LoadSessionResponse:
         """Go on with a session from before, and show the program its conversation."""
-        session, messages = await self.saved(session_id, cwd, mcp_servers)
-        await session.replay(messages)
+        session = await self.saved(session_id, cwd, mcp_servers)
+        for entry in session.transcript:
+            await session.tell(entry)
         return schema.LoadSessionResponse()
 
     async def resume_session(

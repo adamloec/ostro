@@ -41,6 +41,10 @@ class FileStore(BaseStore):
         lines = [message.model_dump_json() for message in messages]
         await asyncio.to_thread(self.write, session, lines, at)
 
+    async def delete(self, session: str) -> None:
+        """Delete the session's file."""
+        await asyncio.to_thread(self.path(session).unlink, missing_ok=True)
+
     @staticmethod
     def read(path: Path) -> list[str]:
         """Return the lines of ``path``, split at newlines alone: none when there is no file."""

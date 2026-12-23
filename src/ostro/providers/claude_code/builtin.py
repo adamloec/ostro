@@ -22,6 +22,7 @@ class BuiltIn(Tool):
             folder. The rest of them only keep its notes, or start a subagent, whose own calls
             go through the run. The web tools are not among them: what they ask for leaves the
             machine.
+        editing: Those that change a file and nothing else, each with the argument that names it.
         together: Those that change nothing here, and so can run at the same time as others.
     """
 
@@ -31,11 +32,17 @@ class BuiltIn(Tool):
             "TodoWrite",
         },
     )
+    editing: ClassVar[dict[str, str]] = {
+        "Edit": "file_path",
+        "MultiEdit": "file_path",
+        "NotebookEdit": "notebook_path",
+        "Write": "file_path",
+    }
     together: ClassVar[frozenset[str]] = reading | {"WebFetch", "WebSearch"}
 
     @classmethod
     def named(cls, name: str, function: Callable[[ToolCall], Awaitable[ToolResult]]) -> Self:
-        """Return the tool ``name``, marked as changing things unless it is known not to."""
+        """Return the tool ``name``, marked as changing anything unless less is known of it."""
         return cls(
             name,
             "One of Claude Code's own tools.",
@@ -43,6 +50,8 @@ class BuiltIn(Tool):
             function,  # type: ignore[arg-type]
             reads_only=name in cls.reading,
             runs_alone=name not in cls.together,
+            acts_on="command" if name == "Bash" else cls.editing.get(name),
+            edits=name in cls.editing,
             result_chars=sys.maxsize,
         )
 
