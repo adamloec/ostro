@@ -43,6 +43,7 @@ print(asyncio.run(agent.run("Do I need a jacket in Paris?")).text)
 - [Skills](#skills)
 - [Plugins](#plugins)
 - [Coding harness](#coding-harness)
+- [Claude Code](#claude-code)
 - [Tracing](#tracing)
 - [Durable runs](#durable-runs)
 - [Messages](#messages)
@@ -652,6 +653,36 @@ approvals = await kernel.load(Approvals(review=ask))
 approvals.mode = ApprovalMode.READ
 ```
 
+## Claude Code
+
+Ostro is getting agents that run on their own programs, with Claude Code first. So far it has the
+account Claude Code runs on: a Claude plan, or an API key.
+
+```python
+from ostro.agents import ClaudeAccount
+
+account = ClaudeAccount()                  # the Claude plan signed in to on this machine
+account = ClaudeAccount(api_key=...)       # or each request billed to a key
+
+if not (await account.status()).signed_in:
+    await account.sign_in()                # opens Anthropic's own sign-in
+```
+
+It needs [Claude Code](https://code.claude.com/docs/en/setup) installed.
+
+- **Ostro never sees a token.** Claude Code signs the person in and keeps the sign-in. For a machine
+  with no browser, make a year-long token with `claude setup-token` and set it as
+  `CLAUDE_CODE_OAUTH_TOKEN`: Claude Code reads it there.
+- **Only the account you chose is billed.** Claude Code prefers an `ANTHROPIC_API_KEY` in the
+  environment to a plan, so one meant for something else would be billed. Ostro blanks it, and
+  every other credential that comes before the account's.
+- **`status()`** gives `signed_in`, the `method` Claude Code would use, and `expires_at` when it is
+  known. It does not try the credential, so a revoked one shows as signed in until a run fails.
+- **`sign_in()`** waits for the person, and cancelling it gives up. Use it again to renew a sign-in
+  that is about to end.
+- **Whose plan:** Anthropic allows a plan for your own use. A product for others
+  [needs an API key](https://code.claude.com/docs/en/legal-and-compliance).
+
 ## Tracing
 
 With the `opentelemetry` extra, load `Tracing` into the kernel. Its spans and metrics follow
@@ -956,6 +987,7 @@ Every error Ostro raises derives from `OstroException` (in `ostro.lib.exceptions
 | `ConflictError` | another run wrote to the run's session |
 | `LimitError` | a run went past `token_budget` or `cost_budget_usd`, or its agent's ledger refused a request |
 | `MCPError` | an MCP server refused or failed |
+| `SignInError` | an outside agent, such as Claude Code, could not be signed in, or its program is missing |
 
 ## Testing
 
