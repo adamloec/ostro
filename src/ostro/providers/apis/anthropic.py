@@ -73,6 +73,7 @@ class Anthropic(BaseAPI):
             asked, by the API's own list of models.
     """
 
+    listing: ClassVar[str] = "/v1/models?limit=1000"
     capabilities: ClassVar[frozenset[Capability]] = frozenset(
         {
             Capability.STRUCTURED_OUTPUT,
@@ -159,6 +160,11 @@ class Anthropic(BaseAPI):
     base_url: str = Field(default="https://api.anthropic.com", description="The API's address.")
 
     @property
+    def keyed(self) -> dict[str, str]:
+        """The headers that carry the key, and the API's version."""
+        return {"x-api-key": self.api_key, "anthropic-version": self.version}
+
+    @property
     def compacts(self) -> bool:
         """Whether the model sums a conversation up when asked, as every one since 4.6 does."""
         return not self.model.startswith(self.uncompacted)
@@ -172,9 +178,7 @@ class Anthropic(BaseAPI):
             ProviderError: The API answered with an error status after any retries, or sent
                 an error event.
         """
-        headers = {
-            **prompt.headers, "x-api-key": self.api_key, "anthropic-version": self.version,
-        }
+        headers = {**prompt.headers, **self.keyed}
         body = self.body(prompt)
         first = [block["type"] for message in body["messages"][:1] for block in message["content"]]
         if prompt.summarize or "compaction" in first:

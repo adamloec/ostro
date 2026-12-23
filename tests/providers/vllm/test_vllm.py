@@ -14,7 +14,7 @@ import pytest
 
 from ostro import Agent, Message, Role, Text
 from ostro.lib.exceptions import ProviderError
-from ostro.providers import VLLM, OpenModel, Prompt, Settings, ToolSpec
+from ostro.providers import VLLM, ListedModel, OpenModel, Prompt, Settings, ToolSpec
 from ostro.providers.vllm.server import Memory, VLLMServer
 
 FILES = {"model.safetensors": 900, "config.json": 100, "model.bin": 5000}
@@ -262,6 +262,19 @@ async def test_a_download_broken_off_is_not_taken_as_whole_and_goes_on_when_aske
     assert not provider.downloaded
 
     assert (await Agent(provider=provider).run("Hi")).text == "Hello."
+
+
+async def test_it_lists_the_chat_models_that_are_here_whole(hub, tmp_path):
+    provider = VLLM(model="org/small")
+    assert await provider.list_models() == []
+
+    async with aclosing(provider.download()) as progress:
+        async for _ in progress:
+            pass
+    assert await provider.list_models() == []
+
+    (provider.hub().folder("org/small") / "chat_template.jinja").write_text("{{ messages }}")
+    assert await provider.list_models() == [ListedModel(id="org/small", name="small")]
 
 
 async def test_a_model_that_is_not_there_is_refused(hub):

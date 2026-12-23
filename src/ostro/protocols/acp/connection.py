@@ -163,6 +163,18 @@ class ACPConnection:
         asked = self.program.prompt(session_id=session, prompt=blocks)
         return (await self.answered("session/prompt", asked)).stop_reason
 
+    async def request(self, method: str, **params: Any) -> dict[str, Any]:
+        """Send a request that only this program takes, and return its answer.
+
+        Args:
+            method: The request's method, with no leading underscore.
+            **params: Its params.
+
+        Raises:
+            ACPError: The program refused it, or does not know it.
+        """
+        return await self.answered(method, self.program.ext_method(method, params))
+
     async def cancel(self, session: str) -> None:
         """Ask the program to stop what a prompt has it doing. That ``prompt`` then returns."""
         await self.answered("session/cancel", self.program.cancel(session_id=session))

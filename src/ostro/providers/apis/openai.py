@@ -134,7 +134,7 @@ class OpenAI(BaseAPI):
             ProviderError: The API answered with an error status after any retries, or the
                 reply failed or broke off.
         """
-        headers = {**prompt.headers, "authorization": f"Bearer {self.api_key}"}
+        headers = {**prompt.headers, **self.keyed}
         async with self.send("/responses", self.body(prompt), headers) as response:
             positions: dict[str, int] = {}
             async for _, data in server_events(response.aiter_text()):

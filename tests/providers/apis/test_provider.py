@@ -8,7 +8,7 @@ import pytest
 
 from ostro import Usage
 from ostro.lib.exceptions import ProviderError
-from ostro.providers import Anthropic, OpenAI, OpenAIChat, Price
+from ostro.providers import Anthropic, ListedModel, OpenAI, OpenAIChat, Price
 
 
 def answers(
@@ -189,3 +189,24 @@ async def test_providers_share_one_client_per_address_unless_given_their_own():
         assert first.client is second.client
         assert other.client is not first.client
         assert own.client is client
+
+
+@pytest.mark.parametrize(
+    ("kind", "path", "header", "row", "name"),
+    [
+        (Anthropic, "/v1/models", "x-api-key", {"display_name": "Claude Opus 5.5"},
+         "Claude Opus 5.5"),
+        (OpenAI, "/v1/models", "authorization", {}, "m"),
+        (OpenAIChat, "/v1/models", "authorization", {}, "m"),
+    ],
+)
+async def test_an_api_lists_its_models(sent, kind, path, header, row, name):
+    reply = httpx2.Response(200, json={"data": [{"id": "m", **row}]})
+    provider = kind(model="any", api_key="k", base_url=(
+        "https://api.test" if kind is Anthropic else "https://api.test/v1"
+    ))
+    transport = httpx2.MockTransport(answers(sent, reply))
+    provider.open(httpx2.AsyncClient(base_url=provider.base_url, transport=transport))
+
+    assert await provider.list_models() == [ListedModel(id="m", name=name)]
+    assert (sent[0].method, sent[0].url.path) == ("GET", path) and "k" in sent[0].headers[header]

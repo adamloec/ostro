@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import ClassVar
 
 import httpx2
-from huggingface_hub import constants, snapshot_download
+from huggingface_hub import CacheNotFound, constants, scan_cache_dir, snapshot_download
 from huggingface_hub.errors import (
     DryRunError,
     HFValidationError,
@@ -80,6 +80,16 @@ class HuggingFace:
         except (LocalEntryNotFoundError, HFValidationError):
             return None
         return Path(kept)
+
+    @classmethod
+    def kept(cls) -> dict[str, Path]:
+        """Return where each model that is on this machine whole is, by its name."""
+        try:
+            repos = scan_cache_dir(constants.HF_HUB_CACHE).repos
+        except CacheNotFound:
+            return {}
+        names = sorted(repo.repo_id for repo in repos if repo.repo_type == "model")
+        return {name: folder for name in names if (folder := cls.folder(name)) is not None}
 
     @classmethod
     async def download(cls, model: str) -> AsyncGenerator[Progress]:

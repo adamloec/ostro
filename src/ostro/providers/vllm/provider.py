@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -13,7 +14,7 @@ from pydantic import Field
 
 from ostro.core.messages import Chunk
 from ostro.core.prompt import Prompt
-from ostro.core.provider import Capability, ModelInfo, Price
+from ostro.core.provider import Capability, ListedModel, ModelInfo, Price
 from ostro.providers.apis import OpenAIChat
 from ostro.providers.vllm.models import OpenModel, Progress
 from ostro.providers.vllm.server import VLLMServer
@@ -157,6 +158,19 @@ class VLLM(OpenAIChat):
         """
         return await cls.hub().search(text, limit)
 
+    async def list_models(self) -> list[ListedModel]:
+        """Return the chat models that are on this machine whole. ``search`` finds others.
+
+        Raises:
+            ProviderError: The ``ostro[vllm]`` extra is missing.
+        """
+        kept = await asyncio.to_thread(self.hub().kept)
+        return [
+            ListedModel(id=id, name=id.rpartition("/")[2])
+            for id, folder in kept.items()
+            if self.template(folder)
+        ]
+
     @property
     def server(self) -> VLLMServer:
         """What runs the model, shared by every provider that loads it the same way."""
@@ -233,13 +247,18 @@ class VLLM(OpenAIChat):
 
     def parser(self, kind: str, folder: Path) -> str | None:
         """Return vLLM's parser for how the model writes ``kind``, or None when none is known."""
+        template = self.template(folder)
+        return next((name for mark, name in self.formats[kind].items() if mark in template), None)
+
+    @staticmethod
+    def template(folder: Path) -> str:
+        """Return how the model in ``folder`` is told a conversation, or nothing for no chat."""
         written, settings = folder / "chat_template.jinja", folder / "tokenizer_config.json"
         template = written.read_text() if written.exists() else ""
         if not template and settings.exists():
-            template = json.dumps(
-                json.loads(settings.read_text()).get("chat_template") or "", ensure_ascii=False,
-            )
-        return next((name for mark, name in self.formats[kind].items() if mark in template), None)
+            told = json.loads(settings.read_text()).get("chat_template")
+            template = json.dumps(told, ensure_ascii=False) if told else ""
+        return template
 
     def connect(self) -> httpx2.AsyncClient:
         """Return a new HTTP client for the model's socket."""

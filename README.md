@@ -443,6 +443,10 @@ each run opens no connection of its own. `provider.open(client)` gives one a cli
 Transient failures (408, 429, 5xx, 529 and network errors) are retried, honoring `retry-after`.
 A 429 that says the account's quota is spent is not.
 
+`await provider.list_models()` returns the models a provider can be asked for, each with its `id` and
+a `name` for people: those the API lists for your key, those Claude Code offers, or for `VLLM`, the
+chat models already on this machine.
+
 Each provider lists what its API does natively. A setting goes only to a provider that lists its
 capability; otherwise it is left out, and Ostro's own fallback does the work where one exists.
 Each provider is listed for its reference model:

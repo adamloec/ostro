@@ -851,6 +851,13 @@ async def test_it_gives_one_reply_outside_a_run_with_no_tools(anthropic, make):
     assert reply.text == "Hi." and not anthropic.requests[0].get("tools")
 
 
+async def test_it_lists_its_models_by_full_id_and_asks_none_of_them(anthropic, make):
+    listed = {model.name: model.id for model in await make().provider.list_models()}
+
+    assert listed["Opus 5.5"] == "claude-opus-5-5"
+    assert "default" not in listed.values() and not anthropic.requests
+
+
 async def test_what_is_missing_or_not_signed_in_says_what_to_do(anthropic, make, program):
     with pytest.raises(SignInError, match="Install it from"):
         await make(account=ClaudeCodeAccount(command="claude-is-not-here")).run("Hi")

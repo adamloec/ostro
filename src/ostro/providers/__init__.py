@@ -8,7 +8,7 @@ runs open models on this machine.
 from ostro.core.account import BaseAccount, SignIn
 from ostro.core.program import BaseProgram
 from ostro.core.prompt import Effort, Prompt, Settings, ToolSpec
-from ostro.core.provider import BaseProvider, Capability, ModelInfo, Price
+from ostro.core.provider import BaseProvider, Capability, ListedModel, ModelInfo, Price
 from ostro.providers.apis import (
     Anthropic,
     AnthropicModel,
@@ -34,6 +34,7 @@ __all__ = [
     "ClaudeCodeAccount",
     "Effort",
     "Embeddings",
+    "ListedModel",
     "ModelInfo",
     "OpenAI",
     "OpenAIChat",

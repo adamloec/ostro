@@ -11,7 +11,7 @@ import httpx2
 from pydantic import BaseModel, Field, PrivateAttr
 
 from ostro.core.messages import Usage
-from ostro.core.provider import BaseProvider, Capability
+from ostro.core.provider import BaseProvider, Capability, ListedModel
 from ostro.lib.exceptions import ProviderError
 
 
@@ -36,12 +36,14 @@ class BaseAPI(BaseProvider):
             failing server.
         exhausted: Error codes that, in the body of a ``retryable`` status, mean another try
             cannot help, such as a quota that is spent.
+        listing: Where it lists its models.
         clients: The shared HTTP clients, by event loop, then by address and timeout. A loop's
             go when the loop does.
     """
 
     retryable: ClassVar[frozenset[int]] = frozenset({408, 429, 500, 502, 503, 504, 529})
     exhausted: ClassVar[frozenset[str]] = frozenset()
+    listing: ClassVar[str] = "/models"
     clients: ClassVar[
         WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, float], httpx2.AsyncClient]]
     ] = WeakKeyDictionary()
@@ -70,6 +72,11 @@ class BaseAPI(BaseProvider):
         return self.base_url
 
     @property
+    def keyed(self) -> dict[str, str]:
+        """The headers that carry the key, when there is one."""
+        return {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+
+    @property
     def client(self) -> httpx2.AsyncClient:
         """The HTTP client it sends with: the one ``open`` gave it, or the shared one."""
         if self._client is not None:
@@ -90,9 +97,9 @@ class BaseAPI(BaseProvider):
 
     @asynccontextmanager
     async def send(
-        self, path: str, body: dict[str, Any], headers: dict[str, str],
+        self, path: str, body: dict[str, Any] | None, headers: dict[str, str],
     ) -> AsyncGenerator[httpx2.Response]:
-        """POST ``body`` to ``path``, and hold the streamed reply open while the caller reads it.
+        """POST ``body`` to ``path``, or GET it with None, and hold the reply open to read.
 
         A request that could not reach the API, or that the API answered with a ``retryable``
         status, is tried again up to ``retries`` times. A reply that has started streaming is not.
@@ -101,7 +108,9 @@ class BaseAPI(BaseProvider):
             ProviderError: The API answered with another error status, or with an ``exhausted``
                 code, which is not ``retryable``; or every try failed.
         """
-        request = self.client.build_request("POST", path, json=body, headers=headers)
+        request = self.client.build_request(
+            "GET" if body is None else "POST", path, json=body, headers=headers,
+        )
         for attempt in range(self.retries + 1):
             wait = self.retry_seconds * 2**attempt
             try:
@@ -134,6 +143,20 @@ class BaseAPI(BaseProvider):
                 raise failure
             await asyncio.sleep(wait)
 
+    async def list_models(self) -> list[ListedModel]:
+        """Return the models the API lists for the key, in the API's order.
+
+        An API may list models of other kinds too, such as those that embed text.
+
+        Raises:
+            ProviderError: The API could not be reached, or refused.
+        """
+        async with self.send(self.listing, None, self.keyed) as response:
+            listed = json.loads(await response.aread())["data"]
+        return [
+            ListedModel(id=row["id"], name=row.get("display_name") or row["id"]) for row in listed
+        ]
+
     async def embed(self, texts: Sequence[str], *, dimensions: int | None = None) -> Embeddings:
         """Return a vector for each of ``texts``, in order, from the provider's embedding model.
 
@@ -159,8 +182,7 @@ class BaseAPI(BaseProvider):
         }
         if dimensions is not None:
             body["dimensions"] = dimensions
-        headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        async with self.send("/embeddings", body, headers) as response:
+        async with self.send("/embeddings", body, self.keyed) as response:
             reply = json.loads(await response.aread())
         rows = sorted(reply["data"], key=lambda row: row["index"])
         used = reply.get("usage")

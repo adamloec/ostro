@@ -92,8 +92,7 @@ class OpenAIChat(BaseAPI):
             ProviderError: The API answered with an error status after any retries, or sent an
                 error in the stream.
         """
-        keyed = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        headers = {**prompt.headers, **keyed}
+        headers = {**prompt.headers, **self.keyed}
         body = self.body(prompt)
         async with self.send("/chat/completions", body, headers) as response:
             positions: dict[object, int] = {}

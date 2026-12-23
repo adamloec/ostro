@@ -43,7 +43,7 @@ from ostro.core.messages import (
 )
 from ostro.core.program import BaseProgram
 from ostro.core.prompt import Prompt, ToolSpec
-from ostro.core.provider import ModelInfo
+from ostro.core.provider import ListedModel, ModelInfo
 from ostro.lib.exceptions import ACPError, OstroException, ProviderError, SignedOutError
 from ostro.protocols.acp import ACPConnection, Toolset
 from ostro.providers.apis import Anthropic
@@ -312,34 +312,20 @@ class ClaudeCodeProgram(BaseProgram):
             ProviderError: It could not start.
             SignInError: It or its adapter is missing, or nobody is signed in.
         """
-        account, provider = self.provider.account, self.provider
-        found, adapter = shutil.which(account.command), shutil.which(provider.adapter)
-        if found is None:
-            raise account.failure(f"Claude Code was not found. {account.installing}")
-        if adapter is None:
-            raise account.failure(
-                f"Claude Code's adapter, {provider.adapter}, was not found. {provider.adapting}",
-            )
         limit = {} if prompt.max_tokens is None else {
             "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(prompt.max_tokens),
         }
         own = prompt.tools if prompt.use_tools else []
         hook = ToolSpec(name="hook", description="Ostro's part in a tool call.")
-        connection = ACPConnection(
-            [adapter],
-            root=provider.root,
-            env={**self.quiet, **limit, **account.env, "CLAUDE_CODE_EXECUTABLE": found},
-            hear=self.hear,
-            notice=self.notice,
-            toolsets=[
-                Toolset(self.server, lambda: own, self.answer),
-                Toolset(self.hooks, lambda: [hook], self.hook),
-            ],
+        connection = self.reach(
+            limit,
+            Toolset(self.server, lambda: own, self.answer),
+            Toolset(self.hooks, lambda: [hook], self.hook),
         )
         talk = [message for message in prompt.messages if message.role is not Role.SYSTEM]
         since = self.replied(talk)
         saved = talk[since - 1].parts[-1:] if since else []
-        mark = saved[0].provider_data.get(provider.name, {}) if saved else {}
+        mark = saved[0].provider_data.get(self.provider.name, {}) if saved else {}
         options = self.options(prompt, own)
         try:
             self.connection = await connection.__aenter__()
@@ -359,6 +345,47 @@ class ClaudeCodeProgram(BaseProgram):
         except ACPError as error:
             raise self.broken(error) from error
         return self.told(talk[since:] if mark else talk)
+
+    def reach(self, env: dict[str, str], *toolsets: Toolset) -> ACPConnection:
+        """Return a connection to Claude Code on its account, not started yet.
+
+        Args:
+            env: Variables it is run with, beside those this program always sets.
+            *toolsets: The tools it is given.
+
+        Raises:
+            SignInError: It or its adapter is missing.
+        """
+        account, provider = self.provider.account, self.provider
+        found, adapter = shutil.which(account.command), shutil.which(provider.adapter)
+        if found is None:
+            raise account.failure(f"Claude Code was not found. {account.installing}")
+        if adapter is None:
+            raise account.failure(
+                f"Claude Code's adapter, {provider.adapter}, was not found. {provider.adapting}",
+            )
+        return ACPConnection(
+            [adapter],
+            root=provider.root,
+            env={**self.quiet, **env, **account.env, "CLAUDE_CODE_EXECUTABLE": found},
+            hear=self.hear,
+            notice=self.notice,
+            toolsets=toolsets,
+        )
+
+    async def models(self) -> list[ListedModel]:
+        """Return the models Claude Code offers, without starting a conversation.
+
+        Raises:
+            SignInError: It or its adapter is missing.
+            ProviderError: It did not say.
+        """
+        try:
+            async with self.reach({}) as connection:
+                answer = await connection.request("providers/models")
+        except ACPError as error:
+            raise self.broken(error) from error
+        return [ListedModel(id=row["id"], name=row["name"]) for row in answer["knownModels"]]
 
     def meta(self, options: dict[str, Any]) -> dict[str, Any]:
         """Return what a session is opened with that only Claude Code's adapter understands."""

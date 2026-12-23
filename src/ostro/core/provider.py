@@ -89,6 +89,13 @@ class ModelInfo(BaseModel):
     )
 
 
+class ListedModel(BaseModel):
+    """A model a provider can be asked for."""
+
+    id: str = Field(description="What the provider takes as its ``model``.")
+    name: str = Field(description="What the model is called, for people.")
+
+
 class BaseProvider(BaseModel, ABC):
     """Base for what powers an agent: a model behind an API, or a program with a loop of its own.
 
@@ -169,6 +176,17 @@ class BaseProvider(BaseModel, ABC):
                 its reply. The call's final result comes to ``settle``.
         """
         return None
+
+    async def list_models(self) -> list[ListedModel]:
+        """Return the models it can be asked for: here, those that ``models`` lists.
+
+        A provider that can ask for them overrides this. Which one its own ``model`` is makes no
+        difference.
+
+        Raises:
+            ProviderError: The provider could not be asked.
+        """
+        return [ListedModel(id=id, name=id) for id in self.models]
 
     @abstractmethod
     def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:

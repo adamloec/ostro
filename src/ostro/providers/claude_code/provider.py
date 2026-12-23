@@ -17,13 +17,13 @@ from pydantic import Field, model_validator
 
 from ostro.core.messages import Chunk, ToolCall, ToolResult
 from ostro.core.prompt import Prompt
-from ostro.core.provider import Capability, Price
+from ostro.core.provider import Capability, ListedModel, Price
 from ostro.lib.exceptions import ProviderError
 from ostro.providers.apis import Anthropic
 from ostro.providers.claude_code.account import ClaudeCodeAccount
 
 if TYPE_CHECKING:
-    from ostro.core.program import BaseProgram
+    from ostro.providers.claude_code.program import ClaudeCodeProgram
 
 
 class ClaudeCode(Anthropic):
@@ -102,7 +102,7 @@ class ClaudeCode(Anthropic):
         """None: Claude Code sums its conversation up by itself."""
         return None
 
-    def program(self, perform: Callable[[ToolCall], Awaitable[object]]) -> BaseProgram:
+    def program(self, perform: Callable[[ToolCall], Awaitable[object]]) -> ClaudeCodeProgram:
         """Return a Claude Code for one run, which starts with the first reply.
 
         Raises:
@@ -116,11 +116,7 @@ class ClaudeCode(Anthropic):
 
     async def stream(self, prompt: Prompt) -> AsyncGenerator[Chunk]:
         """Yield one reply outside a run, from a Claude Code of its own that has no tools."""
-
-        async def refuse(call: ToolCall) -> ToolResult:
-            raise ProviderError("Claude Code calls tools only in a run", retryable=False)
-
-        program = self.program(refuse)
+        program = self.program(self.refuse)
         try:
             alone = prompt.model_copy(update={"use_tools": False})
             async with aclosing(program.stream(alone)) as chunks:
@@ -128,3 +124,21 @@ class ClaudeCode(Anthropic):
                     yield chunk
         finally:
             await program.close()
+
+    async def list_models(self) -> list[ListedModel]:
+        """Return the models Claude Code offers, by their full ids. No model is asked anything.
+
+        Raises:
+            SignInError: Claude Code or its adapter is missing.
+            ProviderError: Claude Code did not say.
+        """
+        return await self.program(self.refuse).models()
+
+    @staticmethod
+    async def refuse(call: ToolCall) -> ToolResult:
+        """Refuse a tool call that is made outside a run.
+
+        Raises:
+            ProviderError: Always.
+        """
+        raise ProviderError("Claude Code calls tools only in a run", retryable=False)
