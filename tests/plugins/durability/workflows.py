@@ -96,6 +96,12 @@ class StoppableForecast:
         if self.going is not None:
             self.going.stop()
 
+    @workflow.signal
+    def send(self, text: str) -> None:
+        """Send the run a message."""
+        if self.going is not None:
+            self.going.send(text)
+
     @workflow.run
     async def run(self, prompt: str) -> list[str]:
         """Return the text of each message the run added."""

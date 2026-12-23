@@ -239,8 +239,9 @@ class Message(BaseModel):
     )
     starts_run: bool = Field(
         default=False,
-        description="This message is the prompt a run started from. A run resumed with no "
-        "prompt counts its turns and spending from the latest one.",
+        description="This message is the prompt a run started from, or was sent to one too late "
+        "for it to answer. A run resumed with no prompt counts its turns and spending from the "
+        "latest one.",
     )
 
     @property

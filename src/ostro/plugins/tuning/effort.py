@@ -15,8 +15,9 @@ class AdaptiveEffort(BasePlugin):
     """Picks each request's effort when the agent's settings name none.
 
     A run's first reply plans the work and gets ``start``; one that only goes on from tool
-    results that all succeeded gets ``routine``; one after a failure, or any other message the
-    run sent, gets ``recovery``. A request that already names an effort keeps it.
+    results that all succeeded gets ``routine``; one after a failure, or any other message, such
+    as one sent to the run as it goes, gets ``recovery``. A request that already names an effort
+    keeps it.
     """
 
     start: Effort = Field(

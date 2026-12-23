@@ -68,6 +68,8 @@ class Run[T]:
         output: The final answer as the agent's output type, set when the run is done. A run
             stopped before its answer has none.
         stopped: Whether ``stop`` was called.
+        sent: What ``send`` gave the run that has not joined the conversation yet.
+        over: Whether the run takes no more messages: it has its answer, was stopped, or failed.
         scopes: What the run is waiting for now, for ``stop`` to end.
         unfinished: What the model reads as the result of a tool call the run was stopped in.
 
@@ -96,6 +98,8 @@ class Run[T]:
     parts: AsyncIterator[Part] = field(init=False, repr=False)
     output: T = field(init=False)
     stopped: bool = False
+    sent: list[Message] = field(default_factory=list, repr=False)
+    over: bool = False
     scopes: set[asyncio.Timeout] = field(default_factory=set, repr=False)
 
     def __post_init__(self) -> None:
@@ -118,9 +122,37 @@ class Run[T]:
         iteration then ends with no ``output``, and the conversation can go on in a later run.
         Call it from the event loop the run goes in: in a durable run, from its workflow.
         """
-        self.stopped = True
+        self.stopped = self.over = True
         for scope in self.scopes:
             scope.reschedule(asyncio.get_running_loop().time())
+
+    def send(self, content: Content) -> bool:
+        """Send the run a message as it goes, and return whether it took it.
+
+        The message joins the conversation once the reply being written and its tool calls are
+        done, and the model reads it with the next reply. A run that has just answered goes on to
+        answer the message too, and its ``output`` is its last answer. The message brings no turns
+        or budget of its own: one sent as the run writes the last reply ``max_turns`` allows, or
+        is stopped before reading it, ends the conversation unanswered, for the next run to
+        answer. Call it from the event loop the run goes in: in a durable run, from its workflow.
+
+        Returns:
+            False when the run is over, and the message is for a new run.
+        """
+        if self.over:
+            return False
+        self.sent.append(Message(role=Role.USER, parts=[*Message.parted(content)]))
+        return True
+
+    async def receive(self) -> None:
+        """Add what was sent to the run to the conversation, each a message of its own.
+
+        A run that is over answers none of it, so there each is marked as a prompt to start from.
+        """
+        while self.sent:
+            message = self.sent.pop(0)
+            message.starts_run = self.over
+            await self.add(message)
 
     async def unless_stopped[R](self, work: Awaitable[R], instead: R) -> R:
         """Return what ``work`` returns, or once the run is stopped, cancel it for ``instead``."""
@@ -158,8 +190,8 @@ class Run[T]:
         """Set the run up in the kernel scope ``ctx``, for as long as it goes.
 
         It finds the kernel's durability and starts the run through ``StartRun``. Once the run is
-        over, however it ends, what its session's store lacks is kept, its servers are closed,
-        and ``RunEnded`` is emitted.
+        over, however it ends, what was sent to it joins the conversation, what its session's
+        store lacks is kept, its servers are closed, and ``RunEnded`` is emitted.
         """
         self.context = ctx
         try:
@@ -173,11 +205,14 @@ class Run[T]:
                 try:
                     yield self
                 finally:
-                    await self.keep()
+                    while self.sent or self.unkept:
+                        await self.receive()
+                        await self.keep()
         except BaseException as error:
             failure = error
             raise
         finally:
+            self.over = True
             await ctx.emit(RunEnded(self, failure))
 
     async def reply(self, prompt: Prompt, *, joins: bool = True) -> AsyncGenerator[Chunk]:
@@ -287,8 +322,10 @@ class Run[T]:
 
     @property
     def text(self) -> str:
-        """The text of the last message: the model's answer, once the run is done."""
-        return self.added[-1].text
+        """The text of the latest reply: the model's answer, once the run is done."""
+        replies = (message for message in reversed(self.added) if message.role is Role.ASSISTANT)
+        reply = next(replies, None)
+        return reply.text if reply else ""
 
     @property
     def usage(self) -> Usage:
@@ -463,8 +500,9 @@ class Agent[T = str](BaseModel):
     ``store`` and each run the same ``session``. Each run happens in its own scope of a kernel.
     Given none, a run makes a private kernel, so an agent needs nothing but its provider. Given a
     host's kernel, it also reaches the tools and wrappers the plugins offer. For a different
-    loop, subclass it and override ``loop``, which builds on ``Run.opened``, ``Run.reply``,
-    ``Run.execute`` and the agent's ``prompt``, ``compact``, ``limit`` and ``answer``.
+    loop, subclass it and override ``loop``, which builds on ``Run.opened``, ``Run.receive``,
+    ``Run.reply``, ``Run.execute`` and the agent's ``prompt``, ``compact``, ``limit`` and
+    ``answer``.
     """
 
     summarizing: ClassVar[str] = (
@@ -834,12 +872,13 @@ class Agent[T = str](BaseModel):
 
         A run with no prompt goes on from its history, with the turns it has used since its
         prompt counted. Each turn, the conversation is compacted first when it has grown too
-        long, and the model is asked for a reply, which streams as text and thinking parts
-        holding just what each chunk added. A compaction the provider wrote is yielded once the
-        reply is whole. A run past its budget stops. A reply's tool calls are yielded, then run,
-        and their results yielded in the order of the calls. A reply without calls is the
-        answer, validated as ``output``; one that does not fit goes back with the error. Before
-        the last reply ``max_turns`` allows, the model is told to answer.
+        long, what was sent to the run joins it, and the model is asked for a reply, which
+        streams as text and thinking parts holding just what each chunk added. A compaction the
+        provider wrote is yielded once the reply is whole. A run past its budget stops. A reply's
+        tool calls are yielded, then run, and their results yielded in the order of the calls. A
+        reply without calls is the answer, validated as ``output``; one that does not fit goes
+        back with the error. When something was sent to the run meanwhile, it goes on to another.
+        Before the last reply ``max_turns`` allows, the model is told to answer.
 
         Args:
             run: The run to drive. Its prompt, each reply and each message of tool results are
@@ -862,6 +901,7 @@ class Agent[T = str](BaseModel):
             for turn in range(run.turns, self.max_turns):
                 last = turn == self.max_turns - 1
                 await self.compact(run)
+                await run.receive()
                 reply = Message(role=Role.ASSISTANT)
                 async for chunk in run.reply(self.prompt(run, last=last)):
                     reply.absorb(chunk)
@@ -887,11 +927,14 @@ class Agent[T = str](BaseModel):
                         yield result
                     continue
                 try:
-                    run.output = self.answer(run.text)
-                    return
+                    answer = self.answer(run.text)
                 except ValueError as error:
                     retry = Text(text=f"The answer does not fit the output schema. {error}")
                     await run.add(Message(role=Role.USER, parts=[retry]))
+                    continue
+                if last or not run.sent:
+                    run.output, run.over = answer, True
+                    return
             if self.output is not str:
                 name = (
                     self.output.get("title", "the schema")
@@ -902,4 +945,4 @@ class Agent[T = str](BaseModel):
                     f"No answer fit {name} within {self.max_turns} turns",
                     context={"output": name, "turns": self.max_turns},
                 )
-            run.output = self.answer(run.text)
+            run.output, run.over = self.answer(run.text), True

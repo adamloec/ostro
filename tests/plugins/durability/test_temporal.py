@@ -688,6 +688,38 @@ async def test_a_stopped_run_ends_its_reply_step_and_keeps_the_text_it_had():
     assert reply.text == "Paris is" and reply.stop is StopReason.STOPPED
 
 
+async def test_a_message_signalled_to_a_durable_run_is_read_with_its_next_reply():
+    began, signalled = asyncio.Event(), asyncio.Event()
+
+    @tool
+    async def city_id(name: str) -> str:
+        """Look for a city until a message is sent."""
+        began.set()
+        await signalled.wait()
+        return "paris_042"
+
+    looking = ToolCall(id="1", name="city_id", arguments='{"name": "Paris"}')
+    provider = Scripted(replies=[calling(looking), answering("Both found.")])
+    store = MemoryStore()
+    on_worker = weather.model_copy(
+        update={"provider": provider, "store": store, "tools": [city_id]},
+    )
+
+    async with serving(on_worker, StoppableForecast) as (client, queue):
+        handle = await client.start_workflow(
+            StoppableForecast.run, "Find Paris.", id=queue, task_queue=queue,
+        )
+        await began.wait()
+        await handle.signal(StoppableForecast.send, "And Oslo.")
+        signalled.set()
+        async with asyncio.timeout(10):
+            said = await handle.result()
+
+    assert said == ["Find Paris.", "", "", "And Oslo.", "Both found."]
+    assert provider.prompts[1].messages[-1].text == "And Oslo."
+    assert [message.text for message in store.sessions["ada"]] == said
+
+
 async def test_a_stopped_run_cancels_its_tool_step_and_answers_the_call():
     began, ended = asyncio.Event(), asyncio.Event()
 
